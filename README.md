@@ -27,6 +27,12 @@ the dashboard. Each page serves once the core no longer serves its
 route itself (sd:11260); until then the dashboard skips it and Health
 names the collision.
 
+Plugin code calls none of the core's HOA or Home code, which sd:11260
+deletes; `tests/test_pages.py` holds that. Two pieces still wait:
+the vote and home_asset tables the plugins read (sd:13736), and the
+core's journal, upload and Settings hooks for these routes (sd:13737).
+sd:11260 waits on both.
+
 ## Checks
 
 `make check` runs every test under `tests/`. The lane runs it as the

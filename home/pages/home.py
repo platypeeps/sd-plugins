@@ -3,7 +3,7 @@ state (sd:3427). Edit tiles posts /api/home/tiles; a tile's Act section posts /a
 The Map view (pack sd:8053) reads /api/home/map and its aerial; its Add, move, edit and care post /api/home/asset,
 /api/home/asset/delete and /api/home/care. The Koi view (pack sd:8054) reads /api/home/koi, its fish and pond the
 same assets; /api/home/koi/water logs Home Assistant's water changes on the pond
-and /api/home/koi/test a water test. An asset's Drive folder (pack sd:8112, hoa_attach.HOME) lists at
+and /api/home/koi/test a water test. An asset's Drive folder (pack sd:8112, home_attach.HOME) lists at
 /api/home/attachments, its pictures at /api/home/attachments/picture; Upload and Reference post /api/home/attach.
 
 The home plugin's page since sd:13691, moved from the core dashboard; its document is /api/home/page,
@@ -64,21 +64,21 @@ def _care(payload, principal):
 
 
 def _attachments(read):
-    from sd_dashboard import hoa_attach
+    from .lib import home_attach
 
-    return hoa_attach.listing(read.connection, read.parameters, hoa_attach.HOME)
+    return home_attach.listing(read.connection, read.parameters, home_attach.HOME)
 
 
 def _picture(read):
-    from sd_dashboard import hoa_attach
+    from .lib import home_attach
 
-    return hoa_attach.picture(read.connection, read.parameters, hoa_attach.HOME)
+    return home_attach.picture(read.connection, read.parameters, home_attach.HOME)
 
 
 def _attach(payload, principal):
-    from sd_dashboard import hoa_attach
+    from .lib import home_attach
 
-    return hoa_attach.request(dict(payload), hoa_attach.HOME)
+    return home_attach.request(dict(payload), home_attach.HOME)
 
 
 def _koi(read):
@@ -112,7 +112,7 @@ PAGE = Page(
          # The property map (pack sd:8053, home_map).
          Api("/api/home/map", _map), Api("/api/home/map/aerial", _aerial), Api("/api/home/asset", write=_asset),
          Api("/api/home/asset/delete", write=_asset_delete), Api("/api/home/care", write=_care),
-         # An asset's Drive folder (pack sd:8112, hoa_attach.HOME).
+         # An asset's Drive folder (pack sd:8112, home_attach.HOME).
          Api("/api/home/attachments", _attachments, query=True),
          Api("/api/home/attachments/picture", _picture, query=True), Api("/api/home/attach", write=_attach),
          # The koi pond (pack sd:8054, home_koi).

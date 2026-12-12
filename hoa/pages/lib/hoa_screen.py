@@ -19,7 +19,7 @@ reaches no network: the map draws the vectors in the files, and the page loads
 no tiles. It runs one command, the checkout's bounded `tools/source-ages.py`,
 and reads the refresh jobs' launchd state, and asks the checkout's `tools/sweep.py status --json` for the last sweep
 (`sweep`) and each source's last download with the end of its log (`downloads`, sd:5626, sd:5680); it starts nothing. The writes are Acknowledge
-(`acknowledge`) and Acknowledge all (`acknowledge_many`), the jobs route Refresh now posts, Run sweep (`sweep.start`) and
+(`acknowledge`) and Acknowledge all (`acknowledge_many`), the jobs route Refresh now posts, Run sweep (`hoa_sweep.start`) and
 Download (`hoa_download.start`).
 """
 
@@ -37,8 +37,7 @@ from pathlib import Path
 
 from sd_db import SdDbError, operations, repos, workflow, writes
 
-from . import hoa_download
-from sd_dashboard import sweep
+from . import hoa_download, hoa_sweep
 from sd_dashboard.documents import pipe_lines
 
 __all__ = ["ALARM_DAYS", "ALARM_ROOT", "REFRESH_JOBS", "SOURCE_AGES", "SOURCE_SECONDS", "SOON_DAYS", "STALE_DAYS", "acknowledge", "acknowledge_many", "alarm_key", "document",
@@ -521,7 +520,7 @@ def document(connection, *, now: str, jobs=None) -> dict:
     ages = sources(place) if not problems else {"error": problems[0], "rows": [], "command": "", "repo": ""}
     if ages["rows"]:
         _refresh_jobs(connection, ages["rows"], jobs or operations.LaunchdBackend())
-    swept = sweep.status(place) if not problems else {**sweep.status(None), "error": problems[0]}
+    swept = hoa_sweep.status(place) if not problems else {**hoa_sweep.status(None), "error": problems[0]}
     downloads = {source: _download(source, place) for source in hoa_download.SOURCES} if place else {}
     return {
         "read": now,
@@ -562,7 +561,7 @@ def status(connection, *, now: str, jobs=None) -> dict:
     ages = sources(place) if not problems else {"rows": []}
     if ages["rows"]:
         _refresh_jobs(connection, ages["rows"], jobs or operations.LaunchdBackend())
-    swept = sweep.status(place) if not problems else {**sweep.status(None), "error": problems[0]}
+    swept = hoa_sweep.status(place) if not problems else {**hoa_sweep.status(None), "error": problems[0]}
     downloads = {source: hoa_download.status(source, place) for source in hoa_download.SOURCES} if place else {}
     return {"read": now, **_status(ages, swept, downloads)}
 

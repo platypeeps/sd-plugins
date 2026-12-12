@@ -133,5 +133,56 @@ class ThePlugins(unittest.TestCase):
         self.assertIn("run mission", done.stdout)
 
 
+#: The core modules sd:11260 deletes once the plugins serve HOA and Home: plugin code calls none of them.
+CORE_HOA = frozenset({"hoa_screen", "hoa_attach", "hoa_download", "hoa_phone", "home_screen", "home_map", "home_koi"})
+#: The HOA and Home parts of core modules that stay: `sweep`'s hoa realm, `places`' votes, the core tables.
+HOA_PARTS = {"sd_dashboard.sweep": {"start", "request", "status", "_runner", "_place", "COMMAND", "SCRIPT", "SECONDS"},
+             "sd_dashboard.places": {"write_vote", "votes"}, "sd_db": {"votes", "assets"}}
+#: Each use left until its own item lands, with that item: the core vote and home_asset tables.
+DEFERRED = {("sd_dashboard.places", "write_vote"): "sd:13736", ("sd_dashboard.places", "votes"): "sd:13736",
+            ("sd_db", "votes"): "sd:13736", ("sd_db", "assets"): "sd:13736"}
+
+
+def core_uses(path: Path) -> set[tuple[str, str]]:
+    """Each `(core module, name)` a plugin file uses: imported names, `module.name` reads, and `place_views` kinds."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    bound: dict[str, str] = {}
+    uses: set[tuple[str, str]] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and not node.level and node.module and node.module.split(".")[0] in (
+                "sd_dashboard", "sd_db"):
+            for alias in node.names:
+                uses.add((node.module, alias.name))
+                bound[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".")[0] in ("sd_dashboard", "sd_db"):
+                    bound[alias.asname or alias.name] = alias.name
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in bound:
+            uses.add((bound[node.value.id], node.attr))
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "place_views":
+            kinds = {c.value for arg in node.args for c in ast.walk(arg) if isinstance(c, ast.Constant)}
+            uses |= {("sd_dashboard.places", kind) for kind in kinds}
+    return uses
+
+
+class TheCutover(unittest.TestCase):
+    """Review of build/sd-3596: the plugins called the core's HOA code (the sweep's hoa realm, `hoa_attach`), so the
+    cutover sd:11260 names broke the sweep and the attachments. Plugin code calls none of it but `DEFERRED`."""
+
+    def test_plugin_code_calls_no_core_hoa_or_home_code(self):
+        files = sorted(ROOT.glob("*/pages/**/*.py"))
+        self.assertTrue(files)
+        for path in files:
+            for module, name in sorted(core_uses(path)):
+                where = f"{path.relative_to(ROOT)}: {module}.{name}"
+                with self.subTest(use=where):
+                    self.assertFalse(module.removeprefix("sd_dashboard.") in CORE_HOA
+                                     or (module == "sd_dashboard" and name in CORE_HOA), f"{where} is core HOA code")
+                    if name in HOA_PARTS.get(module, ()):
+                        self.assertIn((module, name), DEFERRED, f"{where} is the core's HOA part")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -34,16 +34,15 @@ def _status(read):
 
 
 def _sweep(read):
-    from .lib import hoa_screen
-    from sd_dashboard import sweep
+    from .lib import hoa_screen, hoa_sweep
 
-    return sweep.status(hoa_screen.checkout(read.connection)[1])
+    return hoa_sweep.status(hoa_screen.checkout(read.connection)[1])
 
 
 def _run_sweep(payload, principal):
-    from sd_dashboard import sweep
+    from .lib import hoa_sweep
 
-    return sweep.request(dict(payload))
+    return hoa_sweep.request(dict(payload))
 
 
 def _download(payload, principal):
@@ -53,19 +52,19 @@ def _download(payload, principal):
 
 
 def _attachments(read):
-    from sd_dashboard import hoa_attach
+    from .lib import hoa_attach
 
     return hoa_attach.listing(read.connection, read.parameters)
 
 
 def _picture(read):
-    from sd_dashboard import hoa_attach
+    from .lib import hoa_attach
 
     return hoa_attach.picture(read.connection, read.parameters)
 
 
 def _attach(payload, principal):
-    from sd_dashboard import hoa_attach
+    from .lib import hoa_attach
 
     return hoa_attach.request(dict(payload))
 
