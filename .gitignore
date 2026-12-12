@@ -1,0 +1,4 @@
+# Generated HTML the local dashboard serves; never committed.
+docs/dashboard/
+__pycache__/
+*.py[cod]
