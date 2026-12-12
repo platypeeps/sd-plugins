@@ -138,9 +138,8 @@ CORE_HOA = frozenset({"hoa_screen", "hoa_attach", "hoa_download", "hoa_phone", "
 #: The HOA and Home parts of core modules that stay: `sweep`'s hoa realm, `places`' votes, the core tables.
 HOA_PARTS = {"sd_dashboard.sweep": {"start", "request", "status", "_runner", "_place", "COMMAND", "SCRIPT", "SECONDS"},
              "sd_dashboard.places": {"write_vote", "votes"}, "sd_db": {"votes", "assets"}}
-#: Each use left until its own item lands, with that item: the core vote and home_asset tables.
-DEFERRED = {("sd_dashboard.places", "write_vote"): "sd:13736", ("sd_dashboard.places", "votes"): "sd:13736",
-            ("sd_db", "votes"): "sd:13736", ("sd_db", "assets"): "sd:13736"}
+#: Each use left until its own item lands, with that item. The plugins own the vote and home_asset store (sd:13736).
+DEFERRED: dict[tuple[str, str], str] = {}
 
 
 def core_uses(path: Path) -> set[tuple[str, str]]:

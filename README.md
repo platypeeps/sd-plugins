@@ -45,11 +45,15 @@ core parts. The core keeps each until the item beside it lands:
   sd:13737
 - the hoa area and the Tasks, Briefs and Reports views (places):
   sd:13737
-- the vote and home_asset tables (sd_db.votes, sd_db.assets,
-  places.write_vote): sd:13736
 
 A core change that drops one of these first fails
 `tests/test_cutover.py` here.
+
+The core also keeps the `vote` and `home_asset` tables for good: a
+plugin runs no schema migration, and `sd votes` writes the same
+table. The code that reads and writes them is the plugins' own
+(sd:13736): `hoa/pages/lib/hoa_votes.py` and
+`home/pages/lib/home_assets.py`.
 
 ## Checks
 

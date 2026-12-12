@@ -1,6 +1,6 @@
 """Home's Koi view (pack sd:8054): the fish, the pond's care and its water changes, at `/api/home/koi`.
 
-**Pond and fish.** Both are `sd_db.assets` rows, the property map's table (pack sd:8053): the pond is the `pond` asset
+**Pond and fish.** Both are `home_assets` rows (the core `home_asset` table), the property map's table (pack sd:8053): the pond is the `pond` asset
 (placed on the Map; `fields.volume_gal` sizes a change in gallons), each fish a `koi` asset with no place: variety,
 acquired, health notes and a `log` of `{date, size_in, weight_lb}`. Water tests (ammonia, nitrite, nitrate, pH, KH,
 temperature) are kept on the pond as `fields.tests`.
@@ -184,7 +184,7 @@ def _entities(connection) -> tuple[list[tuple[str, float]], str]:
 
 
 def _pond(connection) -> dict | None:
-    from sd_db import assets
+    from . import home_assets as assets
 
     ponds = assets.list_assets(connection, ("pond",))
     return ponds[0] if ponds else None
@@ -192,7 +192,7 @@ def _pond(connection) -> dict | None:
 
 def document(connection, *, now: str, environ=None, timeout: float = TIMEOUT) -> dict:
     """The Koi view's document: the pond with its care, tests and water log, the fish, and Home Assistant's changes."""
-    from sd_db import assets
+    from . import home_assets as assets
 
     from . import home_screen
 
@@ -259,7 +259,7 @@ def log_water(payload: dict, *, now: str, environ=None, timeout: float = TIMEOUT
 
 def _merge(connection, live: list[dict], *, now: str):
     """Write `live`'s changes the pond's log lacks and the sync window, on the pond as it is now; `{added}`."""
-    from sd_db import assets
+    from . import home_assets as assets
 
     pond = _pond(connection)
     if pond is None:
@@ -292,7 +292,7 @@ def log_test(payload: dict, *, now: str):
     """`POST /api/home/koi/test {<test>: number, ...}`: append one reading to the pond's current `fields.tests`."""
     import math
 
-    from sd_db import assets
+    from . import home_assets as assets
 
     if not payload or not set(payload) <= set(TESTS) or not all(
             type(value) in (int, float) and math.isfinite(value) for value in payload.values()):

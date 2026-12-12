@@ -11,7 +11,7 @@ one `exportImage` for that box, cached under `<state>/system/home-map/` by the a
 county is asked once per address and area. A box past the service's `MAX_PX` at full resolution is fetched at the
 coarser pixel that fits, and the page says so. `GET /api/home/map/aerial` serves the cached picture.
 
-**The assets.** `sd_db.assets` rows, each a point or a line in the same feet, drawn in an SVG whose viewBox is the
+**The assets.** `home_assets` rows (the core `home_asset` table), each a point or a line in the same feet, drawn in an SVG whose viewBox is the
 box (y flipped, north up). An asset wholly outside the box keeps its feet and is listed as off the map. A plant or a tree whose care is overdue is marked: a care task is an open sd item naming
 the asset in `fields.asset` (`assets.care`), filed recurring from the asset's Details (`POST /api/home/care`), so it
 recurs with the item. Add, move, edit and delete post `/api/home/asset` and `/api/home/asset/delete`.
@@ -218,7 +218,7 @@ def address(connection) -> tuple[str | None, str]:
 
 def document(connection, *, now: str, timeout: float = TIMEOUT) -> dict:
     """The Map view's document: the square, the aerial's address, the assets with their care, the kinds."""
-    from sd_db import assets
+    from . import home_assets as assets
 
     shown, reason = address(connection)
     edges, row, problem = extent(connection)
@@ -274,8 +274,9 @@ def _id(value, what: str = "asset") -> int:
 
 def save(payload: dict):
     """`POST /api/home/asset {id?, kind, name, geometry, fields, photo}`: add or replace one asset."""
-    from sd_db import assets
     from sd_db.database import transaction
+
+    from . import home_assets as assets
 
     values = dict(payload)
     if not set(values) <= {"id", "kind", "name", "geometry", "fields", "photo"} or not {"kind", "name"} <= set(values):
@@ -304,7 +305,7 @@ def save(payload: dict):
 
 def delete(payload: dict):
     """`POST /api/home/asset/delete {id}`: remove one asset; its care items keep their link."""
-    from sd_db import assets
+    from . import home_assets as assets
 
     if set(payload) != {"id"}:
         raise ValueError("Send the asset's id.")
@@ -321,9 +322,11 @@ def delete(payload: dict):
 
 def care(payload: dict, who: str):
     """`POST /api/home/care {asset, title, due, recurrence}`: one recurring care task, area home, naming the asset."""
-    from sd_db import assets, workflow
+    from sd_db import workflow
     from sd_db.database import transaction
     from sd_db.writes import set_item_fields
+
+    from . import home_assets as assets
 
     if set(payload) != {"asset", "title", "due", "recurrence"} or payload["recurrence"] not in RECUR \
             or not isinstance(payload["title"], str) or not payload["title"].strip() or not isinstance(payload["due"], str):

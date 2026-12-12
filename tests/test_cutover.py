@@ -30,8 +30,9 @@ CONTRACT = {
     "the raw upload staging at /api/<prefix>/attach/file (server)": "sd:13737",
     "the Settings rows home-map.js writes through /api/settings/row": "sd:13737",
     "the hoa area and the Tasks, Briefs and Reports views (places)": "sd:13737",
-    "the vote and home_asset tables (sd_db.votes, sd_db.assets, places.write_vote)": "sd:13736",
 }
+#: What the core keeps for good: the tables the plugins' own stores (sd:13736) read and write.
+KEPT = "The core also keeps the `vote` and `home_asset` tables for good"
 
 
 def lib(prefix: str, name: str):
@@ -132,11 +133,40 @@ class TheCutover(BrowserSession):
             self.assertEqual(status, 415, body)  # the staging route itself: it wants the file's bytes, not JSON
 
     def test_a_vote_is_written_and_read_back(self):
-        """Votes stay on the core's table (`CONTRACT`, sd:13736); with no hoa repo, the write names that."""
+        """The plugin's own vote store (sd:13736) on the core's table; with no hoa repo, the write names that."""
         status, _, body = self.get("/api/hoa/votes")
-        self.assertEqual(status, 200, body)
+        self.assertEqual((status, json.loads(body)["state"]), (200, "unknown"), body)
         status, _, body = self.post("/api/hoa/vote", {"key": "CI-9", "revision": None, "fields": {"title": "Reserve study"}})
         self.assertEqual((status, body["error"].startswith("No vote written")), (400, True), body)
+        self.repo("/repos/hoa")
+        fields = {"topic": "Reserve study", "votes": "Ada, Ben Yes; Cy No", "outcome": "pending: café <b>"}
+        status, _, body = self.post("/api/hoa/vote", {"key": "CI-9", "revision": None, "fields": fields})
+        self.assertEqual(status, 200, body)
+        status, _, body = self.post("/api/hoa/vote", {"key": "CI-9", "revision": None, "fields": fields})
+        self.assertEqual(status, 400, body)  # a second add of the key writes nothing
+        read = json.loads(self.get("/api/hoa/votes")[2])
+        self.assertEqual([(row["key"], row["revision"], row["state"], row["tally"], row["outcome"]) for row in read["rows"]],
+                         [("CI-9", 1, "open", {"Ada": "yes", "Ben": "yes", "Cy": "no"}, "pending: café <b>")])
+        status, _, body = self.post("/api/hoa/vote", {"key": "CI-9", "revision": 1, "fields": {"outcome": "adopted"}})
+        self.assertEqual(status, 200, body)
+        status, _, body = self.post("/api/hoa/vote", {"key": "CI-9", "revision": 1, "fields": {"outcome": "failed"}})
+        self.assertEqual(status, 409, body)  # stale: the vote is at revision 2
+        stored = self.connection.execute("SELECT revision, state, outcome FROM vote WHERE key = 'CI-9'").fetchall()
+        self.assertEqual([tuple(row) for row in stored], [(2, "closed", "adopted")])
+
+    def test_a_home_asset_is_saved_read_and_deleted(self):
+        """The plugin's own home_asset store (sd:13736) on the core's table, through the Map's routes."""
+        asset = {"kind": "pond", "name": "Pond", "geometry": {"type": "Point", "coordinates": [1, 2]}, "fields": {}}
+        status, _, body = self.post("/api/home/asset", asset)
+        self.assertEqual(status, 200, body)
+        status, _, refused = self.post("/api/home/asset", {**asset, "kind": "no-such-kind"})
+        self.assertEqual(status, 400, refused)
+        read = json.loads(self.get("/api/home/map")[2])
+        self.assertEqual([(row["id"], row["kind"], row["geometry"]) for row in read["assets"]],
+                         [(body["id"], "pond", {"type": "Point", "coordinates": [1.0, 2.0]})])
+        self.assertEqual(self.post("/api/home/asset/delete", {"id": body["id"]})[0], 200)
+        self.assertEqual(self.post("/api/home/asset/delete", {"id": body["id"]})[0], 404)
+        self.assertEqual(self.connection.execute("SELECT count(*) FROM home_asset").fetchone()[0], 0)
 
     def test_the_readme_names_the_cutover_and_each_part_the_core_keeps(self):
         """The documents named a cutover that deletes what the plugins run through; README.md names this one."""
@@ -146,6 +176,8 @@ class TheCutover(BrowserSession):
             with self.subTest(part=part):
                 self.assertIn(f"{part}: {item}", readme)
         self.assertNotIn("which sd:11260 deletes", readme)
+        self.assertIn(KEPT, readme)
+        self.assertNotIn("sd_db.votes, sd_db.assets", readme)
 
     def test_the_settings_rows_the_map_writes_are_the_cores(self):
         from sd_dashboard import hoa_attach, home_map
