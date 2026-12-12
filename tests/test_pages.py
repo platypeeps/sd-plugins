@@ -121,7 +121,7 @@ class ThePlugins(unittest.TestCase):
                             self.assertTrue(name in core, f"/ui/{name} is not a core asset")
 
     def test_the_download_runner_starts_the_plugins_copy(self):
-        """The core ran `-m sd_dashboard.hoa_download`, which sd:11260 deletes; the plugin runs its own file."""
+        """The core ran `-m sd_dashboard.hoa_download`, the core's copy; the plugin runs its own file."""
         script = ROOT / "hoa" / "pages" / "lib" / "hoa_download.py"
         self.assertTrue(script.is_file(), "the download moved into the plugin")
         plugins.load(entries()[:1], core_without_ours(), v2.TYPES, {})
@@ -133,7 +133,7 @@ class ThePlugins(unittest.TestCase):
         self.assertIn("run mission", done.stdout)
 
 
-#: The core modules sd:11260 deletes once the plugins serve HOA and Home: plugin code calls none of them.
+#: The core's HOA and Home modules, which the plugins copied: plugin code calls none of them.
 CORE_HOA = frozenset({"hoa_screen", "hoa_attach", "hoa_download", "hoa_phone", "home_screen", "home_map", "home_koi"})
 #: The HOA and Home parts of core modules that stay: `sweep`'s hoa realm, `places`' votes, the core tables.
 HOA_PARTS = {"sd_dashboard.sweep": {"start", "request", "status", "_runner", "_place", "COMMAND", "SCRIPT", "SECONDS"},
@@ -169,7 +169,7 @@ def core_uses(path: Path) -> set[tuple[str, str]]:
 
 class TheCutover(unittest.TestCase):
     """Review of build/sd-3596: the plugins called the core's HOA code (the sweep's hoa realm, `hoa_attach`), so the
-    cutover sd:11260 names broke the sweep and the attachments. Plugin code calls none of it but `DEFERRED`."""
+    cutover broke the sweep and the attachments. Plugin code calls none of it but `DEFERRED`."""
 
     def test_plugin_code_calls_no_core_hoa_or_home_code(self):
         files = sorted(ROOT.glob("*/pages/**/*.py"))

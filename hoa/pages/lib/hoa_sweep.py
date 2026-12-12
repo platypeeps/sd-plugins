@@ -1,7 +1,7 @@
 """HOA's Run sweep (sd:5095), the plugin's own since sd:13691: the hoa checkout's `tools/sweep.py run`, headless.
 
 The core's `sweep` ran three realms, `hoa` among them; its hoa realm found the checkout through the core's
-`hoa_screen`, which sd:11260 deletes. This module is that realm, moved: `start` answers `POST /api/hoa/sweep` and
+`hoa_screen`, not the plugin's. This module is that realm, moved: `start` answers `POST /api/hoa/sweep` and
 `status` `GET /api/hoa/sweep/status` and `/api/hoa/page`'s `sweep` part. The lock, the detached start and the judging
 of a run that left no record are the core's realm-free parts (`sweep.spawn`, `state_dir`, `_judged`), unchanged:
 

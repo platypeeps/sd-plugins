@@ -23,15 +23,33 @@ from `sd_dashboard`.
   the Home Assistant client.
 
 Register each with `sd plugin add <checkout>/<plugin>`, then restart
-the dashboard. Each page serves once the core no longer serves its
-route itself (sd:11260); until then the dashboard skips it and Health
-names the collision.
+the dashboard.
 
-Plugin code calls none of the core's HOA or Home code, which sd:11260
-deletes; `tests/test_pages.py` holds that. Two pieces still wait:
-the vote and home_asset tables the plugins read (sd:13736), and the
-core's journal, upload and Settings hooks for these routes (sd:13737).
-sd:11260 waits on both.
+## Cutover
+
+The cutover is one core change (sd:11260): the core registers no
+`/hoa` or `/home` page of its own. Before it, the dashboard skips a
+plugin's page and Health names the collision. After it, both pages
+serve from here. `tests/test_cutover.py` runs that cutover on the
+core's own server and requests every route.
+
+The cutover deletes nothing else. Plugin code calls none of the core's
+HOA or Home modules, but each plugin route still runs through these
+core parts. The core keeps each until the item beside it lands:
+
+- the journal's rows and its sweep and download readers
+  (command_journal): sd:13737
+- the raw upload staging at /api/<prefix>/attach/file (server):
+  sd:13737
+- the Settings rows home-map.js writes through /api/settings/row:
+  sd:13737
+- the hoa area and the Tasks, Briefs and Reports views (places):
+  sd:13737
+- the vote and home_asset tables (sd_db.votes, sd_db.assets,
+  places.write_vote): sd:13736
+
+A core change that drops one of these first fails
+`tests/test_cutover.py` here.
 
 ## Checks
 

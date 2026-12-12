@@ -1,0 +1,154 @@
+"""The cutover, run: the core dashboard without its HOA and Home pages serves both from the plugins (sd:13691).
+
+Review of build/sd-3596: the documents named a cutover (sd:11260 deletes the core's HOA code) under which the sweep,
+the attachments, the votes and the download's journal broke. The cutover these plugins need is narrower, and this
+runs it on the core's own server: the core registers no `/hoa` or `/home` page, and keeps what `CONTRACT` names.
+Every route of both pages then answers, a POST's command reaches the journal, and each core part a plugin route
+still runs through reads the same state the plugin's copy writes.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import re
+import sys
+from unittest import mock
+
+from tests.test_pages import PACK, PLUGINS, ROOT, core_without_ours, entries
+
+if str(PACK / "dashboard" / "tests") not in sys.path:
+    sys.path.insert(0, str(PACK / "dashboard" / "tests"))
+
+from sd_dashboard import command_journal, v2  # noqa: E402
+from sd_dashboard.v2 import plugins  # noqa: E402
+from test_workflow_actions import BrowserSession  # type: ignore[import-not-found]  # noqa: E402
+
+#: What the core keeps for these routes after the cutover, and the item that lets it go. README.md lists the same.
+CONTRACT = {
+    "the journal's rows and its sweep and download readers (command_journal)": "sd:13737",
+    "the raw upload staging at /api/<prefix>/attach/file (server)": "sd:13737",
+    "the Settings rows home-map.js writes through /api/settings/row": "sd:13737",
+    "the hoa area and the Tasks, Briefs and Reports views (places)": "sd:13737",
+    "the vote and home_asset tables (sd_db.votes, sd_db.assets, places.write_vote)": "sd:13736",
+}
+
+
+def lib(prefix: str, name: str):
+    return importlib.import_module(f"sd_plugin_pages_{prefix}.lib.{name}")
+
+
+class TheCutover(BrowserSession):
+    def setUp(self):
+        super().setUp()
+        # The core as sd:11260 leaves it: no HOA or Home page of its own, so the plugins' routes collide with none.
+        self.enterContext(mock.patch.object(v2, "CORE", core_without_ours()))
+        self.addCleanup(plugins.install, [])
+        plugins.install(entries())
+        self.assertEqual(plugins.SKIPPED, [])
+        self.pages = {page.routes[0]: page for page in v2.registry.PAGES if page.routes[0] in ("/hoa", "/home")}
+
+    def get(self, path):
+        return self.request(path, headers={"Cookie": self.cookie})
+
+    def test_the_core_itself_serves_neither_page(self):
+        self.assertEqual({route for page in v2.CORE for route in page.routes} & {"/hoa", "/home"}, set())
+        self.assertEqual(sorted(self.pages), ["/hoa", "/home"])
+        for route, page in self.pages.items():
+            self.assertTrue(page.html.startswith(str(ROOT)), f"{route} is the plugin's page")
+
+    def test_each_page_and_its_files_serve(self):
+        for prefix, (section, routes) in PLUGINS.items():
+            status, _, body = self.get(routes[0])
+            self.assertEqual(status, 200, routes[0])
+            names = re.findall(rf'/ui/({prefix}/[^"?]+)\?v=', body)
+            self.assertTrue(names, f"{routes[0]} links its own files")
+            for name in names:
+                with self.subTest(name=name):
+                    self.assertEqual(self.request(f"/ui/{name}")[0], 200)
+            self.assertEqual(v2.SECTIONS[section], routes[0])
+
+    def test_every_read_answers(self):
+        """No read is a 404 (a route the server lost) or a 500 (code the cutover broke); an id it does not know is a 4xx."""
+        lost = self.get("/api/hoa/no-such-route")
+        self.assertEqual(lost[0], 404)
+        for route, page in self.pages.items():
+            for api in page.api:
+                if api.read is None:
+                    continue
+                path = api.path or api.example
+                query = {"/attachments": "?asset=1", "/attachments/picture": "?id=abcdefghij"}
+                path += next((value for end, value in query.items() if path.endswith(end)), "")
+                with self.subTest(path=path):
+                    status, _, body = self.get(path)
+                    self.assertNotEqual(status, 500, body[:300])
+                    # A 404 is the route's own (the aerial with no address set), never the server's for a lost route.
+                    self.assertNotEqual((status, body), (404, lost[2]), "the server lost the route")
+                    if status == 200 and not path.endswith(("/aerial", "/picture")):
+                        json.loads(body)
+
+    def test_every_write_reaches_its_own_checks(self):
+        """An empty POST is refused by the route's own code, a 4xx with its reason: never a 404 or a 500."""
+        for route, page in self.pages.items():
+            for api in page.api:
+                if api.write is None:
+                    continue
+                with self.subTest(path=api.path):
+                    status, _, body = self.post(api.path, {"no-such-field": 1})
+                    self.assertIn(status, (400, 409, 422, 503), body)
+                    self.assertTrue(body.get("error"), body)
+
+    def test_the_sweep_and_the_download_start_through_the_plugin_and_reach_the_journal(self):
+        """With no hoa repo, each refuses by the plugin's own check; the journal has the route, so a start is recorded."""
+        status, _, body = self.post("/api/hoa/sweep", {})
+        self.assertEqual((status, "No repo named hoa" in body["error"]), (400, True), body)
+        status, _, body = self.post("/api/hoa/download", {"source": "mission"})
+        self.assertEqual((status, "No repo named hoa" in body["error"]), (400, True), body)
+        runs = {command.pattern: command.run for command in command_journal.COMMANDS}
+        self.assertEqual((runs["/api/hoa/sweep"], runs["/api/hoa/download"]), ("sweep", "download"))
+        for path in ("/api/hoa/attach", "/api/home/attach", "/api/hoa/phone/plan", "/api/hoa/phone/redeploy"):
+            self.assertIn(path, runs, f"the journal names {path}")
+
+    def test_the_journal_reads_the_state_the_plugins_write(self):
+        """The journal's readers are the core's (`CONTRACT`): each reads where the plugin's copy writes."""
+        from sd_dashboard import hoa_download, sweep
+
+        download, own_sweep = lib("hoa", "hoa_download"), lib("hoa", "hoa_sweep")
+        self.assertEqual(sorted(download.SOURCES), sorted(hoa_download.SOURCES))
+        for source in download.SOURCES:
+            self.assertEqual(download.state_dir(source), hoa_download.state_dir(source))
+            self.assertEqual(download.status(source), hoa_download.status(source))
+        self.assertEqual((own_sweep.SCRIPT, own_sweep.COMMAND), (sweep.SCRIPT, sweep.COMMAND))
+        self.assertEqual(own_sweep.status(None), sweep.status(None))
+
+    def test_the_upload_staging_takes_what_the_plugins_attach(self):
+        """`/api/<prefix>/attach/file` is the core's raw route (`CONTRACT`): its bounds are the plugins' own."""
+        from sd_dashboard import hoa_attach
+
+        for prefix, name in (("hoa", "hoa_attach"), ("home", "home_attach")):
+            own = lib(prefix, name)
+            self.assertEqual((own.SUFFIXES, own.UPLOAD_BYTES), (hoa_attach.SUFFIXES, hoa_attach.UPLOAD_BYTES))
+            status, _, body = self.post(f"/api/{prefix}/attach/file", {})
+            self.assertEqual(status, 415, body)  # the staging route itself: it wants the file's bytes, not JSON
+
+    def test_a_vote_is_written_and_read_back(self):
+        """Votes stay on the core's table (`CONTRACT`, sd:13736); with no hoa repo, the write names that."""
+        status, _, body = self.get("/api/hoa/votes")
+        self.assertEqual(status, 200, body)
+        status, _, body = self.post("/api/hoa/vote", {"key": "CI-9", "revision": None, "fields": {"title": "Reserve study"}})
+        self.assertEqual((status, body["error"].startswith("No vote written")), (400, True), body)
+
+    def test_the_readme_names_the_cutover_and_each_part_the_core_keeps(self):
+        """The documents named a cutover that deletes what the plugins run through; README.md names this one."""
+        readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn("## Cutover", (ROOT / "README.md").read_text(encoding="utf-8"))
+        for part, item in CONTRACT.items():
+            with self.subTest(part=part):
+                self.assertIn(f"{part}: {item}", readme)
+        self.assertNotIn("which sd:11260 deletes", readme)
+
+    def test_the_settings_rows_the_map_writes_are_the_cores(self):
+        from sd_dashboard import hoa_attach, home_map
+
+        self.assertEqual(lib("home", "home_map").EXTENT_KEY, home_map.EXTENT_KEY)
+        self.assertEqual(lib("home", "home_attach").HOME_SETTINGS, hoa_attach.HOME_SETTINGS)
