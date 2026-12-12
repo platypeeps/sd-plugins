@@ -8,7 +8,7 @@ then runs the checkout's download; /api/hoa's `downloads` part reads each source
 or a download runs, the page polls GET /api/hoa/status (sd:10610), not the whole document. An asset's attachments
 (sd:6690) are its Drive folder's listing, GET /api/hoa/attachments; its pictures come through
 /api/hoa/attachments/picture; Upload and Reference post /api/hoa/attach (`hoa_attach`). The
-Votes view's Add and Edit post /api/hoa/vote (`places.write_vote`, pack sd:8058). The Phone line view (sd:9763) reads
+Votes view reads /api/hoa/votes; its Add and Edit post /api/hoa/vote (`hoa_votes`, pack sd:8058, sd:13736). The Phone line view (sd:9763) reads
 /api/hoa/phone and /api/hoa/phone/calls; Edit posts /api/hoa/phone/roster, and Redeploy posts /api/hoa/phone/plan, then
 /api/hoa/phone/redeploy on the operator's confirm (`hoa_phone`).
 
@@ -69,10 +69,16 @@ def _attach(payload, principal):
     return hoa_attach.request(dict(payload))
 
 
-def _vote(payload, principal):
-    from sd_dashboard import places
+def _votes(read):
+    from .lib import hoa_votes
 
-    return places.write_vote(payload)
+    return hoa_votes.document(read.connection, now=read.now)
+
+
+def _vote(payload, principal):
+    from .lib import hoa_votes
+
+    return hoa_votes.write(payload)
 
 
 def _phone(read):
@@ -127,9 +133,9 @@ PAGE = Page(
          Api("/api/hoa/sweep", write=_run_sweep),
          Api("/api/hoa/sweep/status", _sweep), Api("/api/hoa/download", write=_download),
          Api("/api/hoa/attachments", _attachments, query=True), Api("/api/hoa/attachments/picture", _picture, query=True),
-         Api("/api/hoa/attach", write=_attach), Api("/api/hoa/vote", write=_vote),
+         Api("/api/hoa/attach", write=_attach), Api("/api/hoa/votes", _votes), Api("/api/hoa/vote", write=_vote),
          Api("/api/hoa/phone", _phone), Api("/api/hoa/phone/calls", _calls), Api("/api/hoa/phone/roster", write=_roster),
          Api("/api/hoa/phone/plan", write=_plan), Api("/api/hoa/phone/redeploy", write=_redeploy),
-         *place_views("hoa", ("briefs", "reports", "votes"))),
+         *place_views("hoa", ("briefs", "reports"))),
     count="/api/hoa/page",
 )

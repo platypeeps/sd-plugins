@@ -332,7 +332,7 @@ def _home_place(asset: dict) -> tuple[str, list, list]:
 
 
 def _home_asset(connection, ident: object) -> dict:
-    from sd_db import assets
+    from . import home_assets as assets
 
     if isinstance(ident, str) and ident.isdigit():
         ident = int(ident)
