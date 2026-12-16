@@ -39,7 +39,9 @@ def lib(prefix: str, name: str):
     return importlib.import_module(f"sd_plugin_pages_{prefix}.lib.{name}")
 
 
-class TheCutover(BrowserSession):
+class Plugged(BrowserSession):
+    """The core as sd:11260 leaves it, with both plugins installed."""
+
     def setUp(self):
         super().setUp()
         # The core as sd:11260 leaves it: no HOA or Home page of its own, so the plugins' routes collide with none.
@@ -52,6 +54,8 @@ class TheCutover(BrowserSession):
     def get(self, path):
         return self.request(path, headers={"Cookie": self.cookie})
 
+
+class TheCutover(Plugged):
     def test_the_core_itself_serves_neither_page(self):
         self.assertEqual({route for page in v2.CORE for route in page.routes} & {"/hoa", "/home"}, set())
         self.assertEqual(sorted(self.pages), ["/hoa", "/home"])
@@ -105,8 +109,10 @@ class TheCutover(BrowserSession):
         self.assertEqual((status, "No repo named hoa" in body["error"]), (400, True), body)
         status, _, body = self.post("/api/hoa/download", {"source": "mission"})
         self.assertEqual((status, "No repo named hoa" in body["error"]), (400, True), body)
-        runs = {command.pattern: command.run for command in command_journal.COMMANDS}
-        self.assertEqual((runs["/api/hoa/sweep"], runs["/api/hoa/download"]), ("sweep", "download"))
+        commands = (*command_journal.COMMANDS, *(entry for page in v2.registry.PAGES for entry in page.commands))
+        runs = {command.pattern: command.run for command in commands}
+        self.assertEqual(runs["/api/hoa/sweep"], "sweep")
+        self.assertIsInstance(runs["/api/hoa/download"], command_journal.Settle)  # the plugin's own reader
         for path in ("/api/hoa/attach", "/api/home/attach", "/api/hoa/phone/plan", "/api/hoa/phone/redeploy"):
             self.assertIn(path, runs, f"the journal names {path}")
 
@@ -184,3 +190,50 @@ class TheCutover(BrowserSession):
 
         self.assertEqual(lib("home", "home_map").EXTENT_KEY, home_map.EXTENT_KEY)
         self.assertEqual(lib("home", "home_attach").HOME_SETTINGS, hoa_attach.HOME_SETTINGS)
+
+
+#: What each plugin page declares for the core (pack sd:13737), as the core page did.
+COMMANDS = {"/hoa": ["/api/hoa/sweep", "/api/hoa/download", "/api/hoa/phone/plan", "/api/hoa/phone/redeploy",
+                     "/api/hoa/attach"], "/home": ["/api/home/attach"]}
+UPLOADS = {"/hoa": ["/api/hoa/attach/file"], "/home": ["/api/home/attach/file"]}
+SETTINGS = {"/hoa": ["dashboard.hoa_thresholds"],
+            "/home": ["dashboard.home_map", "dashboard.koi_water", "dashboard.home_map_extent",
+                      "home.drive_folder", "home.google_account"]}
+
+
+class TheDeclarations(Plugged):
+    """Pack sd:13737 moved the journal's commands, the upload routes and the Settings rows onto `Page`: a page that
+    declares none loses them at the cutover. Each plugin page declares what the core page did."""
+
+    def test_each_page_declares_its_commands_uploads_and_settings(self):
+        for route, page in self.pages.items():
+            with self.subTest(route=route):
+                self.assertEqual([entry.pattern for entry in page.commands], COMMANDS[route])
+                self.assertEqual([entry.path for entry in page.uploads], UPLOADS[route])
+                self.assertEqual([entry.key for entry in page.settings], SETTINGS[route])
+                for upload in page.uploads:
+                    own = lib(route[1:], f"{route[1:]}_attach")
+                    self.assertEqual((upload.suffixes, upload.limit), (own.SUFFIXES, own.UPLOAD_BYTES))
+
+    def test_each_setting_checks_its_text(self):
+        """A good text has no problem; a bad one, with markup and non-ASCII, names one."""
+        bad = {"dashboard.hoa_thresholds": "tank|sideways|<b>é</b>", "dashboard.koi_water": "no bar here é",
+               "dashboard.home_map_extent": "1,2", "dashboard.home_map": ""}
+        good = {"dashboard.hoa_thresholds": "tank|below|3", "dashboard.home_map_extent": "200,800,200,200"}
+        settings = {entry.key: entry for page in self.pages.values() for entry in page.settings}
+        for key, text in bad.items():
+            with self.subTest(key=key, text=text):
+                self.assertTrue(settings[key].problems(text))
+        for key, text in good.items():
+            with self.subTest(key=key, text=text):
+                self.assertEqual(settings[key].problems(text), [])
+        self.assertIsNone(re.fullmatch(settings["home.drive_folder"].pattern, "../x"))
+
+    def test_a_download_record_ends_by_the_plugins_reader(self):
+        """The download's journal reader is the plugin's; a record of a source it does not know ends unknown."""
+        run = next(entry.run for entry in self.pages["/hoa"].commands if entry.pattern == "/api/hoa/download")
+        self.assertIsNone(run.handle({"started": 7}, {"target": "mission"}))
+        self.assertEqual(run.handle({"started": "2026-12-16T08:00:00Z"}, {"target": "mission"}),
+                         {"started": "2026-12-16T08:00:00Z", "source": "mission"})
+        code, text = run.look({"started": "2026-12-16T08:00:00Z", "source": "no-such\nsource"})
+        self.assertEqual(code, command_journal.UNKNOWN, text)

@@ -46,6 +46,10 @@ core parts. The core keeps each until the item beside it lands:
 - the hoa area and the Tasks, Briefs and Reports views (places):
   sd:13737
 
+Since sd:13737 the core keeps no HOA or Home entry in those parts:
+each plugin's `PAGE` declares its journal commands (with the
+download's reader), its upload route and its Settings rows.
+
 A core change that drops one of these first fails
 `tests/test_cutover.py` here.
 
