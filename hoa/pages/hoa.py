@@ -18,7 +18,10 @@ as a plugin's routes sit under /api/hoa/. Its screens are `lib/`; the core's sha
 
 from __future__ import annotations
 
-from sd_dashboard.v2.pages import Api, Page, place_views
+from sd_dashboard.command_journal import UNKNOWN, Command, Settle, _key, _moment, _tail
+from sd_dashboard.v2.pages import Api, Page, Setting, Upload, place_views
+
+from .lib.hoa_attach import SUFFIXES, UPLOAD_BYTES
 
 
 def _read(read):
@@ -123,6 +126,35 @@ def _ack_many(payload, principal):
     return hoa_screen.acknowledge_many(payload)
 
 
+def _download_end(handle):
+    """A portal download (sd:5626): its record's end once its lock is free; a record of another start is unknown."""
+    from .lib import hoa_download
+
+    if handle.get("source") not in hoa_download.SOURCES:
+        return UNKNOWN, f"the download record names no known source: {str(handle.get('source'))[:80]!r}"
+    out = hoa_download.status(handle["source"])
+    if out["error"]:
+        raise OSError(out["error"])
+    if out["running"]:
+        return None
+    if _moment(out["started"]) != _moment(handle["started"]):
+        return UNKNOWN, (f"the {handle['source']} download's last record is not the run started at "
+                         f"{handle['started']}\n" + _tail(out["log"]))
+    reason = f": {out['reason']}" if out["reason"] else ""
+    code = {"done": 0, "unavailable": 3}.get(out["state"], 1)
+    return code, f"{handle['source']} download {out['state']}{reason}\n" + _tail(out["log"])
+
+
+DOWNLOAD = Settle(lambda answer, record: {"started": answer["started"], "source": record.get("target")}
+                  if isinstance(answer.get("started"), str) and record.get("target") else None, _download_end)
+
+
+def _thresholds(text):
+    from .lib import hoa_screen
+
+    return hoa_screen.parse_thresholds(text)
+
+
 PAGE = Page(
     section="HOA",
     routes=("/hoa",),
@@ -138,4 +170,14 @@ PAGE = Page(
          Api("/api/hoa/phone/plan", write=_plan), Api("/api/hoa/phone/redeploy", write=_redeploy),
          *place_views("hoa", ("briefs", "reports"))),
     count="/api/hoa/page",
+    # What the core does for the page beyond its routes (pack sd:13737): the journal, the upload staging, Settings.
+    commands=(Command(r"/api/hoa/sweep", "Run sweep", lambda match, payload: "hoa", run="sweep"),
+              Command(r"/api/hoa/download", "Download", _key("source"), run=DOWNLOAD),
+              Command(r"/api/hoa/phone/plan", "Plan phone line redeploy"),
+              Command(r"/api/hoa/phone/redeploy", "Redeploy phone line"),
+              Command(r"/api/hoa/attach", "Attach", _key("asset", "name"))),
+    uploads=(Upload("/api/hoa/attach/file", SUFFIXES, UPLOAD_BYTES),),
+    settings=(Setting("dashboard.hoa_thresholds", "The problem lines on HOA's trend charts. One "
+                      "<series>|below|<number> or <series>|above|<number> line each; series is tank, runtime "
+                      "or aquifer.", lines=True, problems=_thresholds),),
 )
