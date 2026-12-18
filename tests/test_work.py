@@ -7,19 +7,23 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from tests.test_cutover import Plugged
-from tests.test_pages import ROOT, core_without_ours, entries
+from tests.test_pages import PACK, ROOT, core_without_ours, entries
 
 from sd_dashboard import v2  # noqa: E402
 from sd_dashboard.v2 import plugins  # noqa: E402
 from sd_db import connect  # noqa: E402
 from sd_db.migrate import initialise  # noqa: E402
 from sd_db.writes import set_setting, upsert_shadow  # noqa: E402
+from test_v2_tasks import MARKUP_JS, STAND_IN  # type: ignore[import-not-found]  # noqa: E402
+from test_v2_today import OSASCRIPT  # type: ignore[import-not-found]  # noqa: E402
 
 NOW = "2026-12-18T12:00:00Z"
 JIRA = "https://jira.example.test/browse"
@@ -242,6 +246,66 @@ class NoConfig(Fixture):
     def test_the_manifest_declares_each_key(self):
         declared = json.loads((ROOT / "work" / "sd-plugin.json").read_text(encoding="utf-8"))["config"]
         self.assertEqual({f"work.{key}" for key in declared}, {*self.report.KEYS, *self.report.OPTIONAL})
+
+
+SHELL_JS = (PACK / "dashboard" / "sd_dashboard" / "v2" / "static" / "shell.js").read_text(encoding="utf-8")
+#: The shell's table grammar (sd:5064) and the reader that sorts a drawn row into data, band or note.
+GRAMMAR = [re.search(pattern, SHELL_JS, re.S | re.M) for pattern in (
+    r"^  // tables:start\n(.*?)^  // tables:end$", r"\n  (const tlabel = .*?;)\n",
+    r"\n  (function tcell\(td\) \{.*?\n  \})\n", r"\n  (function tmodel\(t\) \{.*?\n  \})\n")]
+WORK_JS = (ROOT / "work" / "pages" / "static" / "work.js").read_text(encoding="utf-8")
+
+
+class Drawn(unittest.TestCase):
+    """work.js's rows as the shell's table grammar reads them: real work.js, markup.js and shell.js functions."""
+
+    def tickets(self, doc):
+        self.assertTrue(all(GRAMMAR), "shell.js has no tables block, tlabel, tcell or tmodel")
+        # Each drawn <tr> as tmodel reads it: its classes, its cells and their colspans, its words.
+        script = (STAND_IN + MARKUP_JS + "\n".join(m.group(1) for m in GRAMMAR) + "\n" + WORK_JS
+                  + f"\nconst DOC = {json.dumps(doc)};\n" + r"""
+var R = {};
+function cellOf(attrs, inner) { const n = /colspan="(\d+)"/.exec(attrs); const words = inner.replace(/<[^>]*>/g, '');
+  return { colSpan: n ? +n[1] : 1, textContent: words, dataset: {}, classList: { contains: () => false }, querySelector: () => null }; }
+function trOf(text) {
+  const cls = (/^<tr\b[^>]*class="([^"]*)"/.exec(text) || [, ''])[1].split(/\s+/);
+  const cells = [...text.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/g)].map(m => cellOf(m[1], m[2]));
+  return { cells, dataset: {}, textContent: cells.map(c => c.textContent).join(' '),
+    matches: sel => sel.split(',').some(s => cls.includes(s.trim().replace(/^\./, ''))) };
+}
+(async () => { try {
+  ANSWER = () => [200, DOC];
+  (DOC_LISTENERS.DOMContentLoaded || []).forEach(f => f());
+  await new Promise(r => r()); await null; await null; await null;
+  const t = { tBodies: [{ rows: (ELS.tickets.html || '').match(/<tr\b[\s\S]*?<\/tr>/g).map(trOf) }] };
+  const rows = tmodel(t);
+  R.kinds = rows.map(r => [r.kind, r.tr.textContent.trim()]);
+  R.bands = tsegments(rows).filter(s => s.head).map(s => s.head.cells[0]);
+  R.order = torder(rows, { sort: null, dir: 1 }, ['Ticket', 'Title', 'Status', 'Updated']).map(r => r.pos);
+  R.pos = rows.map(r => r.pos);
+} catch (e) { OUT.error = String(e) + ' ' + e.stack; } })();
+function run() { OUT.R = R; return JSON.stringify(OUT); }
+""")
+        done = subprocess.run([OSASCRIPT, "-l", "JavaScript", "-e", script], capture_output=True, text=True,
+                              timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertIsNone(out["error"])
+        return out["R"]
+
+    def test_a_ticket_with_no_pull_request_draws_no_band(self):
+        """sd:14764: the note was a one-cell colspan row, which the shell reads as a band; its fold hid later tickets."""
+        ticket = {"key": "ABC-1", "url": f"{JIRA}/ABC-1", "title": "first", "status": "In Progress",
+                  "updated": "2026-12-10T00:00:00Z", "pulls": []}
+        pull = {"repo": "example-repo", "number": 7, "url": f"{GH}/example-repo/pull/7", "title": "change 7",
+                "state": "open", "merged_at": None}
+        out = self.tickets({"missing": [], "untracked": [], "issues": [], "tickets": [
+            ticket, {**ticket, "key": "ABC-2", "url": f"{JIRA}/ABC-2", "title": "second", "pulls": [pull]}]})
+        self.assertEqual(out["bands"], [], "a band gets a fold button, which hides every ticket below it")
+        self.assertEqual([k for k, words in out["kinds"] if "ABC-" in words], ["row", "row"])
+        self.assertTrue(any("No pull request names it." in words for _, words in out["kinds"]))
+        # The note stays under its ticket: the grammar moves a note (class empty) below every data row.
+        self.assertEqual(out["order"], out["pos"])
 
 
 class Served(Plugged):
