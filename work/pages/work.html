@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  Work (sd:14727), at /work/report: the operator's Mezmo work, read from /api/work/report (lib/work_report.py), which
+  Work report (sd:14727), at /work/report: the operator's Mezmo work, from /api/work/report (lib/work_report.py), which
   reads the workflow database's shadow table and calls no tracker. Three tables: open Jira tickets with their pull
   requests, pull requests with no ticket (the open ones, and the merged ones under Show merged), and GitHub issues.
   Each row links to its tracker. With a config key unset the page names it and the command that sets it. The page
@@ -10,7 +10,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Work · system</title>
+<title>Work report · system</title>
 <link rel="stylesheet" href="/ui/fonts.css">
 <link rel="stylesheet" href="/ui/tokens.css">
 <script src="/ui/theme.js"></script>
@@ -18,13 +18,13 @@
 <link rel="stylesheet" href="/ui/shell.css">
 <link rel="stylesheet" href="/ui/work/work.css">
 </head>
-<body data-page="Work" data-scope="fleet">
+<body data-page="Work report" data-scope="fleet">
 <script src="/ui/icons.js"></script>
 <div class="shell">
   <main>
     <header class="head">
       <div>
-        <h1>Work</h1>
+        <h1>Work report</h1>
         <p id="subhead">Reading the shadow table…</p>
       </div>
     </header>
