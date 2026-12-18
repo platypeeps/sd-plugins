@@ -119,6 +119,34 @@ class Matching(Fixture):
         doc = self.report.document(self.db, now=NOW)
         self.assertEqual(doc["tickets"][0]["pulls"], [])
 
+    #: Texts that hold a known key only as part of a longer token (review of build/sd-4348).
+    PARTIAL = ("LOG-1a", "PRE-LOG-1", "LOG-1.5", "LOG-1_2", "_LOG-1")
+
+    def test_a_partial_key_in_a_title_or_branch_links_no_ticket(self):
+        self.jira("LOG-1", "open", reason="assigned")
+        for number, text in enumerate(self.PARTIAL, 1):
+            self.pull("example-org/svc", number, "open", title=f"change {text}")
+            self.pull("example-org/svc", 100 + number, "open", branch=f"feature/{text}")
+        doc = self.report.document(self.db, now=NOW)
+        self.assertEqual(doc["tickets"][0]["pulls"], [])
+        # Each names no ticket, so it lists as untracked, not hidden.
+        self.assertEqual(len(doc["untracked"]), 2 * len(self.PARTIAL))
+
+    def test_a_key_inside_a_linked_url_path_links_no_ticket(self):
+        self.jira("LOG-1", "open", reason="assigned")
+        self.pull("example-org/svc", 1, "open", linked_issues=[f"{GH}/example-org/LOG-1/issues/5"])
+        self.assertEqual(self.report.document(self.db, now=NOW)["tickets"][0]["pulls"], [])
+
+    def test_a_whole_key_links(self):
+        self.jira("LOG-1", "open", reason="assigned")
+        for number, (title, branch, linked) in enumerate((
+                ("[LOG-1] fix", None, []), ("Ref: LOG-1.", None, []), ("change", "feature/LOG-1-fix", []),
+                ("change", "LOG-1", []), ("change", None, ["LOG-1"]), ("change", None, [f"{JIRA}/LOG-1"])), 1):
+            self.pull("example-org/svc", number, "open", title=title, branch=branch, linked_issues=linked)
+        doc = self.report.document(self.db, now=NOW)
+        self.assertEqual(sorted(p["number"] for p in doc["tickets"][0]["pulls"]), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(doc["untracked"], [])
+
     def test_the_jira_name_is_matched_exactly(self):
         self.jira("LOG-1", "open", reason="watched", assignee="Operator Example Two")
         self.assertEqual(self.report.document(self.db, now=NOW)["tickets"], [])

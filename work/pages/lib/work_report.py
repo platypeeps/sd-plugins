@@ -10,8 +10,9 @@ Three sections:
 
 A pull request names a ticket when its `linked_issues` hold the ticket's url or key, or its title or branch names the
 key: GitHub's closing references hold GitHub issues only, and Mezmo branches and titles carry the Jira key, as the
-core's Contributions reads them (`shadow_sync.jira_keys`). A key counts only when a Jira row holds it, so a title's
-`UTF-8` is no ticket. A pull request has no ticket when its `linked_issues` are empty and it names no such key. Every
+core's Contributions reads them. A key is a whole token (`KEY`): `LOG-1a`, `PRE-LOG-1`, `LOG-1.5` or a repo named
+`LOG-1` in a linked url names no `LOG-1`. A key counts only when a Jira row holds it, so a title's `UTF-8` is no
+ticket. A pull request has no ticket when its `linked_issues` are empty and it names no such key. Every
 name is matched whole, never by substring.
 
 Who the operator is, and which owners and repos are their work, come from the plugin's config (`KEYS`, `OPTIONAL`),
@@ -21,6 +22,7 @@ never from this file: the repository is public.
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 #: The plugin's config keys, as `sd config set` writes them, and what each one is.
@@ -31,6 +33,9 @@ KEYS = {
 }
 #: Config keys the report reads when set: a repo named here needs no ticket.
 OPTIONAL = {"work.exempt_repos": "the repo names whose pull requests need no ticket, comma-separated"}
+#: A Jira key named in a title or branch: a whole token, not part of a longer word, number or key. A `-` may follow
+#: (`LOG-1-fix`), but not a letter, `_` or a decimal (`LOG-1a`, `LOG-1_2`, `LOG-1.5`); none of `.`, `_` or `-` may lead.
+KEY = re.compile(r"(?<![A-Za-z0-9_.-])[A-Z][A-Z0-9]+-[0-9]+(?![A-Za-z0-9_]|\.[0-9])")
 #: How far back a merged pull request with no ticket is listed.
 WINDOW_DAYS = 30
 
@@ -70,16 +75,18 @@ def _canonical(url: str) -> str:
     return url.strip().rstrip("/").lower()
 
 
-def _keys(row, jira_keys) -> set[str]:
-    """Every Jira key a pull request names: in its linked issues, its title or its branch."""
-    return set(jira_keys(*_linked(row["linked_issues"]), row["title"], row["branch"]))
+def _keys(row) -> set[str]:
+    """Every Jira key a pull request names: a linked issue that is a key or a Jira url, and its title and branch."""
+    linked = {_ticket_key(entry) or (entry.strip() if KEY.fullmatch(entry.strip()) else "")
+              for entry in _linked(row["linked_issues"])}
+    named = {key for text in (row["title"], row["branch"]) if isinstance(text, str) for key in KEY.findall(text)}
+    return (linked | named) - {""}
 
 
-def _ticket_key(url: str, jira_keys) -> str:
+def _ticket_key(url: str) -> str:
     """The key of a Jira issue url, `<base>/browse/<KEY>`; "" when the url ends in none."""
-    tail = url.rstrip("/").rsplit("/browse/", 1)
-    found = jira_keys(tail[1]) if len(tail) == 2 else []
-    return found[0] if found == [tail[1]] else ""
+    tail = url.strip().rstrip("/").rsplit("/browse/", 1)
+    return tail[1] if len(tail) == 2 and KEY.fullmatch(tail[1]) else ""
 
 
 def _pull(row) -> dict:
@@ -105,8 +112,6 @@ def missing(connection) -> tuple[dict, list[dict]]:
 
 def document(connection, *, now: str) -> dict:
     """The report: `missing` settings, or the three sections, each a list of rows."""
-    from sd_db.shadow_sync import jira_keys
-
     values, unset = missing(connection)
     if unset:
         return {"missing": unset, "tickets": [], "untracked": [], "issues": []}
@@ -118,19 +123,19 @@ def document(connection, *, now: str) -> dict:
     jira_rows = connection.execute(
         "SELECT url, title, status, updated_at, reason, assignee, state FROM shadow "
         "WHERE tracker = 'jira' ORDER BY updated_at DESC, id DESC").fetchall()
-    known = {key for key in (_ticket_key(row["url"] or "", jira_keys) for row in jira_rows) if key}
+    known = {key for key in (_ticket_key(row["url"] or "") for row in jira_rows) if key}
     pulls = connection.execute(
         "SELECT url, repo, number, title, state, author, merged_at, branch, linked_issues FROM shadow "
         "WHERE tracker = 'github' AND kind = 'pull' AND (state IN ('open', 'merged') OR merged_at IS NOT NULL) "
         "ORDER BY coalesce(merged_at, updated_at, last_seen) DESC, id DESC").fetchall()
     # Each pull request's named keys and linked urls, read once for every ticket.
-    named = [(pull, _keys(pull, jira_keys), {_canonical(u) for u in _linked(pull["linked_issues"])}) for pull in pulls]
+    named = [(pull, _keys(pull), {_canonical(u) for u in _linked(pull["linked_issues"])}) for pull in pulls]
 
     tickets = []
     for row in jira_rows:
         if row["state"] != "open" or (row["reason"] != "assigned" and row["assignee"] != jira):
             continue
-        key = _ticket_key(row["url"] or "", jira_keys)
+        key = _ticket_key(row["url"] or "")
         url = _canonical(row["url"] or "")
         prs = [_pull(pull) for pull, keys, urls in named if (key and key in keys) or url in urls]
         tickets.append({"key": key, "title": row["title"] or "", "status": row["status"] or "",
