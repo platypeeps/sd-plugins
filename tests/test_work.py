@@ -1,0 +1,168 @@
+"""The Work plugin's report (sd:14727): the operator's Mezmo work from a fixture shadow table.
+
+Every name here is synthetic (`operator`, `example.test`): the repository is public.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.test_cutover import Plugged
+from tests.test_pages import ROOT, core_without_ours, entries
+
+from sd_dashboard import v2  # noqa: E402
+from sd_dashboard.v2 import plugins  # noqa: E402
+from sd_db import connect  # noqa: E402
+from sd_db.migrate import initialise  # noqa: E402
+from sd_db.writes import set_setting, upsert_shadow  # noqa: E402
+
+NOW = "2026-12-18T12:00:00Z"
+JIRA = "https://jira.example.test/browse"
+GH = "https://github.example.test"
+
+
+def report():
+    plugins.load([e for e in entries() if e["prefix"] == "work"], core_without_ours(), v2.TYPES, {})
+    return importlib.import_module("sd_plugin_pages_work.lib.work_report")
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "sd.db"
+        initialise(path)
+        self.db = connect(path)
+        self.addCleanup(self.db.close)
+        self.report = report()
+
+    def configure(self):
+        set_setting(self.db, "work.github_login", "operator")
+        set_setting(self.db, "work.jira_account", "Operator Example")
+        set_setting(self.db, "work.owners", "example-org, Other-Org")
+        set_setting(self.db, "work.exempt_repos", "exempt-repo")
+
+    def jira(self, key, state, **fields):
+        upsert_shadow(self.db, tracker="jira", url=f"{JIRA}/{key}", repo=key.split("-")[0], kind="issue",
+                      title=f"ticket {key}", state=state, status="In Progress" if state == "open" else "Done",
+                      updated_at=fields.pop("updated_at", "2026-12-10T00:00:00Z"), **fields)
+
+    def pull(self, repo, number, state, **fields):
+        upsert_shadow(self.db, tracker="github", url=f"{GH}/{repo}/pull/{number}", repo=repo, number=number,
+                      kind="pull", title=fields.pop("title", f"change {number}"), state=state,
+                      author=fields.pop("author", "operator"), linked_issues=fields.pop("linked_issues", []),
+                      updated_at="2026-12-12T00:00:00Z", **fields)
+
+
+class TheReport(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.configure()
+        # Three Jira tickets: one with an open and a merged PR, one with none, one closed.
+        self.jira("LOG-1", "open", reason="assigned", assignee="Operator Example")
+        self.jira("LOG-2", "open", reason="watched", assignee="Operator Example", updated_at="2026-12-01T00:00:00Z")
+        self.jira("LOG-3", "closed", reason="assigned", assignee="Operator Example")
+        self.pull("example-org/svc", 10, "open", linked_issues=["LOG-1"])
+        self.pull("example-org/svc", 11, "merged", merged_at="2026-12-05T00:00:00Z", branch="feature/LOG-1-fix")
+        self.pull("example-org/svc", 12, "open", linked_issues=["LOG-3"])
+        # Two operator PRs with no ticket, one in an exempt repo; one names no ticket but carries a look-alike key.
+        self.pull("example-org/svc", 20, "open", title="Handle UTF-8 names")
+        self.pull("example-org/exempt-repo", 21, "open")
+        # Not the operator's work: another author, another owner, a merge too old, a closed unmerged PR.
+        self.pull("example-org/svc", 30, "open", author="someone")
+        self.pull("elsewhere/svc", 31, "open")
+        self.pull("other-org/svc", 32, "merged", merged_at="2026-10-01T00:00:00Z")
+        self.pull("other-org/svc", 33, "closed")
+        # One open assigned issue; a watched one, a closed one and one outside the owners are left out.
+        for number, state, reason, repo in ((40, "open", "assigned", "example-org/svc"),
+                                            (41, "open", "watched", "example-org/svc"),
+                                            (42, "closed", "assigned", "other-org/svc"),
+                                            (43, "open", "filed", "elsewhere/svc")):
+            upsert_shadow(self.db, tracker="github", url=f"{GH}/{repo}/issues/{number}", repo=repo, number=number,
+                          kind="issue", title=f"issue {number}", state=state, reason=reason)
+        self.doc = self.report.document(self.db, now=NOW)
+
+    def test_two_open_tickets_each_with_its_pull_requests(self):
+        self.assertEqual(self.doc["missing"], [])
+        tickets = {t["key"]: t for t in self.doc["tickets"]}
+        self.assertEqual(sorted(tickets), ["LOG-1", "LOG-2"])
+        pulls = {p["number"]: p for p in tickets["LOG-1"]["pulls"]}
+        self.assertEqual({n: p["state"] for n, p in pulls.items()}, {10: "open", 11: "merged"})
+        self.assertEqual(pulls[11]["merged_at"], "2026-12-05T00:00:00Z")
+        self.assertEqual(tickets["LOG-2"]["pulls"], [])
+        self.assertEqual(tickets["LOG-1"]["url"], f"{JIRA}/LOG-1")
+
+    def test_one_untracked_pull_request_with_the_exempt_repo_left_out(self):
+        self.assertEqual([(p["repo"], p["number"]) for p in self.doc["untracked"]], [("example-org/svc", 20)])
+
+    def test_one_github_issue(self):
+        self.assertEqual([(i["repo"], i["number"]) for i in self.doc["issues"]], [("example-org/svc", 40)])
+
+    def test_a_merge_inside_the_window_lists(self):
+        self.pull("other-org/svc", 34, "merged", merged_at="2026-12-01T00:00:00Z")
+        doc = self.report.document(self.db, now=NOW)
+        self.assertIn(34, [p["number"] for p in doc["untracked"]])
+
+
+class Matching(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.configure()
+
+    def test_a_key_is_matched_whole(self):
+        self.jira("LOG-1", "open", reason="assigned")
+        self.pull("example-org/svc", 1, "open", title="LOG-10 and XLOG-1")
+        doc = self.report.document(self.db, now=NOW)
+        self.assertEqual(doc["tickets"][0]["pulls"], [])
+
+    def test_the_jira_name_is_matched_exactly(self):
+        self.jira("LOG-1", "open", reason="watched", assignee="Operator Example Two")
+        self.assertEqual(self.report.document(self.db, now=NOW)["tickets"], [])
+
+    def test_a_linked_ticket_url_links(self):
+        self.jira("LOG-1", "open", reason="assigned")
+        self.pull("example-org/svc", 1, "open", linked_issues=[f"{JIRA}/LOG-1/"])
+        self.assertEqual([p["number"] for p in self.report.document(self.db, now=NOW)["tickets"][0]["pulls"]], [1])
+
+    def test_markup_and_script_links_are_data(self):
+        upsert_shadow(self.db, tracker="github", url="javascript:alert(1)", repo="example-org/svc", number=1,
+                      kind="pull", title="<b>x</b>\nline", state="open", author="OPERATOR", linked_issues=None)
+        doc = self.report.document(self.db, now=NOW)
+        self.assertEqual([(p["url"], p["title"]) for p in doc["untracked"]], [("", "<b>x</b>\nline")])
+
+    def test_an_unreadable_merge_time_lists(self):
+        self.pull("example-org/svc", 1, "merged", merged_at="not a time")
+        self.assertEqual([p["number"] for p in self.report.document(self.db, now=NOW)["untracked"]], [1])
+
+
+class NoConfig(Fixture):
+    def test_the_page_names_each_unset_key(self):
+        doc = self.report.document(self.db, now=NOW)
+        self.assertEqual([m["key"] for m in doc["missing"]], ["work.github_login", "work.jira_account", "work.owners"])
+        set_setting(self.db, "work.github_login", "operator")
+        set_setting(self.db, "work.owners", " , ")
+        doc = self.report.document(self.db, now=NOW)
+        self.assertEqual([m["key"] for m in doc["missing"]], ["work.jira_account", "work.owners"])
+        self.assertEqual((doc["tickets"], doc["untracked"], doc["issues"]), ([], [], []))
+
+    def test_the_manifest_declares_each_key(self):
+        declared = json.loads((ROOT / "work" / "sd-plugin.json").read_text(encoding="utf-8"))["config"]
+        self.assertEqual({f"work.{key}" for key in declared}, {*self.report.KEYS, *self.report.OPTIONAL})
+
+
+class Served(Plugged):
+    """The core's own server answers the page and its read, with the work plugin installed."""
+
+    def test_the_read_answers_and_names_the_unset_keys(self):
+        status, _, body = self.get("/api/work/report")
+        self.assertEqual(status, 200, body)
+        self.assertEqual([m["key"] for m in json.loads(body)["missing"]], ["work.github_login", "work.jira_account",
+                                                                        "work.owners"])
+        self.assertEqual(self.get("/work/report")[0], 200)
+
+if __name__ == "__main__":
+    unittest.main()

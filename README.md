@@ -22,6 +22,15 @@ from `sd_dashboard`.
   stays a view of Home: it shares the Map's assets, Drive folders and
   the Home Assistant client.
 
+- `work/`: the Work page, `/work/report`: the operator's Mezmo work.
+  It reads the workflow database's shadow table alone and calls no
+  tracker: open Jira tickets with the pull requests that name them,
+  pull requests with no ticket, and GitHub issues. Set who the
+  operator is and where their work sits with `sd config set` on
+  `work.github_login`, `work.jira_account` and `work.owners` (GitHub
+  owners, comma-separated); `work.exempt_repos` names the repos
+  whose pull requests need no ticket. The page names a key unset.
+
 Register each with `sd plugin add <checkout>/<plugin>`, then restart
 the dashboard.
 

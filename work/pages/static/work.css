@@ -1,0 +1,6 @@
+/* Work (sd:14727): the report's tables use the shell's ledger; these set the sections apart and indent a ticket's PRs. */
+.work-sec { margin-block: var(--space-6, 1.5rem); }
+.work-sec h2 .count { color: var(--color-muted); font-weight: normal; }
+.ledger.work tr.pr td:first-child { padding-inline-start: var(--space-6, 1.5rem); }
+.ledger.work tr.pr td { color: var(--color-muted); }
+#missing { margin-block: var(--space-4, 1rem); }
