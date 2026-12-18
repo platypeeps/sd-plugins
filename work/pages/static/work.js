@@ -1,4 +1,4 @@
-// Work (sd:14727): draws /api/work/report (lib/work_report.py), three tables from the shadow table, every value escaped
+// Work report (sd:14727): draws /api/work/report (lib/work_report.py), three shadow-table tables, each value escaped
 // through markup.js's html`…`. A link goes out only for an http(s) url; a config key unset is named with its command.
 (() => {
   const { html, put } = window.markup;
@@ -12,7 +12,7 @@
   function draw(doc) {
     const unset = doc.missing || [];
     $('missing').hidden = !unset.length;
-    put($('missing'), html`${unset.length ? html`<p class="why">Work needs its config: ${unset.map(m =>
+    put($('missing'), html`${unset.length ? html`<p class="why">Work report needs its config: ${unset.map(m =>
       html`<code>sd config set ${m.key} &lt;value&gt;</code> (${m.text}) `)}</p>` : ''}`);
     $('subhead').textContent = unset.length ? 'A config key is unset.' : 'From the last shadow sync; no tracker is called.';
     $('tickets-n').textContent = `(${doc.tickets.length})`;
