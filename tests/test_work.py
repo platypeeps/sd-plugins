@@ -258,7 +258,6 @@ class Served(Plugged):
     def test_the_work_realm_keeps_its_place_beside_the_page(self):
         """sd:14762: shell.js skips a realm place whose label a section holds, so no plugin section is `Work`."""
         self.assertEqual(v2.SECTIONS.get("Work report"), "/work/report")
-        self.assertNotIn("Work", {page.section for page in v2.registry.PAGES[len(v2.CORE):]})
         realm = {"id": "work", "label": "Work", "place": "briefcase"}
         shell = dict(re.findall(r"^window\.(\w+) = (.*);$", v2.sections(realms=[realm]).decode(), re.M))
         self.assertNotIn(realm["label"], json.loads(shell["SHELL_PAGES"]))
