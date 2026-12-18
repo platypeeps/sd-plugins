@@ -7,9 +7,11 @@
   const day = s => (s || '').slice(0, 10);
   const empty = (n, text) => html`<tr class="empty"><td colspan="${n}">${text}</td></tr>`;
   const ref = p => `${p.repo}#${p.number ?? ''}`;
-  // A one-cell colspan row is a band to shell.js's table grammar, whose fold hides the tickets below it; a note
-  // (class empty) sorts below every ticket. Two cells keep the no-PR note a row under its ticket (sd:14764).
-  const pr = p => html`<tr class="pr"><td>${link(p.url, ref(p))}</td><td>${p.title}</td><td>${p.state}</td><td>${day(p.merged_at)}</td></tr>`;
+  const pr = p => html`<tr><td>${link(p.url, ref(p))}</td><td>${p.title}</td><td>${p.state}</td><td>${day(p.merged_at)}</td></tr>`;
+  // A ticket's pull requests, or its no-PR note, sit in its own Title cell: shell.js's table grammar sorts and filters
+  // each row alone, so a row of their own parted from the ticket, and a one-cell row was a band that folded (sd:14764).
+  const pulls = t => t.pulls.length ? html`<ul class="prs">${t.pulls.map(p => html`<li>${link(p.url, ref(p))} ${p.title} · ${p.state}${
+    p.merged_at ? html` · merged ${day(p.merged_at)}` : ''}</li>`)}</ul>` : html`<p class="prs">No pull request names it.</p>`;
 
   function draw(doc) {
     const unset = doc.missing || [];
@@ -20,8 +22,7 @@
     $('tickets-n').textContent = `(${doc.tickets.length})`;
     $('untracked-n').textContent = `(${doc.untracked.length})`;
     $('issues-n').textContent = `(${doc.issues.length})`;
-    put($('tickets'), doc.tickets.length ? html`${doc.tickets.map(t => html`<tr><td>${link(t.url, t.key || t.url)}</td><td>${t.title}</td><td>${t.status}</td><td>${day(t.updated)}</td></tr>${
-      t.pulls.length ? t.pulls.map(pr) : html`<tr class="pr"><td></td><td colspan="3">No pull request names it.</td></tr>`}`)}` : empty(4, 'No open tickets.'));
+    put($('tickets'), doc.tickets.length ? html`${doc.tickets.map(t => html`<tr><td>${link(t.url, t.key || t.url)}</td><td>${t.title}${pulls(t)}</td><td>${t.status}</td><td>${day(t.updated)}</td></tr>`)}` : empty(4, 'No open tickets.'));
     put($('untracked'), doc.untracked.length ? html`${doc.untracked.map(pr)}` : empty(4, 'Every pull request has a ticket.'));
     put($('issues'), doc.issues.length ? html`${doc.issues.map(i => html`<tr><td>${link(i.url, ref(i))}</td><td>${i.title}</td><td>${i.reason}</td><td>${day(i.updated)}</td></tr>`)}` : empty(4, 'No open issues.'));
   }

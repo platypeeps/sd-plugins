@@ -281,8 +281,13 @@ function trOf(text) {
   const rows = tmodel(t);
   R.kinds = rows.map(r => [r.kind, r.tr.textContent.trim()]);
   R.bands = tsegments(rows).filter(s => s.head).map(s => s.head.cells[0]);
-  R.order = torder(rows, { sort: null, dir: 1 }, ['Ticket', 'Title', 'Status', 'Updated']).map(r => r.pos);
+  const cols = ['Ticket', 'Title', 'Status', 'Updated'], words = list => list.map(r => r.tr.textContent.trim());
+  R.order = torder(rows, { sort: null, dir: 1 }, cols).map(r => r.pos);
   R.pos = rows.map(r => r.pos);
+  // Every sort the header offers, each way, and a text and a column filter (sd:5539), as the grammar draws them.
+  R.sorted = cols.flatMap(sort => [1, -1].map(dir => words(torder(rows, { sort, dir }, cols))));
+  R.shown = [{ q: 'change' }, { q: 'second' }, { f: { Status: 'open' } }, { f: { Status: 'In Progress' } }]
+    .map(st => words(rows.filter(r => tshows(r, st, cols))));
 } catch (e) { OUT.error = String(e) + ' ' + e.stack; } })();
 function run() { OUT.R = R; return JSON.stringify(OUT); }
 """)
@@ -293,19 +298,36 @@ function run() { OUT.R = R; return JSON.stringify(OUT); }
         self.assertIsNone(out["error"])
         return out["R"]
 
+    TICKET = {"key": "ABC-1", "url": f"{JIRA}/ABC-1", "title": "first", "status": "In Progress",
+              "updated": "2026-12-10T00:00:00Z", "pulls": []}
+    PULL = {"repo": "example-repo", "number": 7, "url": f"{GH}/example-repo/pull/7", "title": "change 7",
+            "state": "open", "merged_at": None}
+    #: Two tickets, the first with no pull request, the second with one.
+    DOC = {"missing": [], "untracked": [], "issues": [], "tickets": [
+        TICKET, {**TICKET, "key": "ABC-2", "url": f"{JIRA}/ABC-2", "title": "second", "pulls": [PULL]}]}
+
     def test_a_ticket_with_no_pull_request_draws_no_band(self):
         """sd:14764: the note was a one-cell colspan row, which the shell reads as a band; its fold hid later tickets."""
-        ticket = {"key": "ABC-1", "url": f"{JIRA}/ABC-1", "title": "first", "status": "In Progress",
-                  "updated": "2026-12-10T00:00:00Z", "pulls": []}
-        pull = {"repo": "example-repo", "number": 7, "url": f"{GH}/example-repo/pull/7", "title": "change 7",
-                "state": "open", "merged_at": None}
-        out = self.tickets({"missing": [], "untracked": [], "issues": [], "tickets": [
-            ticket, {**ticket, "key": "ABC-2", "url": f"{JIRA}/ABC-2", "title": "second", "pulls": [pull]}]})
+        out = self.tickets(self.DOC)
         self.assertEqual(out["bands"], [], "a band gets a fold button, which hides every ticket below it")
         self.assertEqual([k for k, words in out["kinds"] if "ABC-" in words], ["row", "row"])
         self.assertTrue(any("No pull request names it." in words for _, words in out["kinds"]))
         # The note stays under its ticket: the grammar moves a note (class empty) below every data row.
         self.assertEqual(out["order"], out["pos"])
+
+    def test_no_sort_or_filter_parts_a_ticket_from_its_pull_requests_or_note(self):
+        """sd:14764 review: a pull request or the no-PR note drawn as its own row sorted and filtered apart from its
+        ticket. Every row the grammar orders or shows carries its ticket, with that ticket's pull requests or note."""
+        out = self.tickets(self.DOC)
+        self.assertEqual([len(drawn) for drawn in out["sorted"]], [2] * 8)
+        # A pull request's words find its ticket; a pull request's state is no ticket's Status.
+        self.assertEqual([len(drawn) for drawn in out["shown"]], [1, 1, 0, 2])
+        for drawn in out["sorted"] + out["shown"]:
+            with self.subTest(drawn=drawn):
+                for words in drawn:
+                    self.assertRegex(words, r"ABC-\d", "a row with no ticket was parted from it")
+                    self.assertEqual("No pull request names it." in words, "ABC-1" in words)
+                    self.assertEqual("example-repo#7" in words, "ABC-2" in words)
 
 
 class Served(Plugged):
