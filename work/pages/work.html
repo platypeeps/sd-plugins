@@ -1,0 +1,66 @@
+<!doctype html>
+<!--
+  Work (sd:14727), at /work/report: the operator's Mezmo work, read from /api/work/report (lib/work_report.py), which
+  reads the workflow database's shadow table and calls no tracker. Three tables: open Jira tickets with their pull
+  requests, pull requests with no ticket, and GitHub issues. Each row links to its tracker. With a config key unset
+  the page names it and the command that sets it. The page writes nothing.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Work · system</title>
+<link rel="stylesheet" href="/ui/fonts.css">
+<link rel="stylesheet" href="/ui/tokens.css">
+<script src="/ui/theme.js"></script>
+<script src="/ui/markup.js"></script>
+<link rel="stylesheet" href="/ui/shell.css">
+<link rel="stylesheet" href="/ui/work/work.css">
+</head>
+<body data-page="Work" data-scope="fleet">
+<script src="/ui/icons.js"></script>
+<div class="shell">
+  <main>
+    <header class="head">
+      <div>
+        <h1>Work</h1>
+        <p id="subhead">Reading the shadow table…</p>
+      </div>
+    </header>
+    <div class="toolbar" id="toolbar" data-shift></div>
+    <div id="missing" hidden></div>
+
+    <section class="work-sec" aria-labelledby="tickets-h">
+      <h2 id="tickets-h">Open Jira tickets <span class="count" id="tickets-n"></span> <button class="help" type="button" aria-label="Help: Open Jira tickets" data-help="Open Jira tickets assigned to you, from the last shadow sync. Under each, the pull requests that name its key, in their linked issues, title or branch, open or merged.">
+        <svg class="i" aria-hidden="true"><use href="#i-circle-help"/></svg></button></h2>
+      <table class="ledger work" aria-labelledby="tickets-h">
+        <thead><tr><th scope="col">Ticket</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead>
+        <tbody id="tickets"><tr class="empty"><td colspan="4">Reading tickets…</td></tr></tbody>
+      </table>
+    </section>
+
+    <section class="work-sec" aria-labelledby="untracked-h">
+      <h2 id="untracked-h">Pull requests with no ticket <span class="count" id="untracked-n"></span> <button class="help" type="button" aria-label="Help: Pull requests with no ticket" data-help="Your pull requests in the repos of work.owners, open or merged in the last 30 days, that link no issue and name no Jira ticket. The repos work.exempt_repos names need no ticket and are left out.">
+        <svg class="i" aria-hidden="true"><use href="#i-circle-help"/></svg></button></h2>
+      <table class="ledger work" aria-labelledby="untracked-h">
+        <thead><tr><th scope="col">Pull request</th><th scope="col">Title</th><th scope="col">State</th><th scope="col">Merged</th></tr></thead>
+        <tbody id="untracked"><tr class="empty"><td colspan="4">Reading pull requests…</td></tr></tbody>
+      </table>
+    </section>
+
+    <section class="work-sec" aria-labelledby="issues-h">
+      <h2 id="issues-h">GitHub issues <span class="count" id="issues-n"></span> <button class="help" type="button" aria-label="Help: GitHub issues" data-help="Open GitHub issues in the repos of work.owners, assigned to you or filed by you.">
+        <svg class="i" aria-hidden="true"><use href="#i-circle-help"/></svg></button></h2>
+      <table class="ledger work" aria-labelledby="issues-h">
+        <thead><tr><th scope="col">Issue</th><th scope="col">Title</th><th scope="col">Why</th><th scope="col">Updated</th></tr></thead>
+        <tbody id="issues"><tr class="empty"><td colspan="4">Reading issues…</td></tr></tbody>
+      </table>
+    </section>
+  </main>
+</div>
+<script src="/ui/sections.js"></script>
+<script src="/ui/commands.js"></script>
+<script src="/ui/work/work.js"></script>
+<script src="/ui/shell.js"></script>
+</body>
+</html>

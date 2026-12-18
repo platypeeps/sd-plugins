@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 #: Each plugin, its routes and its rail section, as the core pages had them.
-PLUGINS = {"hoa": ("HOA", ("/hoa",)), "home": ("Home", ("/home",))}
+PLUGINS = {"hoa": ("HOA", ("/hoa",)), "home": ("Home", ("/home",)), "work": ("Work", ("/work/report",))}
 
 
 def pack() -> Path:
