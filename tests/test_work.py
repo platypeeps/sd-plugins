@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -146,6 +147,67 @@ class Matching(Fixture):
         doc = self.report.document(self.db, now=NOW)
         self.assertEqual(sorted(p["number"] for p in doc["tickets"][0]["pulls"]), [1, 2, 3, 4, 5, 6])
         self.assertEqual(doc["untracked"], [])
+
+    #: A known key beside a character no ASCII class names (review round 2): a letter, a combining mark, a
+    #: fullwidth digit, a zero-width space before a digit. Each is one longer token, never `LOG-1`.
+    BESIDE = ("LOG-1é", "éLOG-1", "LOG-1́", "LOG-1１", "１LOG-1", "LOG-1.５",
+              "LOG-1​2", "ЛLOG-1")
+
+    def test_a_key_beside_a_non_ascii_character_links_no_ticket(self):
+        self.jira("LOG-1", "open", reason="assigned")
+        for number, text in enumerate(self.BESIDE, 1):
+            self.pull("example-org/svc", number, "open", title=f"change {text}")
+            self.pull("example-org/svc", 100 + number, "open", branch=f"feature/{text}")
+        doc = self.report.document(self.db, now=NOW)
+        self.assertEqual(doc["tickets"][0]["pulls"], [])
+        self.assertEqual(len(doc["untracked"]), 2 * len(self.BESIDE))
+
+    def test_only_a_listed_separator_bounds_a_key(self):
+        """Every code point, before a key, after it and after its full stop: the separators are a closed list."""
+        key = self.report.KEY
+        lead, trail, stop = set("/([{:,;#\"'`<=|+&"), set("/)]}:,;\"'`>|!?+&-."), set(")]}\"'`")
+        wrong = []
+        for point in range(sys.maxunicode + 1):
+            c = chr(point)
+            for text, bounds in ((f"{c}LOG-1", c.isspace() or c in lead), (f"LOG-1{c}", c.isspace() or c in trail),
+                                 (f"LOG-1.{c}", c.isspace() or c in stop)):
+                if ("LOG-1" in key.findall(text)) != bounds:
+                    wrong.append(ascii(text))
+        self.assertEqual((len(wrong), wrong[:10]), (0, []))
+
+    def test_a_key_between_separators_links(self):
+        self.jira("LOG-1", "open", reason="assigned")
+        titles = ("(LOG-1)", "LOG-1, LOG-2", 'Revert "LOG-1: x"', "LOG-2/LOG-1", "see LOG-1.)", "LOG-1 fix", "LOG-1")
+        for number, title in enumerate(titles, 1):
+            self.pull("example-org/svc", number, "open", title=title)
+        doc = self.report.document(self.db, now=NOW)
+        self.assertEqual(sorted(p["number"] for p in doc["tickets"][0]["pulls"]), list(range(1, len(titles) + 1)))
+
+    def test_a_linked_url_of_another_host_links_no_ticket(self):
+        self.jira("LOG-1", "open", reason="assigned")
+        self.pull("example-org/svc", 1, "open", linked_issues=["https://other.example.test/browse/LOG-1"])
+        self.assertEqual(self.report.document(self.db, now=NOW)["tickets"][0]["pulls"], [])
+
+    def test_a_look_alike_letter_is_another_name(self):
+        """U+212A, the Kelvin sign, lowers to an ASCII k: a name that holds it is not the name with a k."""
+        set_setting(self.db, "work.github_login", "kelvin")
+        set_setting(self.db, "work.owners", "kelvin-org")
+        self.jira("KEY-1", "open", reason="assigned")
+        self.pull("kelvin-org/svc", 1, "open", author="Kelvin")
+        self.pull("Kelvin-org/svc", 2, "open", author="kelvin")
+        self.pull("kelvin-org/svc", 3, "open", author="kelvin", linked_issues=[f"{JIRA}/KEY-1"])
+        self.pull("Kelvin-Org/svc", 4, "open", author="KELVIN")
+        upsert_shadow(self.db, tracker="github", url=f"{GH}/k/issues/5", repo="Kelvin-org/svc", number=5,
+                      kind="issue", title="issue 5", state="open", reason="assigned")
+        doc = self.report.document(self.db, now=NOW)
+        self.assertEqual([p["number"] for p in doc["untracked"]], [4], "ASCII case alone folds")
+        self.assertEqual(doc["tickets"][0]["pulls"], [])
+        self.assertEqual(doc["issues"], [])
+
+    def test_the_jira_name_matches_in_either_unicode_form(self):
+        set_setting(self.db, "work.jira_account", "José Example")
+        self.jira("LOG-1", "open", reason="watched", assignee="José Example")
+        self.assertEqual([t["key"] for t in self.report.document(self.db, now=NOW)["tickets"]], ["LOG-1"])
 
     def test_the_jira_name_is_matched_exactly(self):
         self.jira("LOG-1", "open", reason="watched", assignee="Operator Example Two")

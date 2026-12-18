@@ -10,10 +10,12 @@ Three sections:
 
 A pull request names a ticket when its `linked_issues` hold the ticket's url or key, or its title or branch names the
 key: GitHub's closing references hold GitHub issues only, and Mezmo branches and titles carry the Jira key, as the
-core's Contributions reads them. A key is a whole token (`KEY`): `LOG-1a`, `PRE-LOG-1`, `LOG-1.5` or a repo named
-`LOG-1` in a linked url names no `LOG-1`. A key counts only when a Jira row holds it, so a title's `UTF-8` is no
-ticket. A pull request has no ticket when its `linked_issues` are empty and it names no such key. Every
-name is matched whole, never by substring.
+core's Contributions reads them. A key is a whole token (`KEY`), bounded by the text's end or a listed separator:
+`LOG-1a`, `PRE-LOG-1`, `LOG-1.5`, `LOG-1é` or a repo named `LOG-1` in a linked url names no `LOG-1`. A linked url is
+a ticket's only when it is that ticket's own url. A key counts only when a Jira row holds it, so a title's `UTF-8`
+is no ticket. A text the pattern does not read leaves its pull request untracked, where the operator sees it. A pull request has no ticket when its `linked_issues` are empty and it names no such key. Every
+name is matched whole, never by substring, and only ASCII letters fold case (`_fold`): a look-alike letter that
+lowers to an ASCII one is another name.
 
 Who the operator is, and which owners and repos are their work, come from the plugin's config (`KEYS`, `OPTIONAL`),
 never from this file: the repository is public.
@@ -23,6 +25,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from datetime import UTC, datetime, timedelta
 
 #: The plugin's config keys, as `sd config set` writes them, and what each one is.
@@ -33,9 +36,13 @@ KEYS = {
 }
 #: Config keys the report reads when set: a repo named here needs no ticket.
 OPTIONAL = {"work.exempt_repos": "the repo names whose pull requests need no ticket, comma-separated"}
-#: A Jira key named in a title or branch: a whole token, not part of a longer word, number or key. A `-` may follow
-#: (`LOG-1-fix`), but not a letter, `_` or a decimal (`LOG-1a`, `LOG-1_2`, `LOG-1.5`); none of `.`, `_` or `-` may lead.
-KEY = re.compile(r"(?<![A-Za-z0-9_.-])[A-Z][A-Z0-9]+-[0-9]+(?![A-Za-z0-9_]|\.[0-9])")
+#: A Jira key and nothing else: a linked issue that is one, and the end of a ticket's url.
+BARE = re.compile(r"[A-Z][A-Z0-9]+-[0-9]+")
+#: What may stand before a key named in a title or branch, and after it, beside the text's ends: a closed list, so a
+#: character nobody listed (a letter or digit of any script, a combining mark, `_`) makes a longer token, not a key.
+#: A `-` may follow (`LOG-1-fix`) and never lead (`PRE-LOG-1`); a full stop may follow only at a sentence's end.
+_LEAD, _TRAIL, _STOP = r"""\s/(\[{:,;#"'`<=|+&""", r"""\s/)\]}:,;"'`>|!?+&\-""", r"""\s)\]}"'`"""
+KEY = re.compile(rf"(?<![^{_LEAD}]){BARE.pattern}(?=\Z|[{_TRAIL}]|\.(?:\Z|[{_STOP}]))")
 #: How far back a merged pull request with no ticket is listed.
 WINDOW_DAYS = 30
 
@@ -51,14 +58,24 @@ def _moment(value) -> datetime | None:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
+def _fold(text: str) -> str:
+    """ASCII text in lower case; any other text as it is. `str.lower` maps U+212A to `k`, so it would match two names."""
+    return text.lower() if text.isascii() else text
+
+
+def _nfc(value) -> str:
+    """A name in Unicode's composed form, so one name typed either way is equal; "" for a value that is not text."""
+    return unicodedata.normalize("NFC", value) if isinstance(value, str) else ""
+
+
 def _link(url) -> str:
     """The url when it is http(s), else "": a row's link is never a script."""
-    return url if isinstance(url, str) and url.lower().startswith(("https://", "http://")) else ""
+    return url if isinstance(url, str) and _fold(url).startswith(("https://", "http://")) else ""
 
 
 def _owner_repo(repo) -> tuple[str, str]:
     """`(owner, name)` of `owner/name`, lower case; `("", "")` for anything else."""
-    parts = repo.lower().split("/") if isinstance(repo, str) else []
+    parts = _fold(repo).split("/") if isinstance(repo, str) else []
     return (parts[0], parts[1]) if len(parts) == 2 and all(parts) else ("", "")
 
 
@@ -72,21 +89,21 @@ def _linked(value) -> list[str]:
 
 
 def _canonical(url: str) -> str:
-    return url.strip().rstrip("/").lower()
+    return _fold(url.strip().rstrip("/"))
 
 
 def _keys(row) -> set[str]:
-    """Every Jira key a pull request names: a linked issue that is a key or a Jira url, and its title and branch."""
-    linked = {_ticket_key(entry) or (entry.strip() if KEY.fullmatch(entry.strip()) else "")
-              for entry in _linked(row["linked_issues"])}
+    """Every Jira key a pull request names: a linked issue that is a key, and its title and branch. A linked url
+    names a ticket only as that ticket's own url, which `document` compares whole."""
+    linked = {entry.strip() for entry in _linked(row["linked_issues"]) if BARE.fullmatch(entry.strip())}
     named = {key for text in (row["title"], row["branch"]) if isinstance(text, str) for key in KEY.findall(text)}
-    return (linked | named) - {""}
+    return linked | named
 
 
 def _ticket_key(url: str) -> str:
     """The key of a Jira issue url, `<base>/browse/<KEY>`; "" when the url ends in none."""
     tail = url.strip().rstrip("/").rsplit("/browse/", 1)
-    return tail[1] if len(tail) == 2 and KEY.fullmatch(tail[1]) else ""
+    return tail[1] if len(tail) == 2 and BARE.fullmatch(tail[1]) else ""
 
 
 def _pull(row) -> dict:
@@ -97,7 +114,7 @@ def _pull(row) -> dict:
 
 def _names(value: str) -> frozenset[str]:
     """A comma-separated list as its lower-case names, each stripped; empty names dropped."""
-    return frozenset(name for name in (part.strip().lower() for part in value.split(",")) if name)
+    return frozenset(name for name in (_fold(part.strip()) for part in value.split(",")) if name)
 
 
 def missing(connection) -> tuple[dict, list[dict]]:
@@ -115,7 +132,7 @@ def document(connection, *, now: str) -> dict:
     values, unset = missing(connection)
     if unset:
         return {"missing": unset, "tickets": [], "untracked": [], "issues": []}
-    login, jira = values["work.github_login"].lower(), values["work.jira_account"]
+    login, jira = _fold(values["work.github_login"]), _nfc(values["work.jira_account"])
     owners, exempt = _names(values["work.owners"]), _names(values["work.exempt_repos"])
     clock = _moment(now) or datetime.now(UTC)
     since = clock - timedelta(days=WINDOW_DAYS)
@@ -133,7 +150,7 @@ def document(connection, *, now: str) -> dict:
 
     tickets = []
     for row in jira_rows:
-        if row["state"] != "open" or (row["reason"] != "assigned" and row["assignee"] != jira):
+        if row["state"] != "open" or (row["reason"] != "assigned" and _nfc(row["assignee"]) != jira):
             continue
         key = _ticket_key(row["url"] or "")
         url = _canonical(row["url"] or "")
@@ -144,7 +161,7 @@ def document(connection, *, now: str) -> dict:
     untracked = []
     for row, keys, urls in named:
         owner, name = _owner_repo(row["repo"])
-        if (row["author"] or "").lower() != login or owner not in owners or name in exempt:
+        if _fold(row["author"] or "") != login or owner not in owners or name in exempt:
             continue
         if urls or keys & known:
             continue
