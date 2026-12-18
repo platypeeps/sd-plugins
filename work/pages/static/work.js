@@ -9,6 +9,19 @@
   const ref = p => `${p.repo}#${p.number ?? ''}`;
   const pr = p => html`<tr class="pr"><td>${link(p.url, ref(p))}</td><td>${p.title}</td><td>${p.state}</td><td>${day(p.merged_at)}</td></tr>`;
 
+  // sd:14757: Pull requests with no ticket lists the open ones; Show merged adds the merged ones, a choice kept across reloads.
+  const KEEP = 'work.untracked.merged';
+  let merged = (() => { try { return localStorage.getItem(KEEP) === '1'; } catch (_) { return false; } })();
+  let untracked = null;
+  function drawUntracked() {
+    $('untracked-merged').setAttribute('aria-pressed', String(merged));
+    if (!untracked) return;
+    const open = untracked.filter(p => p.state !== 'merged'), rows = merged ? untracked : open;
+    $('untracked-n').textContent = `(${open.length} open · ${untracked.length - open.length} merged)`;
+    put($('untracked'), rows.length ? html`${rows.map(pr)}`
+      : empty(4, merged ? 'Every pull request has a ticket.' : 'Every open pull request has a ticket.'));
+  }
+
   function draw(doc) {
     const unset = doc.missing || [];
     $('missing').hidden = !unset.length;
@@ -16,11 +29,11 @@
       html`<code>sd config set ${m.key} &lt;value&gt;</code> (${m.text}) `)}</p>` : ''}`);
     $('subhead').textContent = unset.length ? 'A config key is unset.' : 'From the last shadow sync; no tracker is called.';
     $('tickets-n').textContent = `(${doc.tickets.length})`;
-    $('untracked-n').textContent = `(${doc.untracked.length})`;
     $('issues-n').textContent = `(${doc.issues.length})`;
     put($('tickets'), doc.tickets.length ? html`${doc.tickets.map(t => html`<tr><td>${link(t.url, t.key || t.url)}</td><td>${t.title}</td><td>${t.status}</td><td>${day(t.updated)}</td></tr>${
       t.pulls.length ? t.pulls.map(pr) : html`<tr class="pr"><td colspan="4">No pull request names it.</td></tr>`}`)}` : empty(4, 'No open tickets.'));
-    put($('untracked'), doc.untracked.length ? html`${doc.untracked.map(pr)}` : empty(4, 'Every pull request has a ticket.'));
+    untracked = doc.untracked;
+    drawUntracked();
     put($('issues'), doc.issues.length ? html`${doc.issues.map(i => html`<tr><td>${link(i.url, ref(i))}</td><td>${i.title}</td><td>${i.reason}</td><td>${day(i.updated)}</td></tr>`)}` : empty(4, 'No open issues.'));
   }
 
@@ -35,5 +48,13 @@
       ['tickets', 'untracked', 'issues'].forEach(id => put($(id), empty(4, 'Not read.')));
     }
   }
-  document.addEventListener('DOMContentLoaded', load);
+  document.addEventListener('DOMContentLoaded', () => {
+    $('untracked-merged').addEventListener('click', () => {
+      merged = !merged;
+      try { localStorage.setItem(KEEP, merged ? '1' : '0'); } catch (_) { /* blocked: the choice lasts this page */ }
+      drawUntracked();
+    });
+    drawUntracked();
+    load();
+  });
 })();

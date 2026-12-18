@@ -2,7 +2,7 @@
 <!--
   Work (sd:14727), at /work/report: the operator's Mezmo work, read from /api/work/report (lib/work_report.py), which
   reads the workflow database's shadow table and calls no tracker. Three tables: open Jira tickets with their pull
-  requests, pull requests with no ticket, and GitHub issues. Each row links to its tracker. With a config key unset
+  requests, pull requests with no ticket (open ones, and merged ones under Show merged), and GitHub issues. Each row links to its tracker. With a config key unset
   the page names it and the command that sets it. The page writes nothing.
 -->
 <html lang="en">
@@ -40,8 +40,9 @@
     </section>
 
     <section class="work-sec" aria-labelledby="untracked-h">
-      <h2 id="untracked-h">Pull requests with no ticket <span class="count" id="untracked-n"></span> <button class="help" type="button" aria-label="Help: Pull requests with no ticket" data-help="Your pull requests in the repos of work.owners, open or merged in the last 30 days, that link no issue and name no Jira ticket. The repos work.exempt_repos names need no ticket and are left out.">
+      <h2 id="untracked-h">Pull requests with no ticket <span class="count" id="untracked-n"></span> <button class="help" type="button" aria-label="Help: Pull requests with no ticket" data-help="Your pull requests in the repos of work.owners, open or merged in the last 30 days, that link no issue and name no Jira ticket. The open ones show; Show merged adds the merged ones and stays on until pressed again. The repos work.exempt_repos names need no ticket and are left out.">
         <svg class="i" aria-hidden="true"><use href="#i-circle-help"/></svg></button></h2>
+      <div class="chips"><button class="chip" type="button" id="untracked-merged" aria-pressed="false">Show merged</button></div>
       <table class="ledger work" aria-labelledby="untracked-h">
         <thead><tr><th scope="col">Pull request</th><th scope="col">Title</th><th scope="col">State</th><th scope="col">Merged</th></tr></thead>
         <tbody id="untracked"><tr class="empty"><td colspan="4">Reading pull requests…</td></tr></tbody>
