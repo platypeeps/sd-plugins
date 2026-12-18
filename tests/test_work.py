@@ -340,5 +340,14 @@ class Served(Plugged):
                                                                         "work.owners"])
         self.assertEqual(self.get("/work/report")[0], 200)
 
+    def test_the_work_realm_keeps_its_place_beside_the_page(self):
+        """sd:14762: shell.js skips a realm place whose label a section holds, so no plugin section is `Work`."""
+        self.assertEqual(v2.SECTIONS.get("Work report"), "/work/report")
+        realm = {"id": "work", "label": "Work", "place": "briefcase"}
+        shell = dict(re.findall(r"^window\.(\w+) = (.*);$", v2.sections(realms=[realm]).decode(), re.M))
+        self.assertNotIn(realm["label"], json.loads(shell["SHELL_PAGES"]))
+        self.assertEqual(json.loads(shell["SHELL_REALMS"]), [realm])
+        self.assertIn({"label": "Work report", "route": "/work/report"}, json.loads(shell["SHELL_PLUGINS"]))
+
 if __name__ == "__main__":
     unittest.main()
