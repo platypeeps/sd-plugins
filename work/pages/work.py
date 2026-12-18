@@ -1,4 +1,4 @@
-"""Work (sd:14727): the operator's Mezmo work, from the workflow database's shadow table alone, at /work/report.
+"""Work report (sd:14727): the operator's Mezmo work, from the workflow database's shadow table, at /work/report.
 
 Open Jira tickets with their pull requests, pull requests with no ticket and GitHub issues; `lib/work_report.py`
 reads them. Who the operator is and where their work sits come from the plugin's config (`sd config set work.<key>`);
@@ -15,5 +15,5 @@ def _read(read):
     return work_report.document(read.connection, now=read.now)
 
 
-PAGE = Page(section="Work", routes=("/work/report",), html="work.html", item="sd:14727",
+PAGE = Page(section="Work report", routes=("/work/report",), html="work.html", item="sd:14727",
             api=(Api("/api/work/report", _read),))

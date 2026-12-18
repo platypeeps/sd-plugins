@@ -22,7 +22,7 @@ from `sd_dashboard`.
   stays a view of Home: it shares the Map's assets, Drive folders and
   the Home Assistant client.
 
-- `work/`: the Work page, `/work/report`: the operator's Mezmo work.
+- `work/`: the Work report page, `/work/report`: the operator's Mezmo work.
   It reads the workflow database's shadow table alone and calls no
   tracker: open Jira tickets with the pull requests that name them,
   pull requests with no ticket, and GitHub issues. Set who the

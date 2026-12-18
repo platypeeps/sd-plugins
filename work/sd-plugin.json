@@ -5,11 +5,11 @@
   },
   "config": {
     "github_login": {
-      "description": "The operator's GitHub login: Work lists the pull requests it authored",
+      "description": "The operator's GitHub login: Work report lists the pull requests it authored",
       "pattern": "[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
     },
     "jira_account": {
-      "description": "The operator's Jira name, as the shadow rows' assignee holds it: Work lists the open tickets it holds"
+      "description": "The operator's Jira name, as the shadow rows' assignee holds it: Work report lists the open tickets it holds"
     },
     "owners": {
       "description": "The GitHub owners whose repos are the operator's work, comma-separated",
