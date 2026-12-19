@@ -22,6 +22,8 @@ from sd_dashboard.v2 import plugins  # noqa: E402
 from sd_db import connect  # noqa: E402
 from sd_db.migrate import initialise  # noqa: E402
 from sd_db.writes import set_setting, upsert_shadow  # noqa: E402
+from test_v2_tasks import MARKUP_JS, STAND_IN  # type: ignore[import-not-found]  # noqa: E402
+from test_v2_today import OSASCRIPT  # type: ignore[import-not-found]  # noqa: E402
 
 NOW = "2026-12-18T12:00:00Z"
 JIRA = "https://jira.example.test/browse"
@@ -246,6 +248,88 @@ class NoConfig(Fixture):
         self.assertEqual({f"work.{key}" for key in declared}, {*self.report.KEYS, *self.report.OPTIONAL})
 
 
+SHELL_JS = (PACK / "dashboard" / "sd_dashboard" / "v2" / "static" / "shell.js").read_text(encoding="utf-8")
+#: The shell's table grammar (sd:5064) and the reader that sorts a drawn row into data, band or note.
+GRAMMAR = [re.search(pattern, SHELL_JS, re.S | re.M) for pattern in (
+    r"^  // tables:start\n(.*?)^  // tables:end$", r"\n  (const tlabel = .*?;)\n",
+    r"\n  (function tcell\(td\) \{.*?\n  \})\n", r"\n  (function tmodel\(t\) \{.*?\n  \})\n")]
+WORK_JS = (ROOT / "work" / "pages" / "static" / "work.js").read_text(encoding="utf-8")
+
+
+class Drawn(unittest.TestCase):
+    """work.js's rows as the shell's table grammar reads them: real work.js, markup.js and shell.js functions."""
+
+    def tickets(self, doc):
+        self.assertTrue(all(GRAMMAR), "shell.js has no tables block, tlabel, tcell or tmodel")
+        # Each drawn <tr> as tmodel reads it: its classes, its cells and their colspans, its words.
+        script = (STAND_IN + MARKUP_JS + "\n".join(m.group(1) for m in GRAMMAR) + "\n" + WORK_JS
+                  + f"\nconst DOC = {json.dumps(doc)};\n" + r"""
+var R = {};
+function cellOf(attrs, inner) { const n = /colspan="(\d+)"/.exec(attrs); const words = inner.replace(/<[^>]*>/g, '');
+  return { colSpan: n ? +n[1] : 1, textContent: words, dataset: {}, classList: { contains: () => false }, querySelector: () => null }; }
+function trOf(text) {
+  const cls = (/^<tr\b[^>]*class="([^"]*)"/.exec(text) || [, ''])[1].split(/\s+/);
+  const cells = [...text.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/g)].map(m => cellOf(m[1], m[2]));
+  return { cells, dataset: {}, textContent: cells.map(c => c.textContent).join(' '),
+    matches: sel => sel.split(',').some(s => cls.includes(s.trim().replace(/^\./, ''))) };
+}
+(async () => { try {
+  ANSWER = () => [200, DOC];
+  (DOC_LISTENERS.DOMContentLoaded || []).forEach(f => f());
+  await new Promise(r => r()); await null; await null; await null;
+  const t = { tBodies: [{ rows: (ELS.tickets.html || '').match(/<tr\b[\s\S]*?<\/tr>/g).map(trOf) }] };
+  const rows = tmodel(t);
+  R.kinds = rows.map(r => [r.kind, r.tr.textContent.trim()]);
+  R.bands = tsegments(rows).filter(s => s.head).map(s => s.head.cells[0]);
+  const cols = ['Ticket', 'Title', 'Status', 'Updated'], words = list => list.map(r => r.tr.textContent.trim());
+  R.order = torder(rows, { sort: null, dir: 1 }, cols).map(r => r.pos);
+  R.pos = rows.map(r => r.pos);
+  // Every sort the header offers, each way, and a text and a column filter (sd:5539), as the grammar draws them.
+  R.sorted = cols.flatMap(sort => [1, -1].map(dir => words(torder(rows, { sort, dir }, cols))));
+  R.shown = [{ q: 'change' }, { q: 'second' }, { f: { Status: 'open' } }, { f: { Status: 'In Progress' } }]
+    .map(st => words(rows.filter(r => tshows(r, st, cols))));
+} catch (e) { OUT.error = String(e) + ' ' + e.stack; } })();
+function run() { OUT.R = R; return JSON.stringify(OUT); }
+""")
+        done = subprocess.run([OSASCRIPT, "-l", "JavaScript", "-e", script], capture_output=True, text=True,
+                              timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertIsNone(out["error"])
+        return out["R"]
+
+    TICKET = {"key": "ABC-1", "url": f"{JIRA}/ABC-1", "title": "first", "status": "In Progress",
+              "updated": "2026-12-10T00:00:00Z", "pulls": []}
+    PULL = {"repo": "example-repo", "number": 7, "url": f"{GH}/example-repo/pull/7", "title": "change 7",
+            "state": "open", "merged_at": None}
+    #: Two tickets, the first with no pull request, the second with one.
+    DOC = {"missing": [], "untracked": [], "issues": [], "tickets": [
+        TICKET, {**TICKET, "key": "ABC-2", "url": f"{JIRA}/ABC-2", "title": "second", "pulls": [PULL]}]}
+
+    def test_a_ticket_with_no_pull_request_draws_no_band(self):
+        """sd:14764: the note was a one-cell colspan row, which the shell reads as a band; its fold hid later tickets."""
+        out = self.tickets(self.DOC)
+        self.assertEqual(out["bands"], [], "a band gets a fold button, which hides every ticket below it")
+        self.assertEqual([k for k, words in out["kinds"] if "ABC-" in words], ["row", "row"])
+        self.assertTrue(any("No pull request names it." in words for _, words in out["kinds"]))
+        # The note stays under its ticket: the grammar moves a note (class empty) below every data row.
+        self.assertEqual(out["order"], out["pos"])
+
+    def test_no_sort_or_filter_parts_a_ticket_from_its_pull_requests_or_note(self):
+        """sd:14764 review: a pull request or the no-PR note drawn as its own row sorted and filtered apart from its
+        ticket. Every row the grammar orders or shows carries its ticket, with that ticket's pull requests or note."""
+        out = self.tickets(self.DOC)
+        self.assertEqual([len(drawn) for drawn in out["sorted"]], [2] * 8)
+        # A pull request's words find its ticket; a pull request's state is no ticket's Status.
+        self.assertEqual([len(drawn) for drawn in out["shown"]], [1, 1, 0, 2])
+        for drawn in out["sorted"] + out["shown"]:
+            with self.subTest(drawn=drawn):
+                for words in drawn:
+                    self.assertRegex(words, r"ABC-\d", "a row with no ticket was parted from it")
+                    self.assertEqual("No pull request names it." in words, "ABC-1" in words)
+                    self.assertEqual("example-repo#7" in words, "ABC-2" in words)
+
+
 class Served(Plugged):
     """The core's own server answers the page and its read, with the work plugin installed."""
 
@@ -266,13 +350,10 @@ class Served(Plugged):
         self.assertIn({"label": "Work report", "route": "/work/report"}, json.loads(shell["SHELL_PLUGINS"]))
 
 
-OSASCRIPT = "/usr/bin/osascript"
-MARKUP_JS = (PACK / "dashboard" / "sd_dashboard" / "v2" / "static" / "markup.js").read_text(encoding="utf-8")
-WORK_JS = (ROOT / "work" / "pages" / "static" / "work.js").read_text(encoding="utf-8")
 # The stand-in page work.js draws into: each element keeps its attributes, its text and the markup put() gives it;
 # fetch answers DOC; localStorage is STORE, or throws when STORE is null. run() presses the Show merged toggle and
 # records the page after each press. osascript drains the promise jobs before run(), so the first draw is done.
-STAND_IN = r"""
+PAGE = r"""
 var window = globalThis, ELS = {}, DOC_LISTENERS = {};
 function El(id) { var e = { id: id, html: null, hidden: false, textContent: '', attrs: {}, listeners: {},
   setAttribute(k, v) { e.attrs[k] = String(v); }, getAttribute(k) { return k in e.attrs ? e.attrs[k] : null; },
@@ -309,7 +390,7 @@ class ShowMerged(unittest.TestCase):
 
     def page(self, untracked, store):
         doc = {"missing": [], "tickets": [], "untracked": untracked, "issues": []}
-        script = (STAND_IN + f"var DOC = {json.dumps(doc)}, STORE = {json.dumps(store)};\n" + MARKUP_JS + WORK_JS
+        script = (PAGE + f"var DOC = {json.dumps(doc)}, STORE = {json.dumps(store)};\n" + MARKUP_JS + WORK_JS
                   + RUN)
         result = subprocess.run([OSASCRIPT, "-l", "JavaScript", "-e", script], capture_output=True, text=True,
                                 timeout=60, check=False)
