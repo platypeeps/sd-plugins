@@ -25,7 +25,7 @@ from `sd_dashboard`.
 - `work/`: the Work report page, `/work/report`: the operator's Mezmo work.
   It reads the workflow database's shadow table alone and calls no
   tracker: open Jira tickets with the pull requests that name them,
-  pull requests with no ticket, and GitHub issues. Set who the
+  GitHub issues, and pull requests with no ticket. Set who the
   operator is and where their work sits with `sd config set` on
   `work.github_login`, `work.jira_account` and `work.owners` (GitHub
   owners, comma-separated); `work.exempt_repos` names the repos
