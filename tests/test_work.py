@@ -349,5 +349,91 @@ class Served(Plugged):
         self.assertEqual(json.loads(shell["SHELL_REALMS"]), [realm])
         self.assertIn({"label": "Work report", "route": "/work/report"}, json.loads(shell["SHELL_PLUGINS"]))
 
+
+# The stand-in page work.js draws into: each element keeps its attributes, its text and the markup put() gives it;
+# fetch answers DOC; localStorage is STORE, or throws when STORE is null. run() presses the Show merged toggle and
+# records the page after each press. osascript drains the promise jobs before run(), so the first draw is done.
+PAGE = r"""
+var window = globalThis, ELS = {}, DOC_LISTENERS = {};
+function El(id) { var e = { id: id, html: null, hidden: false, textContent: '', attrs: {}, listeners: {},
+  setAttribute(k, v) { e.attrs[k] = String(v); }, getAttribute(k) { return k in e.attrs ? e.attrs[k] : null; },
+  addEventListener(t, f) { (e.listeners[t] = e.listeners[t] || []).push(f); },
+  replaceChildren(f) { e.html = f ? f.parsed : ''; } };
+  return e; }
+var document = { getElementById(id) { return ELS[id] = ELS[id] || El(id); },
+  createElement() { var t = {}; Object.defineProperty(t, 'innerHTML', { set(v) { t.content = { parsed: v }; } }); return t; },
+  addEventListener(t, f) { (DOC_LISTENERS[t] = DOC_LISTENERS[t] || []).push(f); } };
+var localStorage = { getItem(k) { if (!STORE) throw new Error('blocked'); return k in STORE ? STORE[k] : null; },
+  setItem(k, v) { if (!STORE) throw new Error('blocked'); STORE[k] = String(v); } };
+function fetch() { return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(DOC) }); }
+"""
+RUN = r"""
+(DOC_LISTENERS.DOMContentLoaded || []).forEach(f => f());
+function run() {
+  var t = document.getElementById('untracked-merged'), seen = [];
+  var look = () => seen.push({ pressed: t.getAttribute('aria-pressed'), count: document.getElementById('untracked-n').textContent,
+    rows: document.getElementById('untracked').html, kept: STORE ? (STORE['work.untracked.merged'] ?? null) : 'blocked' });
+  look();
+  for (var i = 0; i < 2; i++) { (t.listeners.click || []).forEach(f => f({})); look(); }
+  return JSON.stringify(seen);
+}
+"""
+
+
+def pull(number, state, merged_at=""):
+    return {"repo": "example-org/svc", "number": number, "title": f"change {number}", "url": "", "state": state,
+            "merged_at": merged_at}
+
+
+class ShowMerged(unittest.TestCase):
+    """sd:14757: Pull requests with no ticket shows the open ones; a Show merged toggle adds the merged ones."""
+
+    def page(self, untracked, store):
+        doc = {"missing": [], "tickets": [], "untracked": untracked, "issues": []}
+        script = (PAGE + f"var DOC = {json.dumps(doc)}, STORE = {json.dumps(store)};\n" + MARKUP_JS + WORK_JS
+                  + RUN)
+        result = subprocess.run([OSASCRIPT, "-l", "JavaScript", "-e", script], capture_output=True, text=True,
+                                timeout=60, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    ROWS = [pull(1, "open"), pull(2, "merged", "2026-12-05T00:00:00Z")]
+
+    def test_the_default_hides_a_merged_row_and_each_press_flips_it(self):
+        first, pressed, again = self.page(self.ROWS, {})
+        self.assertEqual((first["pressed"], first["kept"]), ("false", None))
+        self.assertIn("example-org/svc#1", first["rows"])
+        self.assertNotIn("example-org/svc#2", first["rows"])
+        self.assertEqual(first["count"], "(1 open · 1 merged)")
+        self.assertEqual((pressed["pressed"], pressed["kept"]), ("true", "1"))
+        self.assertIn("example-org/svc#1", pressed["rows"])
+        self.assertIn("example-org/svc#2", pressed["rows"])
+        self.assertEqual(pressed["count"], "(1 open · 1 merged)")
+        self.assertEqual((again["pressed"], again["kept"]), ("false", "0"))
+        self.assertNotIn("example-org/svc#2", again["rows"])
+
+    def test_the_choice_stays_across_a_reload(self):
+        first = self.page(self.ROWS, {"work.untracked.merged": "1"})[0]
+        self.assertEqual(first["pressed"], "true")
+        self.assertIn("example-org/svc#2", first["rows"])
+
+    def test_a_blocked_store_starts_off_and_the_toggle_still_works(self):
+        first, pressed, _ = self.page(self.ROWS, None)
+        self.assertEqual(first["pressed"], "false")
+        self.assertNotIn("example-org/svc#2", first["rows"])
+        self.assertIn("example-org/svc#2", pressed["rows"])
+
+    def test_only_merged_rows_say_every_open_one_has_a_ticket(self):
+        first, pressed, _ = self.page([pull(2, "merged", "2026-12-05T00:00:00Z")], {})
+        self.assertIn("Every open pull request has a ticket.", first["rows"])
+        self.assertEqual(first["count"], "(0 open · 1 merged)")
+        self.assertIn("example-org/svc#2", pressed["rows"])
+
+    def test_the_page_holds_the_toggle_off(self):
+        page = (ROOT / "work" / "pages" / "work.html").read_text(encoding="utf-8")
+        self.assertRegex(page, r'<button class="chip" type="button" id="untracked-merged" aria-pressed="false">'
+                               r'Show merged</button>')
+
+
 if __name__ == "__main__":
     unittest.main()
