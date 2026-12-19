@@ -429,6 +429,11 @@ class ShowMerged(unittest.TestCase):
         self.assertEqual(first["count"], "(0 open · 1 merged)")
         self.assertIn("example-org/svc#2", pressed["rows"])
 
+    def test_the_sections_run_tickets_issues_then_untracked(self):
+        """sd:14758: GitHub issues sit right after Open Jira tickets, before Pull requests with no ticket."""
+        page = (ROOT / "work" / "pages" / "work.html").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'<h2 id="([\w-]+)"', page), ["tickets-h", "issues-h", "untracked-h"])
+
     def test_the_page_holds_the_toggle_off(self):
         page = (ROOT / "work" / "pages" / "work.html").read_text(encoding="utf-8")
         self.assertRegex(page, r'<button class="chip" type="button" id="untracked-merged" aria-pressed="false">'

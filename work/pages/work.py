@@ -1,6 +1,6 @@
 """Work report (sd:14727): the operator's Mezmo work, from the workflow database's shadow table, at /work/report.
 
-Open Jira tickets with their pull requests, pull requests with no ticket and GitHub issues; `lib/work_report.py`
+Open Jira tickets with their pull requests, GitHub issues and pull requests with no ticket; `lib/work_report.py`
 reads them. Who the operator is and where their work sits come from the plugin's config (`sd config set work.<key>`);
 the page names a required key that is unset. The page writes nothing and calls no tracker."""
 
