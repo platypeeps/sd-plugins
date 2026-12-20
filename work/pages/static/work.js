@@ -1,6 +1,8 @@
 // Work report (sd:14727): draws /api/work/report (lib/work_report.py), three shadow-table tables, each value escaped
 // through markup.js's html`…`. A link goes out only for an http(s) url; a config key unset is named with its command.
 (() => {
+  // sd:14991: the shell's rail lists these views and shows one panel, #view-<id>; shell.js reads them when it loads.
+  window.PAGE_VIEWS = [{ id: 'tickets', label: 'Tickets' }, { id: 'untracked', label: 'Untracked PRs' }];
   const { html, put } = window.markup;
   const $ = id => document.getElementById(id);
   const link = (url, text) => /^https?:\/\//i.test(url || '') ? html`<a href="${url}" rel="noopener noreferrer">${text}</a>` : html`${text}`;

@@ -21,9 +21,8 @@ has none. Each sync stores `fields.water_synced` `{since, to}`: `since` is the f
 latest sync. When a sync's proven start falls after the last `to`, the days between were purged unread; the gap goes to
 `fields.water_gaps`. A total reads "incomplete since" the first unproven day its window reaches: before `since`, in a
 stored gap, or in the days since the last sync the recorder already purged. The view syncs when the log lacks a change
-or the last sync is older than `SYNC_HOURS`. `dashboard.sh koi-sync` (`main` here, sd:8077) runs the same sync
-from a shell. The pack schedules nothing: a daily `local-cron-jobs` job on the hub runs it (system sd:8080); until
-one does, a change is kept only if the view or a hand run syncs within the recorder's days.
+or the last sync is older than `SYNC_HOURS`. The view alone syncs: no shell command or job runs it (sd:14966), so a
+change is kept only if the view is opened within the recorder's days.
 """
 
 from __future__ import annotations
@@ -315,31 +314,3 @@ def log_test(payload: dict, *, now: str):
 
     return write
 
-
-def main(argv=None) -> int:
-    """`dashboard.sh koi-sync` (sd:8077): one `log_water` on the default store. Run daily by a scheduler (the pack
-    ships none; system sd:8080 adds the job), it keeps Home Assistant's changes past the recorder's `KEEP_DAYS`. 0 with `{added}` on
-    stdout; 1 with the refusal on stderr (no pond, no scripts, Home Assistant down); 2 for an argument."""
-    import sys
-
-    import sd_db
-    from sd_db.writes import now
-
-    argv = sys.argv[1:] if argv is None else argv
-    if argv:
-        print("usage: dashboard.sh koi-sync (no arguments)", file=sys.stderr)
-        return 2
-    connection = sd_db.connect()
-    try:
-        result = log_water({}, now=now())(connection)
-    finally:
-        connection.close()
-    if isinstance(result, tuple):
-        print(f"koi-sync: {result[1]['error']}", file=sys.stderr)
-        return 1
-    print(json.dumps(result))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

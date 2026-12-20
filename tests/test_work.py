@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 
 from tests.test_cutover import Plugged
@@ -385,6 +386,34 @@ def pull(number, state, merged_at=""):
             "merged_at": merged_at}
 
 
+class Panels(HTMLParser):
+    """The `h2` ids inside each `view-<id>` element, and those outside every view."""
+
+    def __init__(self):
+        super().__init__()
+        self.headings: dict[str, list[str]] = {}
+        self.outside: list[str] = []
+        self.open: list[str | None] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in VOID:
+            return
+        found = dict(attrs).get("id") or ""
+        self.open.append(found if found.startswith("view-") else None)
+        if found.startswith("view-"):
+            self.headings[found] = []
+        if tag == "h2":
+            view = next((name for name in reversed(self.open) if name), None)
+            (self.headings[view] if view else self.outside).append(found)
+
+    def handle_endtag(self, tag):
+        if tag not in VOID and self.open:
+            self.open.pop()
+
+
+VOID = {"meta", "link", "br", "img", "input", "hr"}
+
+
 class ShowMerged(unittest.TestCase):
     """sd:14757: Pull requests with no ticket shows the open ones; a Show merged toggle adds the merged ones."""
 
@@ -433,6 +462,21 @@ class ShowMerged(unittest.TestCase):
         """sd:14758: GitHub issues sit right after Open Jira tickets, before Pull requests with no ticket."""
         page = (ROOT / "work" / "pages" / "work.html").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'<h2 id="([\w-]+)"', page), ["tickets-h", "issues-h", "untracked-h"])
+
+    def test_the_sidebar_views_hold_tickets_and_untracked_pull_requests(self):
+        """sd:14991: the shell's rail lists two views; Tickets holds the Jira tickets and GitHub issues, Untracked PRs
+        the pull requests with no ticket. The shell draws a view only where the page holds its `view-<id>` panel."""
+        script = (PAGE + "var DOC = {}, STORE = {};\n" + MARKUP_JS + WORK_JS
+                  + "\nfunction run() { return JSON.stringify(window.PAGE_VIEWS || null); }")
+        result = subprocess.run([OSASCRIPT, "-l", "JavaScript", "-e", script], capture_output=True, text=True,
+                                timeout=60, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        views = json.loads(result.stdout)
+        self.assertEqual(views, [{"id": "tickets", "label": "Tickets"}, {"id": "untracked", "label": "Untracked PRs"}])
+        panels = Panels()
+        panels.feed((ROOT / "work" / "pages" / "work.html").read_text(encoding="utf-8"))
+        self.assertEqual(panels.headings, {"view-tickets": ["tickets-h", "issues-h"], "view-untracked": ["untracked-h"]})
+        self.assertEqual(panels.outside, [], "every section sits in a view")
 
     def test_the_page_holds_the_toggle_off(self):
         page = (ROOT / "work" / "pages" / "work.html").read_text(encoding="utf-8")

@@ -30,6 +30,8 @@ from `sd_dashboard`.
   `work.github_login`, `work.jira_account` and `work.owners` (GitHub
   owners, comma-separated); `work.exempt_repos` names the repos
   whose pull requests need no ticket. The page names a key unset.
+  Its rail lists two views: Tickets (Jira tickets and GitHub issues)
+  and Untracked PRs (pull requests with no ticket).
 
 Register each with `sd plugin add <checkout>/<plugin>`, then restart
 the dashboard.
