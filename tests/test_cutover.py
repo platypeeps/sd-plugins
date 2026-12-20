@@ -117,24 +117,17 @@ class TheCutover(Plugged):
             self.assertIn(path, runs, f"the journal names {path}")
 
     def test_the_journal_reads_the_state_the_plugins_write(self):
-        """The journal's readers are the core's (`CONTRACT`): each reads where the plugin's copy writes."""
-        from sd_dashboard import hoa_download, sweep
+        """The journal's sweep reader is the core's (`CONTRACT`): it reads where the plugin's copy writes. The
+        download's reader is the plugin's own (`test_a_download_record_ends_by_the_plugins_reader`)."""
+        from sd_dashboard import sweep
 
-        download, own_sweep = lib("hoa", "hoa_download"), lib("hoa", "hoa_sweep")
-        self.assertEqual(sorted(download.SOURCES), sorted(hoa_download.SOURCES))
-        for source in download.SOURCES:
-            self.assertEqual(download.state_dir(source), hoa_download.state_dir(source))
-            self.assertEqual(download.status(source), hoa_download.status(source))
+        own_sweep = lib("hoa", "hoa_sweep")
         self.assertEqual((own_sweep.SCRIPT, own_sweep.COMMAND), (sweep.SCRIPT, sweep.COMMAND))
         self.assertEqual(own_sweep.status(None), sweep.status(None))
 
     def test_the_upload_staging_takes_what_the_plugins_attach(self):
-        """`/api/<prefix>/attach/file` is the core's raw route (`CONTRACT`): its bounds are the plugins' own."""
-        from sd_dashboard import hoa_attach
-
-        for prefix, name in (("hoa", "hoa_attach"), ("home", "home_attach")):
-            own = lib(prefix, name)
-            self.assertEqual((own.SUFFIXES, own.UPLOAD_BYTES), (hoa_attach.SUFFIXES, hoa_attach.UPLOAD_BYTES))
+        """`/api/<prefix>/attach/file` is the core's raw route (`CONTRACT`); each page declares its bounds."""
+        for prefix in ("hoa", "home"):
             status, _, body = self.post(f"/api/{prefix}/attach/file", {})
             self.assertEqual(status, 415, body)  # the staging route itself: it wants the file's bytes, not JSON
 
@@ -185,11 +178,11 @@ class TheCutover(Plugged):
         self.assertIn(KEPT, readme)
         self.assertNotIn("sd_db.votes, sd_db.assets", readme)
 
-    def test_the_settings_rows_the_map_writes_are_the_cores(self):
-        from sd_dashboard import hoa_attach, home_map
-
-        self.assertEqual(lib("home", "home_map").EXTENT_KEY, home_map.EXTENT_KEY)
-        self.assertEqual(lib("home", "home_attach").HOME_SETTINGS, hoa_attach.HOME_SETTINGS)
+    def test_the_settings_rows_the_map_reads_are_declared(self):
+        """The Settings rows the Map's code reads are rows the Home page declares, so the core keeps them."""
+        declared = {entry.key for entry in self.pages["/home"].settings}
+        self.assertIn(lib("home", "home_map").EXTENT_KEY, declared)
+        self.assertLessEqual(set(lib("home", "home_attach").HOME_SETTINGS), declared)
 
 
 #: What each plugin page declares for the core (pack sd:13737), as the core page did.

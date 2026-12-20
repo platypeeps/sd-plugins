@@ -182,6 +182,22 @@ class TheCutover(unittest.TestCase):
                     if name in HOA_PARTS.get(module, ()):
                         self.assertIn((module, name), DEFERRED, f"{where} is the core's HOA part")
 
+    def test_the_tests_need_no_core_hoa_or_home_module(self):
+        """Pack sd:11260 deletes the core's copies: a test that imports one fails at import once it lands (sd:14966)."""
+        files = sorted((ROOT / "tests").glob("*.py"))
+        self.assertTrue(files)
+        for path in files:
+            for module, name in sorted(core_uses(path)):
+                with self.subTest(use=f"{path.relative_to(ROOT)}: {module}.{name}"):
+                    self.assertFalse(module.removeprefix("sd_dashboard.") in CORE_HOA
+                                     or (module == "sd_dashboard" and name in CORE_HOA))
+
+    def test_no_plugin_names_the_deleted_koi_sync(self):
+        """Pack sd:11260 deletes `dashboard.sh koi-sync`; the Koi view's sync is the page's alone (sd:14966)."""
+        for path in sorted(ROOT.glob("*/pages/**/*.py")):
+            with self.subTest(file=str(path.relative_to(ROOT))):
+                self.assertFalse("koi-sync" in path.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
