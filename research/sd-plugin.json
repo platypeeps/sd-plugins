@@ -1,0 +1,7 @@
+{
+  "prefix": "research",
+  "dashboard": {"pages": "pages"},
+  "skills": ["sd-research", "sd-research-repo"],
+  "agents": ["sd-source-reader", "sd-claim-verifier"],
+  "bin": ["sd-research-kit"]
+}
