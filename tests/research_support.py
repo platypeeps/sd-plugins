@@ -34,15 +34,17 @@ if str(PACK / "dashboard" / "tests") not in sys.path:
     sys.path.append(str(PACK / "dashboard" / "tests"))
 
 
-def _clean_env():
-    # The core's own helper, by path: this repository's `tests` package is not the core's.
-    spec = importlib.util.spec_from_file_location("sd_core_tests_clean_env", PACK / "tests" / "clean_env.py")
+def core_test(name: str):
+    """The core's `tests/<name>.py`, by path: this repository's `tests` package is not the core's. One of them puts the
+    core's `tests/` first on `sys.path`, where its `sd_db/` would hide the library's, so the path is put back."""
+    spec = importlib.util.spec_from_file_location(f"sd_core_tests_{name}", PACK / "tests" / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    with mock.patch.object(sys, "path", [*sys.path]):
+        spec.loader.exec_module(module)
     return module
 
 
-clean_environment = _clean_env().clean_environment
+clean_environment = core_test("clean_env").clean_environment
 
 
 def ours(module):
