@@ -55,9 +55,10 @@ The definitions are written out here rather than cited. The installer copies
 this page verbatim into `~/.claude/agents`, where a worker runs against some
 other project and has no `skills/sd-fact-check/` to open; a citation would
 resolve to nothing and the worker would have to guess what `partially
-supported` means. `tests/test_sd_agents.py` keeps the copy honest by reading
-both pages and comparing the five definitions, not only the five names, so a
-reworded meaning fails the same way a renamed verdict does.
+supported` means. `tests/test_research_skills.py`, beside this plugin, keeps
+the copy honest by reading both pages and comparing the five definitions, not
+only the five names, so a reworded meaning fails the same way a renamed
+verdict does.
 
 Also return:
 
