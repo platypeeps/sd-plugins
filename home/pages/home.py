@@ -5,6 +5,7 @@ The Map view (pack sd:8053) reads /api/home/map and its aerial; its Add, move, e
 same assets; /api/home/koi/water logs Home Assistant's water changes on the pond
 and /api/home/koi/test a water test. An asset's Drive folder (pack sd:8112, home_attach.HOME) lists at
 /api/home/attachments, its pictures at /api/home/attachments/picture; Upload and Reference post /api/home/attach.
+A tile's Read state posts the Run action home.sensor_read; /home/assistant opens Home Assistant (sd:15164).
 
 The home plugin's page since sd:13691, moved from the core dashboard; its document is /api/home/page,
 as a plugin's routes sit under /api/home/. Its screens are `lib/`; the core's shared code imports as
@@ -13,7 +14,7 @@ as a plugin's routes sit under /api/home/. Its screens are `lib/`; the core's sh
 from __future__ import annotations
 
 from sd_dashboard.command_journal import Command, _key
-from sd_dashboard.v2.pages import Api, Page, Setting, Upload, place_views
+from sd_dashboard.v2.pages import Action, Api, Page, Setting, Upload, place_views
 
 from .lib.home_attach import HOME_SETTINGS, SUFFIXES, UPLOAD_BYTES
 
@@ -34,6 +35,22 @@ def _service(payload, principal):
     from .lib import home_screen
 
     return home_screen.service(payload, principal)
+
+
+def _sensor_read(connection, values, jobs):
+    from .lib import home_screen
+
+    return home_screen.sensor_read(connection, values, jobs)
+
+
+def _assistant(read):
+    """Home's web UI tile (sd:6163): a 302 to Home Assistant, or a 503 naming why there is none."""
+    from .lib import home_screen
+
+    location, why = home_screen.web()
+    if location is None:
+        return 503, f"Home Assistant cannot open: {why}."
+    return 302, b"", "text/plain; charset=utf-8", {"Location": location}
 
 
 def _map(read):
@@ -140,6 +157,8 @@ PAGE = Page(
          Api("/api/home/koi", _koi), Api("/api/home/koi/water", write=_koi_water),
          Api("/api/home/koi/test", write=_koi_test),
          *place_views("home")),
+    actions=(Action("home.sensor_read", "Read state", _sensor_read),),
+    raw=(Api("/home/assistant", _assistant),),
     # What the core does for the page beyond its routes (pack sd:13737): the journal, the upload staging, Settings.
     commands=(Command(r"/api/home/attach", "Attach", _key("asset", "name")),),
     uploads=(Upload("/api/home/attach/file", SUFFIXES, UPLOAD_BYTES),),

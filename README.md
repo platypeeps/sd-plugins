@@ -81,8 +81,7 @@ The cutover deletes nothing else. Plugin code calls none of the core's
 HOA or Home modules, but each plugin route still runs through these
 core parts. The core keeps each until the item beside it lands:
 
-- the journal's rows and its sweep and download readers
-  (command_journal): sd:13737
+- the journal's rows (command_journal): sd:13737
 - the raw upload staging at /api/<prefix>/attach/file (server):
   sd:13737
 - the Settings rows home-map.js writes through /api/settings/row:
@@ -92,7 +91,12 @@ core parts. The core keeps each until the item beside it lands:
 
 Since sd:13737 the core keeps no HOA or Home entry in those parts:
 each plugin's `PAGE` declares its journal commands (with the
-download's reader), its upload route and its Settings rows.
+download's reader), its upload route and its Settings rows. Since
+sd:14967 the core keeps no Home reader and no HOA sweep realm either:
+Home's `PAGE` declares the tile's Read state action
+(`home.sensor_read`) and the `/home/assistant` link, and HOA's its
+sweep's reader (sd:15164). Home needs a core that has sd:14967; an
+older one skips the plugin, and Health names why.
 
 A core change that drops one of these first fails
 `tests/test_cutover.py` here.

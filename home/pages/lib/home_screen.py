@@ -55,7 +55,7 @@ Home Assistant's own reason for a refusal (401, 403, 400) reaches the page. Then
 `GET /api/states/<entity_id>`. `writes.available` is true once the read worked; `writes.services` is `SERVICES`.
 
 **Web UI (sd:6163).** The page's first tile links to `WEB`, `/home/assistant`, on the dashboard itself; the
-server answers it with a 302 to the REST base above (`web`), or a 503 naming why there is none. `document`
+page's raw route answers it with a 302 to the REST base above (`web`), or a 503 naming why there is none. `document`
 carries `web` as `{path, available, reason}`, so the page never holds the host either.
 """
 
@@ -77,7 +77,7 @@ from urllib.parse import urlsplit
 from sd_dashboard.documents import _config_dir, pipe_lines
 
 __all__ = ["CONFIG", "JOURNAL_ITEM", "KEY", "NOT_LISTED", "NO_TILES", "ROW_SOURCE", "SERVICES", "SERVICE_TIMEOUT", "TIMEOUT", "TYPES",
-           "WEB", "document", "parse", "save", "service", "web"]
+           "WEB", "document", "parse", "save", "sensor_read", "service", "web"]
 
 #: In this machine's config directory, never supplied by a request. The checkout ships `home-tiles.conf.example` only.
 CONFIG = _config_dir() / "home-tiles.conf"
@@ -173,6 +173,12 @@ def parse(text: str) -> tuple[dict | None, list[dict], list[str]]:
         else:
             groups.setdefault(group, []).append(tile)
     return headline, [{"name": name, "tiles": tiles} for name, tiles in groups.items()], problems
+
+
+def _listed(text: str | None) -> set[str]:
+    """Every entity the tile list names."""
+    headline, groups, _ = parse(text or "")
+    return {tile["id"] for tile in ([headline] if headline else []) + [t for g in groups for t in g["tiles"]]}
 
 
 class _Failed(Exception):
@@ -475,6 +481,35 @@ def _reread(base: str, token: str, entity: str, timeout: float) -> tuple[dict | 
     return _state(row), ""
 
 
+def sensor_read(connection, values, jobs):
+    """The Run action `home.sensor_read` (sd:15164): one tile's state, read as after a service call. The tile must be in
+    the tile list; a refusal calls nothing."""
+    from sd_dashboard.run_actions import Step
+
+    entity = values.get("entity_id")
+    if set(values) != {"action", "entity_id"} or not isinstance(entity, str):
+        raise ValueError("Expected {entity_id}: the tile to read; nothing ran.")
+    if not ENTITY.fullmatch(entity):
+        raise ValueError(f"{entity!r} is not an entity id (domain.object_id); nothing ran.")
+    try:
+        _, text = _current(connection, CONFIG)
+    except (_Unread, OSError, UnicodeDecodeError) as unread:
+        return 503, {"error": f"The tile list was not read: {unread}; nothing ran."}
+    if entity not in _listed(text):
+        raise ValueError(f"{entity} is not a tile in the tile list; nothing ran.")
+
+    def call():
+        try:
+            base, token = _settings(os.environ)
+        except _Failed as failed:
+            return 1, failed.reason
+        state, unread = _reread(base, token, entity, TIMEOUT)
+        return (1, unread) if state is None else (0, json.dumps({"entity_id": entity, **state}, indent=2))
+
+    # The line sends the token on curl's stdin, never in its arguments, which any process reads (sd:13907).
+    return Step(line=f"printf 'Authorization: Bearer %s\\n' \"$HA_TOKEN\" | curl -H @- \"$HA_URL/api/states/{entity}\"", call=call)
+
+
 def _journal(connection, who: str, domain: str, name: str, entity: str):
     """The journal record of one call, opened before it leaves: (output file, finish). `finish(outcome)` writes the
     response line and then the note, ended, with its exit code (None: unknown), and answers the note id."""
@@ -545,8 +580,7 @@ def service(payload, who: str, *, environ=None, timeout: float = SERVICE_TIMEOUT
             return 503, {"error": f"tile list not read: {unread}; nothing was sent"}
         if _digest(origin, text) != payload["before"]:
             return 409, stale
-        headline, groups, _ = parse(text or "")
-        if entity not in {tile["id"] for tile in ([headline] if headline else []) + [t for g in groups for t in g["tiles"]]}:
+        if entity not in _listed(text):
             return 400, {"error": f"{entity} is not a tile in the tile list; nothing was sent."}
         try:
             base, token = _settings(os.environ if environ is None else environ, timeout)
