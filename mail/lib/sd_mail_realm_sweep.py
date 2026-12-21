@@ -478,7 +478,8 @@ def claude_binary() -> str:
 
 
 def ask(argv: list[str], cwd: Path, timeout: int, out, keep: tuple[int, ...] = ()) -> tuple[int, str, list[str]]:
-    """Run claude headless, its reply to `out`, and judge the reply's last `RESULT:` line: ok is 0, anything else 1.
+    """Run claude headless, its reply to `out`, and judge the reply's last line: `RESULT: ok` is 0, anything else 1,
+    so a malformed failure after an earlier ok fails the run.
 
     The third value is what the reply's last `READ:` line names, and empty without one: an unnamed source was not read.
 
@@ -514,13 +515,13 @@ def ask(argv: list[str], cwd: Path, timeout: int, out, keep: tuple[int, ...] = (
     if proc.returncode != 0:
         tail = (stderr or stdout).strip().splitlines()[-1:] or [""]
         return EXIT_ERROR, f"claude exited {proc.returncode}: {tail[0][:200]}", []
-    results = [line.strip() for line in stdout.splitlines() if line.startswith("RESULT: ")]
-    last = results[-1] if results else ""
+    last = (stdout.strip().splitlines() or [""])[-1]
     reads = [m[1] for m in map(READ_LINE.match, stdout.splitlines()) if m]
     # The names the since block shows, read loosely: case, stray punctuation, and gmail for mail, as followup refs say.
     names = [name.strip(" .`").lower() for name in reads[-1].split(",")] if reads else []
     read = ["mail" if name == "gmail" else name for name in names if name]
-    return (EXIT_OK, last, read) if RESULT_OK.match(last) else (EXIT_ERROR, last or "no RESULT: line in the reply", read)
+    return (EXIT_OK, last, read) if RESULT_OK.match(last) else (
+        EXIT_ERROR, last if last.startswith("RESULT: ") else f"the reply's last line is no RESULT: line: {last[:200]!r}", read)
 
 
 def sd(*args: str) -> subprocess.CompletedProcess:

@@ -75,6 +75,9 @@ if read != "-":
 if os.environ.get("STUB_ANSWERED"):
     print(f"ANSWERED: {os.environ['STUB_ANSWERED']}")
 print("RESULT: failed, Mail: the stub says so" if mode == "fail" else "RESULT: ok")
+# STUB_LAST is a line the reply adds after its RESULT line.
+if os.environ.get("STUB_LAST"):
+    print(os.environ["STUB_LAST"])
 '''
 
 
@@ -293,6 +296,20 @@ class Run(unittest.TestCase):
         # The work followups belong to the followups_repo setting's checkout, its ~ expanded, so they show under Work.
         self.assertIn(f"Bash(sd task add --belongs-to {self.root / 'home'}/repos/example-work/a:*)",
                       self.prompts()[0][self.prompts()[0].index("--allowedTools") + 1])
+
+    def test_a_malformed_final_failure_after_an_ok_fails_the_run_and_moves_no_checkpoint(self):
+        """Review of build/sd-4619: only a line that began `RESULT: ` was judged, so an earlier ok stood."""
+        self.assertEqual(self.sweep("run", "work").returncode, 0)
+        first = self.record("work")
+        for last in ("RESULT:failed, Mail: timed out", "**RESULT: failed, Mail: timed out**", "Result: failed"):
+            with self.subTest(last=last):
+                self.assertEqual(self.sweep("run", "work", STUB_LAST=last).returncode, 1)
+                record = self.record("work")
+                self.assertEqual(record["state"], "failed")
+                self.assertIn(last, record["reason"])
+                self.assertEqual(record["since"]["mail"], first["started"])
+        self.assertEqual(self.sweep("run", "work").returncode, 0)
+        self.assertEqual(self.record("work")["since"]["mail"], first["started"], "no failed run moved the checkpoint")
 
     def since(self, prompt, source):
         return re.search(rf"^- {source}: (.+)$", prompt.split("Since, by source", 1)[1], re.M).group(1)
