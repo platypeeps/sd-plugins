@@ -18,8 +18,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from tests.research_support import KIT, LIB, PACK, PLUGIN, clean_environment, foreign, ours, screens
+from tests.research_support import KIT, LIB, PACK, PACKAGE, PLUGIN, clean_environment, foreign, loaded, ours, screens
 from tests.test_pages import ROOT, core_uses
 
 #: What the plugin ships for the core and the kit, each an engine module in `lib/`.
@@ -119,6 +120,54 @@ class TheRunners(unittest.TestCase):
     def test_the_deck_runner_starts_the_plugins_kit(self):
         self.assertEqual(screens.research_deck.KIT, KIT)
         self.assertTrue(os.access(KIT, os.X_OK))
+
+
+class TheJournalReaders(unittest.TestCase):
+    """The page's own `Settle` readers (`DECK`, `EXPERIMENT`): the core's `COMMANDS` answer these routes first until
+    sd:13594 drops them, so nothing else runs these readers before the cutover."""
+
+    def setUp(self):
+        state = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(mock.patch.dict(os.environ, {"XDG_STATE_HOME": state}))
+        loaded()
+        self.page = importlib.import_module(f"{PACKAGE}.research")
+
+    def test_a_deck_run_reads_running_done_failed_and_gone(self):
+        deck = screens.research_deck
+        self.assertEqual(self.page.DECK.handle({"id": "deck-20261020T120000Z"}, {}), {"id": "deck-20261020T120000Z"})
+        self.assertIsNone(self.page.DECK.handle({"error": "busy"}, {}))
+        runs = deck.state_dir() / "runs"
+        runs.mkdir(parents=True)
+        for state, code in (("done", 0), ("failed", 1)):
+            run = f"deck-2026102{code}T120000Z"
+            (runs / f"{run}.json").write_text(json.dumps({"id": run, "state": state, "reason": "kit exited 2" if code else None}))
+            (runs / f"{run}.log").write_text("built\n")
+            ended, text = self.page.DECK.look({"id": run})
+            self.assertEqual((ended, text.splitlines()[0]), (code, f"run {run} {state}" + (": kit exited 2" if code else "")))
+            self.assertIn("built", text)
+        (runs / "deck-20261022T120000Z.json").write_text(json.dumps({"id": "x", "state": "running", "pid": os.getpid()}))
+        self.assertIsNone(self.page.DECK.look({"id": "deck-20261022T120000Z"}))
+        from sd_dashboard.command_journal import UNKNOWN
+
+        ended, text = self.page.DECK.look({"id": "deck-20261023T120000Z"})
+        self.assertEqual((ended, "state file is gone" in text), (UNKNOWN, True))
+
+    def test_an_experiment_run_reads_running_done_and_failed(self):
+        state = screens.research_experiments.state_dir()
+        self.assertEqual(self.page.EXPERIMENT.handle({"run": "r1"}, {}), {"run": "r1"})
+        self.assertIsNone(self.page.EXPERIMENT.handle({"run": 7}, {}))
+        for name, record, code in (("done", {"state": "done"}, 0), ("failed", {"state": "failed", "reason": "no model"}, 1),
+                                   ("running", {"state": "running", "pid": os.getpid()}, None)):
+            folder = state / "runs" / name
+            folder.mkdir(parents=True)
+            (folder / "request.json").write_text(json.dumps({"verb": "list"}))
+            (folder / "record.json").write_text(json.dumps(record))
+            found = self.page.EXPERIMENT.look({"run": name})
+            if code is None:
+                self.assertIsNone(found)
+            else:
+                self.assertEqual((found[0], found[1].splitlines()[0]),
+                                 (code, f"run {name} {record['state']}" + (": no model" if code else "")))
 
 
 class TheManifest(unittest.TestCase):
