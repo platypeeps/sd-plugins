@@ -33,8 +33,26 @@ from `sd_dashboard`.
   Its rail lists two views: Tickets (Jira tickets and GitHub issues)
   and Untracked PRs (pull requests with no ticket).
 
+- `research/`: the Research page, `/research`, and the research-repo
+  engine behind it (sd:15111): `lib/sd_research_*` (render, review,
+  publish, deck, pins, highlight, fonts), `bin/sd-research-kit`, the
+  deck's fonts in `fonts/`, the `sd-research` and `sd-research-repo`
+  skills, and the `sd-source-reader` and `sd-claim-verifier` agents.
+  The manifest lists the skills, agents and kit, so
+  `sd_install.py --user` installs them beside the pack's. The core's
+  `pack_module("sd_research_*")` finds the engine in `research/lib/`.
+  The kit finds the core's `sd_lib` through `SD_PACK`, else the `sd`
+  on PATH. The board read moved to `/api/research/page`; every other
+  route and journal command keeps its address. `make fonts` refetches
+  the deck's faces.
+
 Register each with `sd plugin add <checkout>/<plugin>`, then restart
 the dashboard.
+
+Register `research` in the same step that drops the core's copies
+(sd-workflow sd:13594): while the core still ships `sd-research-kit`
+and the two skills, `sd_install.py --user` refuses the clash, and the
+core's own engine and page answer first.
 
 ## Cutover
 
@@ -64,6 +82,11 @@ download's reader), its upload route and its Settings rows.
 A core change that drops one of these first fails
 `tests/test_cutover.py` here.
 
+The HOA and Home attachments still call the core's
+`research_slides._call` (the workspace-mcp call): sd:13594 keeps that
+call in the core before it deletes the Research screens, and this
+repository then repoints both (`tests/test_research_plugin.py`).
+
 The core also keeps the `vote` and `home_asset` tables for good: a
 plugin runs no schema migration, and `sd votes` writes the same
 table. The code that reads and writes them is the plugins' own
@@ -76,4 +99,6 @@ table. The code that reads and writes them is the plugins' own
 `sd/local-gate` check before a merge.
 
 The tests load the plugins through the core dashboard: they find it
-through `SD_PACK`, or the installed `sd` when that is unset.
+through `SD_PACK`, or the installed `sd` when that is unset. `make`
+runs them on that core's `.venv` interpreter when it has one: the
+research deck tests read decks with its python-pptx.
