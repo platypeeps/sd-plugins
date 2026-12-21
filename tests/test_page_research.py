@@ -47,6 +47,8 @@ from test_workflow_actions import BrowserSession  # type: ignore[import-not-foun
 
 V2 = Path(v2.__file__).resolve().parent
 RESEARCH_JS = (PLUGIN / "pages" / "static" / "research.js").read_text(encoding="utf-8")
+RESEARCH_CSS = (PLUGIN / "pages" / "static" / "research.css").read_text(encoding="utf-8")
+RESEARCH_HTML = (PLUGIN / "pages" / "research.html").read_text(encoding="utf-8")
 COMMANDS_JS = (V2 / "static" / "commands.js").read_text(encoding="utf-8")
 MARKUP_JS = (V2 / "static" / "markup.js").read_text(encoding="utf-8")
 COLLECTORS = PACK / "dashboard" / "collectors.py"
@@ -876,7 +878,7 @@ class TheScript(ScreenCase):
                          [("/documents/beta/architecture.html", "Open 05-architecture: Architecture")])
         self.assertIn('<span class="pip" title="05-architecture"><i class=""></i></span>', rows["research/alpha"])
         # The track's columns follow the stage count; none is pinned to five.
-        self.assertNotRegex((V2 / "static" / "research.css").read_text(encoding="utf-8"), r"\.track[^{]*\{[^}]*repeat\(5")
+        self.assertNotRegex(RESEARCH_CSS, r"\.track[^{]*\{[^}]*repeat\(5")
 
     def test_details_name_the_architecture_overview_and_offer_render_when_its_page_is_not_current(self):
         # sd:5661: Details carry the architecture overview: its page, or why there is none. Render is offered where a
@@ -1092,7 +1094,7 @@ const t = Date.now(); R.long = guess('?' + '!:!'.repeat(18) + ' x'); R.ms = Date
 
     def test_the_field_hint_says_what_enter_does_in_each_reading(self):
         # The hint said "Enter commits" while Start is off and Enter starts nothing.
-        page = (V2 / "research.html").read_text(encoding="utf-8")
+        page = RESEARCH_HTML
         self.assertNotIn("Enter commits", page)
         out = self.run_page("""const input = ELS.shift; const fire = (t, e) => (input.listeners[t] || []).forEach(f => f(e));
 input.value = 'zzz'; fire('input'); R.filter = ELS['shift-hint'].html;
@@ -1366,7 +1368,7 @@ R.after = ELS.claims.html;""", answer=answer)
 
     def test_the_page_has_four_views_and_the_selected_project_carries_across_them(self):
         # sd:5064 operator request: Projects | Sources | Claim map tabs, through the shell's view switch.
-        page = (V2 / "research.html").read_text(encoding="utf-8")
+        page = RESEARCH_HTML
         self.assertEqual(re.findall(r'<section id="view-([a-z]+)"', page), ["projects", "sources", "claims", "experiments"])
         out = self.run_page("""R.declared = window.PAGE_VIEWS.map(v => [v.id, v.label]);
 R.start = OUT.views.slice(); PAGE_LIST.select('research/alpha'); PAGE_LIST.select('research/beta'); await flush();
@@ -1419,7 +1421,7 @@ R.rows = ELS['xp-rows'].html; R.tally = ELS['xp-tally'].html;""", answer=answer)
         self.assertEqual(re.findall(r'<td class="acts"><span data-for="([^"]+)" data-icons="true">', r["rows"]), ["research/alpha", "research/beta"])
         # The tally counts briefs, stale ones and asks; there is no deck count and no run line above the ledger.
         self.assertEqual(re.findall(r"<span>([^<]+)</span>", r["tally"]), ["2 briefs", "1 stale", "3 asks"])
-        self.assertNotIn("xp-run", (V2 / "research.html").read_text(encoding="utf-8"))
+        self.assertNotIn("xp-run", RESEARCH_HTML)
         self.assertEqual(out["counts"]["experiments"], 2)
         # The page's filter field reaches this ledger by the board's words.
         out = self.run_page("R.rows = ELS['xp-rows'].html;", answer=answer, search="?q=beta")
@@ -1480,7 +1482,7 @@ R.sel = selected; R.after = ELS['claims-pick'].html;""")
 
     def test_experiment_actions_sit_in_the_experiments_head_as_other_pages_place_view_actions(self):
         # sd:5747 moved Draft to the tab; operator 2026-11-01: both actions in the section head's tools, as Watches and Briefs.
-        page = (V2 / "research.html").read_text(encoding="utf-8")
+        page = RESEARCH_HTML
         xp = page[page.index('<section id="view-experiments"'):]
         head = xp[:xp.index("<table")]
         toolbar = page[:page.index('<section id="view-projects"')]
