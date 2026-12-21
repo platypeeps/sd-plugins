@@ -46,6 +46,13 @@ from `sd_dashboard`.
   route and journal command keeps its address. `make fonts` refetches
   the deck's faces.
 
+- `mail/`: the mail code behind three core pages (sd:15142): the Work and
+  Personal sweeps' runner (`sd_mail_realm_sweep`) and its start and
+  status (`sd_mail_sweep`), Draft email (`sd_mail_email_draft`), and
+  Today's mail threads (`sd_mail_today_mail`). It has no page: Tasks,
+  Decide and Today stay the core's, and find each module in `mail/lib/`
+  with `pack_module("sd_mail_*")`.
+
 Register each with `sd plugin add <checkout>/<plugin>`, then restart
 the dashboard.
 
@@ -53,6 +60,14 @@ Register `research` in the same step that drops the core's copies
 (sd-workflow sd:13594): while the core still ships `sd-research-kit`
 and the two skills, `sd_install.py --user` refuses the clash, and the
 core's own engine and page answer first.
+
+Registering `mail` changes nothing until the core calls it: sd-workflow
+sd:13652 repoints the core's callers and drops its own copies. Both
+copies keep their record and locks in the same state folder, so no
+realm runs twice at once. The HOA and Research plugins still call the
+core's `realm_sweep`, and all three use the realm-free parts of the
+core's `sweep`; `tests/test_mail_plugin.py` lists each, and sd:13652
+keeps those parts in the core.
 
 ## Cutover
 
