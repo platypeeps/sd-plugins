@@ -138,8 +138,8 @@ addEventListener('DOMContentLoaded', () => {
       safe('cover', 'open_cover', 'Open', 'o', 'Opens the cover or garage door. No Undo.', ['closed']),
       safe('cover', 'close_cover', 'Close', 'x', 'Closes the cover or garage door. No Undo.', ['open']),
       // Read-only sensors: the one command is the state read a reader makes.
-      { id: 'sensor.read', on: 'sensor', label: 'Read state', key: 's', risk: 'safe', executes: true, does: 'Reads this state from Home Assistant now and shows it in Details.', cli: o => `curl -H "Authorization: Bearer $HA_TOKEN" "$HA_URL/api/states/${o.id}"`,
-        sends: o => `POST /api/actions/run {action: sensor.read, entity_id: ${o.id}}`, run: o => window.commands.runAction(o, 'sensor.read', { entity_id: o.id }) },
+      { id: 'sensor.read', on: 'sensor', label: 'Read state', key: 's', risk: 'safe', executes: true, does: 'Reads this state from Home Assistant now and shows it in Details.', cli: o => `printf 'Authorization: Bearer %s\\n' "$HA_TOKEN" | curl -H @- "$HA_URL/api/states/${o.id}"`,
+        sends: o => `POST /api/actions/run {action: home.sensor_read, entity_id: ${o.id}}`, run: o => window.commands.runAction(o, 'home.sensor_read', { entity_id: o.id }) },
     );
   }
   // build: a tile shows its commands only once one of them can run.

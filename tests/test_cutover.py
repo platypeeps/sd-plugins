@@ -10,9 +10,14 @@ still runs through reads the same state the plugin's copy writes.
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import re
 import sys
+import tempfile
+import time
+from contextlib import redirect_stderr
+from pathlib import Path
 from unittest import mock
 
 from tests.test_pages import PACK, PLUGINS, ROOT, core_without_ours, entries
@@ -20,13 +25,14 @@ from tests.test_pages import PACK, PLUGINS, ROOT, core_without_ours, entries
 if str(PACK / "dashboard" / "tests") not in sys.path:
     sys.path.insert(0, str(PACK / "dashboard" / "tests"))
 
-from sd_dashboard import command_journal, v2  # noqa: E402
+from sd_dashboard import command_journal, sweep, v2  # noqa: E402
 from sd_dashboard.v2 import plugins  # noqa: E402
+from sd_db import runner_exec  # noqa: E402
 from test_workflow_actions import BrowserSession  # type: ignore[import-not-found]  # noqa: E402
 
 #: What the core keeps for these routes after the cutover, and the item that lets it go. README.md lists the same.
 CONTRACT = {
-    "the journal's rows and its sweep and download readers (command_journal)": "sd:13737",
+    "the journal's rows (command_journal)": "sd:13737",
     "the raw upload staging at /api/<prefix>/attach/file (server)": "sd:13737",
     "the Settings rows home-map.js writes through /api/settings/row": "sd:13737",
     "the hoa area and the Tasks, Briefs and Reports views (places)": "sd:13737",
@@ -111,19 +117,10 @@ class TheCutover(Plugged):
         self.assertEqual((status, "No repo named hoa" in body["error"]), (400, True), body)
         commands = (*command_journal.COMMANDS, *(entry for page in v2.registry.PAGES for entry in page.commands))
         runs = {command.pattern: command.run for command in commands}
-        self.assertEqual(runs["/api/hoa/sweep"], "sweep")
-        self.assertIsInstance(runs["/api/hoa/download"], command_journal.Settle)  # the plugin's own reader
+        for path in ("/api/hoa/sweep", "/api/hoa/download"):
+            self.assertIsInstance(runs[path], command_journal.Settle)  # the plugin's own reader
         for path in ("/api/hoa/attach", "/api/home/attach", "/api/hoa/phone/plan", "/api/hoa/phone/redeploy"):
             self.assertIn(path, runs, f"the journal names {path}")
-
-    def test_the_journal_reads_the_state_the_plugins_write(self):
-        """The journal's sweep reader is the core's (`CONTRACT`): it reads where the plugin's copy writes. The
-        download's reader is the plugin's own (`test_a_download_record_ends_by_the_plugins_reader`)."""
-        from sd_dashboard import sweep
-
-        own_sweep = lib("hoa", "hoa_sweep")
-        self.assertEqual((own_sweep.SCRIPT, own_sweep.COMMAND), (sweep.SCRIPT, sweep.COMMAND))
-        self.assertEqual(own_sweep.status(None), sweep.status(None))
 
     def test_the_upload_staging_takes_what_the_plugins_attach(self):
         """`/api/<prefix>/attach/file` is the core's raw route (`CONTRACT`); each page declares its bounds."""
@@ -185,6 +182,106 @@ class TheCutover(Plugged):
         self.assertLessEqual(set(lib("home", "home_attach").HOME_SETTINGS), declared)
 
 
+#: The hoa checkout's `tools/sweep.py`: `run` waits for `release`, then writes the record it holds; `status` prints it.
+RUNNER = """import json, pathlib, sys, time
+if sys.argv[1:] == ["status", "--json"]:
+    record = pathlib.Path("last.json")
+    print(record.read_text() if record.exists() else json.dumps({"running": False, "state": "never"}))
+    sys.exit(0)
+assert sys.argv[1:] == ["run"]
+print("sweep: café <b>", flush=True)
+for _ in range(600):
+    if pathlib.Path("release").exists():
+        break
+    time.sleep(0.05)
+end = pathlib.Path("release").read_text()
+now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+if end:
+    pathlib.Path("last.json").write_text(json.dumps({"started": now, "running": False, **json.loads(end)}))
+"""
+
+
+class TheSweep(Plugged):
+    """The core runs no hoa sweep (pack sd:14967): the page's own reader ends its record in the journal (sd:15164)."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(command_journal, "watch", lambda *a, **k: None))  # each test polls itself
+        self.place = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "hoa"
+        (self.place / "tools").mkdir(parents=True)
+        (self.place / "tools" / "sweep.py").write_text(RUNNER, encoding="utf-8")
+        self.repo(str(self.place))
+
+    def start(self):
+        (self.place / "release").unlink(missing_ok=True)
+        status, _, body = self.post("/api/hoa/sweep", {})
+        self.assertEqual((status, body.get("repo")), (202, str(self.place)), body)
+        self.addCleanup((self.place / "release").touch)
+        return self.connection.execute("SELECT max(id) FROM note WHERE kind = 'exec'").fetchone()[0]
+
+    def release(self, **end):
+        """Let the run write `end` as its record, or none, and wait until it dropped the lock."""
+        ready = self.place / "ready"
+        ready.write_text(json.dumps(end) if end else "", encoding="utf-8")
+        ready.rename(self.place / "release")
+        deadline = time.monotonic() + 30
+        while sweep._held(sweep.state_dir("hoa")):
+            self.assertLess(time.monotonic(), deadline, "the sweep did not end")
+            time.sleep(0.05)
+
+    def look(self, note):
+        """One poll: the record's exit code and output, or None while it is open."""
+        if not command_journal.settle(self.connection, note):
+            return None
+        read = runner_exec.read_execution(self.connection, note)
+        return read["exit_code"], read["output"]
+
+    def test_a_sweep_s_record_ends_as_the_run_did(self):
+        for end, code, says in (({"state": "done", "exit": 0}, 0, "hoa sweep done\n"),
+                                ({"state": "failed", "exit": 3, "reason": "no mail"}, 3, "hoa sweep failed: no mail\n"),
+                                ({"state": "failed", "exit": None}, 1, "hoa sweep failed\n"),
+                                ({}, 1, "ended without a record of its own")):
+            with self.subTest(end=end):
+                (self.place / "last.json").unlink(missing_ok=True)
+                note = self.start()
+                self.assertIsNone(self.look(note), "it runs, so its record stays open")
+                self.release(**end)
+                seen = self.look(note)
+                self.assertEqual(seen[0], code, seen)
+                self.assertIn(says, seen[1])
+                self.assertIn("sweep: café <b>", seen[1], "the run's own log")
+
+    def test_a_sweep_never_takes_a_later_sweep_s_end(self):
+        """The first ends and the next starts between two polls: the first's outcome is not known, not the next's."""
+        first = self.start()
+        self.release(state="failed", exit=1)
+        lock = sweep.state_dir("hoa") / "lock"
+        while sweep._now() == lock.read_text(encoding="utf-8"):  # a start is named to the second
+            time.sleep(0.05)
+        second = self.start()
+        code, text = self.look(first)
+        self.assertEqual(code, command_journal.UNKNOWN)
+        self.assertIn("another hoa sweep has started since", text)
+        self.assertIsNone(self.look(second))
+        self.release(state="done", exit=0)
+        self.assertEqual(self.look(second)[0], 0)
+
+    def test_a_record_the_older_core_wrote_ends_and_a_failed_read_ends_none(self):
+        note = self.start()
+        body = json.loads(self.connection.execute("SELECT body FROM note WHERE id = ?", (note,)).fetchone()[0])
+        body["run"] = {"kind": "sweep", "realm": "hoa", **{key: body["run"][key] for key in ("started", "repo")}}
+        self.connection.execute("UPDATE note SET body = ? WHERE id = ?", (json.dumps(body), note))
+        self.connection.commit()
+        self.release(state="done", exit=0)
+        (self.place / "last.json").rename(self.place / "kept.json")
+        (self.place / "last.json").write_text("not a record", encoding="utf-8")
+        with redirect_stderr(io.StringIO()) as said:
+            self.assertIsNone(self.look(note))
+        self.assertIn("printed no record", said.getvalue())
+        (self.place / "kept.json").rename(self.place / "last.json")
+        self.assertEqual(self.look(note)[0], 0)
+
+
 #: What each plugin page declares for the core (pack sd:13737), as the core page did.
 COMMANDS = {"/hoa": ["/api/hoa/sweep", "/api/hoa/download", "/api/hoa/phone/plan", "/api/hoa/phone/redeploy",
                      "/api/hoa/attach"], "/home": ["/api/home/attach"]}
@@ -192,6 +289,9 @@ UPLOADS = {"/hoa": ["/api/hoa/attach/file"], "/home": ["/api/home/attach/file"]}
 SETTINGS = {"/hoa": ["dashboard.hoa_thresholds"],
             "/home": ["dashboard.home_map", "dashboard.koi_water", "dashboard.home_map_extent",
                       "home.drive_folder", "home.google_account"]}
+#: Its Run actions and raw routes (pack sd:14967).
+ACTIONS = {"/hoa": [], "/home": ["home.sensor_read"]}
+RAW = {"/hoa": [], "/home": ["/home/assistant"]}
 
 
 class TheDeclarations(Plugged):
@@ -204,6 +304,8 @@ class TheDeclarations(Plugged):
                 self.assertEqual([entry.pattern for entry in page.commands], COMMANDS[route])
                 self.assertEqual([entry.path for entry in page.uploads], UPLOADS[route])
                 self.assertEqual([entry.key for entry in page.settings], SETTINGS[route])
+                self.assertEqual([entry.name for entry in page.actions], ACTIONS[route])
+                self.assertEqual([entry.path for entry in page.raw], RAW[route])
                 for upload in page.uploads:
                     own = lib(route[1:], f"{route[1:]}_attach")
                     self.assertEqual((upload.suffixes, upload.limit), (own.SUFFIXES, own.UPLOAD_BYTES))

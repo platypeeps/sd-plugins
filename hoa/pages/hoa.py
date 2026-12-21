@@ -145,6 +145,32 @@ def _download_end(handle):
     return code, f"{handle['source']} download {out['state']}{reason}\n" + _tail(out["log"])
 
 
+def _sweep_end(handle):
+    """A sweep (sd:5095): its record's end once its lock is free; one a later sweep followed is unknown (sd:15164)."""
+    from pathlib import Path
+
+    from sd_dashboard.sweep import _held, state_dir
+
+    from .lib import hoa_sweep
+
+    state = state_dir(hoa_sweep.REALM)
+    if (state / "lock").read_text(encoding="utf-8").strip() != handle["started"]:
+        return UNKNOWN, f"another hoa sweep has started since the run started at {handle['started']}, so how it ended is not known"
+    if _held(state):  # looked at before the record, so the record read below is a finished run's
+        return None
+    out = hoa_sweep.status(Path(handle["repo"]))
+    if out["error"]:
+        raise OSError(out["error"])
+    if out["running"]:
+        return None
+    last = out["last"]
+    reason = f": {last['reason']}" if last.get("reason") else ""
+    code = 0 if last.get("state") == "done" else last["exit"] if type(last.get("exit")) is int and last["exit"] else 1
+    return code, f"hoa sweep {last.get('state')}{reason}\n" + _tail(out["start_log"])
+
+
+SWEEP = Settle(lambda answer, record: {"started": answer["started"], "repo": answer["repo"]}
+               if isinstance(answer.get("started"), str) and isinstance(answer.get("repo"), str) else None, _sweep_end)
 DOWNLOAD = Settle(lambda answer, record: {"started": answer["started"], "source": record.get("target")}
                   if isinstance(answer.get("started"), str) and record.get("target") else None, _download_end)
 
@@ -171,7 +197,7 @@ PAGE = Page(
          *place_views("hoa", ("briefs", "reports"))),
     count="/api/hoa/page",
     # What the core does for the page beyond its routes (pack sd:13737): the journal, the upload staging, Settings.
-    commands=(Command(r"/api/hoa/sweep", "Run sweep", lambda match, payload: "hoa", run="sweep"),
+    commands=(Command(r"/api/hoa/sweep", "Run sweep", lambda match, payload: "hoa", run=SWEEP),
               Command(r"/api/hoa/download", "Download", _key("source"), run=DOWNLOAD),
               Command(r"/api/hoa/phone/plan", "Plan phone line redeploy"),
               Command(r"/api/hoa/phone/redeploy", "Redeploy phone line"),
