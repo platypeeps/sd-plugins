@@ -25,6 +25,7 @@ from tests.mail_support import LIB  # noqa: F401 - puts the plugin's lib/ on the
 
 import sd_mail_email_draft as email_draft
 from sd_db import workflow
+from sd_db.config import system_checkout
 from sd_db.errors import SdDbError
 from sd_db.testing import patience
 from support import ScreenCase, bound_from
@@ -82,6 +83,8 @@ class DraftCase(ScreenCase):
         self.addCleanup(self.gmail.server_close)
         self.addCleanup(self.gmail.shutdown)
         environment = patch.dict(os.environ, {"CLAUDE_BIN": str(claude), "DOUBLE_DIR": str(self.double), "HOME": str(self.home),
+                                              # mail_intake.py loads from the real checkout, not the temp HOME (sd:7019).
+                                              "SYSTEM_TOOLS_ROOT": str(system_checkout()),
                                               "SYSTEM_TOOLS_CONFIG": str(root / "config"), "EMAIL_FROM": "operator@example.test",
                                               "WORKSPACE_MCP_URL": f"http://127.0.0.1:{self.gmail.server_address[1]}/mcp"})
         environment.start()
