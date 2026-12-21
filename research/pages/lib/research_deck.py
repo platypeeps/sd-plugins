@@ -192,8 +192,8 @@ def run(record: Path, lock: int | None = None) -> int:
     # some file systems keep them.
     since = float(int(datetime.datetime.now(datetime.timezone.utc).timestamp()))
     with open(log, "w", encoding="utf-8") as sink:
-        # A render nobody typed: the kit then executes only a research.conf.py a render by hand recorded as read.
-        env = dict(os.environ, SD_RESEARCH_TRIGGER="dashboard") if document.get("verb") == "render" else None
+        # No verb here was typed: the kit then executes only a research.conf.py a run by hand recorded as read.
+        env = dict(os.environ, SD_RESEARCH_TRIGGER="dashboard")
         child = subprocess.Popen(document["argv"], stdin=subprocess.DEVNULL, stdout=sink, stderr=subprocess.STDOUT,
                                  cwd=document["cwd"], start_new_session=True, env=env)
         try:

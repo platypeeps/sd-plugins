@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime
 import fcntl
+import hashlib
 import json
 import os
 import subprocess
@@ -20,7 +21,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import quote
 
-from tests.research_support import Plugged, screens  # first: it puts the core on the path
+from tests.research_support import KIT, Plugged, clean_environment, screens  # first: it puts the core on the path
 from test_workflow_actions import BrowserSession  # type: ignore[import-not-found]
 
 
@@ -264,7 +265,7 @@ class BuildDeck(unittest.TestCase):
             self.assertEqual(screens.research_deck.run(record), 0)
         code, document = screens.research_deck.status(run["id"])
         self.assertEqual((code, document["state"]), (200, "done"))
-        self.assertTrue(document["output"].startswith(f"args: review\ncwd: {repo}\ntrigger: None"))
+        self.assertTrue(document["output"].startswith(f"args: review\ncwd: {repo}\ntrigger: dashboard"))
         with mock.patch.dict(os.environ, {"FAKE_MODE": "fail"}):
             record.unlink()
             status, run = screens.research_deck.start("research/nodeck", self.root, verb="review", spawn=self.spawn)
@@ -273,6 +274,33 @@ class BuildDeck(unittest.TestCase):
         failed = json.loads(record.read_text(encoding="utf-8"))
         self.assertTrue(failed["reason"].startswith("sd-research-kit review exited 1"))
         self.assertIn("args: review", failed["output"])
+
+    def test_review_neither_executes_nor_trusts_a_conf_nobody_read(self):
+        """The real kit: a dashboard Review ran `research.conf.py` as if typed, and recorded it as read by hand."""
+        repo = brief(self.root, "research/unread", deck=False)
+        ran = self.base / "conf-ran"
+        conf = repo / "research.conf.py"
+        conf.write_text(f"open({str(ran)!r}, 'w').close()\nDOCS = []\n", encoding="utf-8")
+        git = clean_environment()
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True, env=git)
+        trusted = repo / ".git" / "sd-research-conf.sha256"
+        # A clean child environment: a test run git started would otherwise count as a trigger of its own.
+        with mock.patch.object(screens.research_deck, "KIT", KIT), mock.patch.dict(os.environ, git, clear=True), \
+                mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.base / "state")}):
+            def review(now):
+                run = screens.research_deck.start("research/unread", self.root, verb="review", now=now, spawn=self.spawn)[1]
+                record = screens.research_deck.state_dir() / "runs" / f"{run['id']}.json"
+                screens.research_deck.run(record)
+                return json.loads(record.read_text(encoding="utf-8"))
+
+            document = review(datetime.datetime(2026, 10, 20, 12, 0, 0, tzinfo=datetime.timezone.utc))
+            self.assertEqual((ran.exists(), trusted.exists(), document["state"]), (False, False, "failed"), document["output"])
+            self.assertIn("no command by hand has executed this research.conf.py", document["reason"])
+            # Read by hand, the same bytes run: the refusal is the unread conf's alone.
+            trusted.write_text(hashlib.sha256(conf.read_bytes()).hexdigest() + "\n", encoding="utf-8")
+            document = review(datetime.datetime(2026, 10, 20, 12, 0, 1, tzinfo=datetime.timezone.utc))
+            self.assertTrue(ran.exists(), document["output"])
+            self.assertNotIn("no command by hand", document["output"])
 
     def test_a_checkout_the_board_does_not_serve_or_one_without_a_deck_json_is_refused(self):
         brief(self.root, "research/nodeck", deck=False)
@@ -339,7 +367,7 @@ class BuildDeck(unittest.TestCase):
         screens.research_deck.state_dir().joinpath("runs").joinpath(f"{document['id']}.json").unlink()
         code, document = self.ran("silent")
         self.assertEqual((code, document["state"]), (1, "failed"))
-        self.assertEqual("sd-research-kit deck exited 0: trigger: None", document["reason"])
+        self.assertEqual("sd-research-kit deck exited 0: trigger: dashboard", document["reason"])
 
     def test_a_pack_from_before_the_deck_verb_reads_failed_with_its_usage_line(self):
         """Older state: the server's pinned pack may predate the verb; the run names its verbs, not the usage text's last line."""
