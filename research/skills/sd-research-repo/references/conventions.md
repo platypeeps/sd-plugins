@@ -257,6 +257,7 @@ Update it in the same change as the brief, so the two never disagree.
 action on the last slide.
 The example and the schema in use are the JSON block in `skills/sd-research-repo/templates/deck.md`; the builder refuses an unknown key,
 an em dash, more than six cards (three beside a track) and text past its bound, naming the value's path.
+A card's text must also fit its card: about 70 characters under a `head` and over a `pill`. Shorten a refused text.
 
 - `name`, `tagline`, `date`: the deck's title page.
 - `slides`: each has an `eyebrow` and a `title`, an optional `accent` (the title's tail, in the accent colour),
