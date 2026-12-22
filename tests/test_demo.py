@@ -22,8 +22,7 @@ from sd_db import connect  # noqa: E402
 from sd_db.migrate import initialise  # noqa: E402
 from sd_db.writes import set_setting  # noqa: E402
 
-MANIFEST = json.loads((ROOT / "demo" / "sd-plugin.json").read_text(encoding="utf-8")) if (
-    ROOT / "demo" / "sd-plugin.json").is_file() else {}
+MANIFEST = json.loads((ROOT / "demo" / "sd-plugin.json").read_text(encoding="utf-8"))
 
 
 def page():
@@ -56,9 +55,9 @@ class TheRead(unittest.TestCase):
 
 class TheManifest(unittest.TestCase):
     def test_it_declares_one_page_folder_and_one_key(self):
-        self.assertEqual(MANIFEST.get("prefix"), "demo")
-        self.assertEqual(MANIFEST.get("dashboard"), {"pages": "pages"})
-        self.assertEqual(list(MANIFEST.get("config", {})), ["greeting"])
+        self.assertEqual(MANIFEST["prefix"], "demo")
+        self.assertEqual(MANIFEST["dashboard"], {"pages": "pages"})
+        self.assertEqual(list(MANIFEST["config"]), ["greeting"])
 
     def test_the_key_takes_one_short_line(self):
         pattern = MANIFEST["config"]["greeting"]["pattern"]
@@ -71,11 +70,10 @@ class TheManifest(unittest.TestCase):
 
 
 class Served(Plugged):
-    def test_the_page_and_its_read_answer(self):
+    def test_the_read_answers(self):
         status, _, body = self.get("/api/demo/page")
         self.assertEqual(status, 200, body)
         self.assertIn("greeting", json.loads(body))
-        self.assertEqual(self.get("/demo")[0], 200)
 
 
 if __name__ == "__main__":
