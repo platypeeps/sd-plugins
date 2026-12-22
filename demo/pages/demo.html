@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+  Demo (sd:15419), at /demo: the demo plugin's one page. It shows demo.greeting and the code's CHANGE number from
+  /api/demo/page, to try Settings > Plugins' Install, Update and Remove on. It writes nothing.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Demo · system</title>
+<link rel="stylesheet" href="/ui/fonts.css">
+<link rel="stylesheet" href="/ui/tokens.css">
+<script src="/ui/theme.js"></script>
+<script src="/ui/markup.js"></script>
+<link rel="stylesheet" href="/ui/shell.css">
+</head>
+<body data-page="Demo" data-scope="fleet">
+<script src="/ui/icons.js"></script>
+<div class="shell">
+  <main>
+    <header class="head">
+      <div>
+        <h1>Demo</h1>
+        <p id="subhead">Reading…</p>
+      </div>
+    </header>
+    <p id="greeting"></p>
+    <p id="change"></p>
+  </main>
+</div>
+<script src="/ui/sections.js"></script>
+<script src="/ui/demo/demo.js"></script>
+<script src="/ui/shell.js"></script>
+</body>
+</html>
