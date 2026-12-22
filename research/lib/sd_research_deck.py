@@ -25,6 +25,7 @@ import os
 import re
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +65,15 @@ COLOUR = re.compile(r"#[0-9A-Fa-f]{6}")
 
 #: The 16:9 page, in points.
 PAGE = (720, 405)
+#: A card and its side margin, in points; the text takes what is between.
+CARD_WIDTH, CARD_SIDE = 205.0, 14.0
+#: Line height, and the widths of " " to "~" in hundredths of the type size, as Onest 400 sets them.
+#: shortcut: a theme font wider than Onest can still overflow; measure the font itself if a deck uses one.
+LEADING = 1.275
+WIDTHS = [int(w) for w in """
+27 27 36 65 66 80 68 22 31 31 41 55 26 46 25 48 66 36 57 60 63 62 62 50 62 62 25 26 55 55 55 51 98
+67 66 70 72 61 60 72 73 26 56 62 57 86 74 76 63 76 66 65 57 73 68 98 59 61 60 32 48 32 55 46 56 56
+60 55 60 57 37 60 59 22 25 52 22 82 59 60 60 60 37 51 37 58 54 84 52 60 52 39 26 39 55""".split()]
 MONTHS = ("January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December")
 
@@ -94,6 +104,43 @@ def _keys(obj: Any, where: str, allowed: set[str], required: frozenset[str] | se
     if missing:
         raise Invalid(f"{where}: missing {', '.join(missing)}")
     return obj
+
+
+def _em(char: str) -> float:
+    """The width of `char`, in type sizes."""
+    if " " <= char <= "~":
+        return WIDTHS[ord(char) - 32] / 100
+    if unicodedata.combining(char):
+        return 0
+    return 1 if unicodedata.east_asian_width(char) in "WF" else 0.7
+
+
+def _lines(text: str | None, size: float) -> int:
+    """The lines `text` takes across a card at `size` points; 0 for no text."""
+    room, count = (CARD_WIDTH - 2 * CARD_SIDE) / size, 0
+    for para in unicodedata.normalize("NFD", text).split("\n") if text else ():
+        count, used = count + 1, 0.0
+        for word in para.split(" "):
+            width = sum(map(_em, word))
+            if used and used + width > room:
+                count, used = count + 1, 0.0
+            while width > room:
+                count, width = count + 1, width - room
+            used += width + _em(" ")
+    return count
+
+
+def _card_height(slide: dict) -> int:
+    if slide.get("track"):
+        return 132
+    return 118 if len(slide.get("cards", [])) > 3 else 124
+
+
+def _card_rows(card: dict) -> tuple[int, int, int]:
+    """The heights a card's `big` and `head` take, and what its text and pill keep clear at the bottom."""
+    # Bold runs 2.5% wider than the regular face `WIDTHS` holds.
+    return (46 * _lines(card.get("big"), 36 * 1.025), 24 * _lines(card.get("head"), 16 * 1.025),
+            30 if card.get("pill") else 4)
 
 
 def _link(obj: Any, where: str) -> dict:
@@ -168,6 +215,10 @@ def _slide(slide: Any, at: str) -> None:
         raise Invalid(f"{at}.cards: at most {cap} cards{' beside a track' if track else ''}")
     for k, card in enumerate(cards):
         _card(card, f"{at}.cards[{k}]")
+        lines = _lines(card["text"], 14)
+        holds = max(0, int((_card_height(slide) - 10 - sum(_card_rows(card))) / (14 * LEADING)))
+        if lines > holds:
+            raise Invalid(f"{at}.cards[{k}].text: {len(card['text'])} characters take {lines} lines; this card holds {holds}")
 
 
 def _track(track: Any, at: str) -> None:
@@ -334,18 +385,19 @@ class Builder:
             self.put_text(cx - 70, yc + 15, 140, 40, runs, 14, "CENTER")
 
     def cards(self, cards: list[dict], top: float, height: float) -> None:
-        look, width, gap = self.look, 205.0, 12.0
+        look, width, gap = self.look, CARD_WIDTH, 12.0
         for k, card in enumerate(cards):
             cx, cy = 40 + (k % 3) * (width + gap), top + (k // 3) * (height + gap)
             self.box("ROUNDED_RECTANGLE", cx, cy, width, height, look["card"], look["rule"], 1)
-            y = cy + 10
-            if card.get("big"):
-                self.put_text(cx + 14, cy + 6, width - 28, 46, [(card["big"], {"bold": True, "colour": look["accent"]})], 36)
-                y = cy + 56
-            if card.get("head"):
-                self.put_text(cx + 14, y, width - 28, 24, [(card["head"], {"bold": True})], 16)
-                y += 24
-            self.put_text(cx + 14, y, width - 28, cy + height - y - 32, [(card["text"], {})], 14)
+            big, head, clear = _card_rows(card)
+            left, inner, y = cx + CARD_SIDE, width - 2 * CARD_SIDE, cy + 10
+            if big:
+                self.put_text(left, cy + 6, inner, big, [(card["big"], {"bold": True, "colour": look["accent"]})], 36)
+                y += big
+            if head:
+                self.put_text(left, y, inner, head, [(card["head"], {"bold": True})], 16)
+                y += head
+            self.put_text(left, y, inner, cy + height - y - clear, [(card["text"], {})], 14)
             if card.get("pill"):
                 fill, ink = look["tones"][card.get("tone") or "planned"]
                 pw = min(width - 28, len(card["pill"]) * 7.2 + 18)
@@ -358,12 +410,11 @@ class Builder:
         cards = slide.get("cards", [])
         if slide.get("track"):
             self.stage_track(slide["track"])
-            self.cards(cards, 178, 132)
+            self.cards(cards, 178, _card_height(slide))
             foot_y = 326
         else:
-            rows = max(1, (len(cards) + 2) // 3)
-            self.cards(cards, 98, 112 if rows > 1 else 124)
-            foot_y = 352 if rows > 1 else 240
+            self.cards(cards, 98, _card_height(slide))
+            foot_y = 352 if len(cards) > 3 else 240
         if slide.get("foot"):
             runs = [(slide["foot_label"] + " ", {"bold": True})] if slide.get("foot_label") else []
             self.put_text(40, foot_y, 640, 44, runs + [(slide["foot"], {})], 14)

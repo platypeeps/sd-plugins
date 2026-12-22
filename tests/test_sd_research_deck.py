@@ -134,6 +134,68 @@ class TemplateDeck(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["deck.pptx"])
 
 
+class CardFit(unittest.TestCase):
+    """A card whose text runs past its bottom or its pill refuses the build (sd:15350)."""
+
+    def setUp(self):
+        self.deck = template()
+        self.slide = self.deck["slides"][0]
+        self.slide["cards"].append(dict(self.slide["cards"][0]))
+
+    def check(self, card, text):
+        self.slide["cards"][card]["text"] = text
+        deck_mod.check_deck(self.deck)
+
+    def test_a_long_text_on_a_four_card_slide_refuses_and_writes_nothing(self):
+        text = ("Map every capability, probe it on production and rank the gaps by how many people meet each " + "x" * 100)[:100]
+        self.slide["cards"][3]["text"] = text
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "30-brief").mkdir()
+            (Path(tmp) / "30-brief" / "deck.json").write_text(json.dumps(self.deck), encoding="utf-8")
+            result = kit("deck", cwd=tmp)
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn("slides[0].cards[3].text: 100 characters take 5 lines; this card holds 3", result.stderr)
+            self.assertFalse((Path(tmp) / "docs").exists())
+
+    def test_what_a_card_holds_follows_its_big_head_and_pill(self):
+        text = "Close each gap in a small, tested pull request that one reviewer reads"
+        self.assertEqual(len(text), 70)
+        self.check(0, text)
+        self.slide["cards"][0]["big"] = "47"
+        with self.assertRaisesRegex(deck_mod.Invalid, r"cards\[0\]\.text: .* this card holds 0"):
+            deck_mod.check_deck(self.deck)
+        del self.slide["cards"][0]["head"], self.slide["cards"][0]["pill"], self.slide["cards"][0]["tone"]
+        deck_mod.check_deck(self.deck)
+
+    def test_wide_letters_line_breaks_and_long_words_count_as_they_wrap(self):
+        self.check(0, "i" * 120)
+        for text in ("W" * 60, "工" * 45, "one\ntwo\nthree\nfour"):
+            with self.subTest(text=text[:12]):
+                with self.assertRaisesRegex(deck_mod.Invalid, r"cards\[0\]\.text: .* this card holds 3"):
+                    self.check(0, text)
+
+    def test_a_decomposed_accent_takes_no_width(self):
+        self.assertEqual(deck_mod._lines("e\u0301" * 40, 14), deck_mod._lines("é" * 40, 14))
+        self.assertEqual(deck_mod._lines("é" * 40, 14), deck_mod._lines("e" * 40, 14))
+
+    def test_a_slide_without_cards_still_builds(self):
+        del self.slide["cards"]
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(deck_mod.build(deck_mod.check_deck(self.deck), Path(tmp) / "deck.pptx"), 3)
+
+    def test_a_head_that_wraps_moves_its_text_below_it(self):
+        self.slide["cards"][0].update(head="Fix the gaps in small pull requests", text="One line")
+        tops = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            deck_mod.build(deck_mod.check_deck(self.deck), Path(tmp) / "deck.pptx")
+            for shape in Presentation(str(Path(tmp) / "deck.pptx")).slides[1].shapes:
+                if shape.has_text_frame:
+                    tops[shape.text_frame.text] = (shape.top.pt, shape.height.pt)
+        head, text = tops["Fix the gaps in small pull requests"], tops["One line"]
+        self.assertEqual(head[1], 48)
+        self.assertEqual(text[0], head[0] + head[1])
+
+
 class Refusals(unittest.TestCase):
     """Every refusal names the value's path; extreme and wrong-typed input refuses, never crashes."""
 
