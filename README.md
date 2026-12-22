@@ -53,6 +53,13 @@ from `sd_dashboard`.
   Decide and Today stay the core's, and find each module in `mail/lib/`
   with `pack_module("sd_mail_*")`.
 
+- `demo/`: the Demo page, `/demo` (sd:15419): one page and one config
+  key, to try Settings > Plugins' Install, Update and Remove on
+  (sd-workflow sd:15418). It shows `demo.greeting` (set it with
+  `sd config set demo.greeting <line>`, one line of 80 characters at
+  most) and the `CHANGE` number in `demo/pages/demo.py`: edit that
+  number, press Update and Restart, and the page shows the new one.
+
 Register each with `sd plugin add <checkout>/<plugin>`, then restart
 the dashboard.
 

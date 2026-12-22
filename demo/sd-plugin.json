@@ -1,0 +1,12 @@
+{
+  "prefix": "demo",
+  "dashboard": {
+    "pages": "pages"
+  },
+  "config": {
+    "greeting": {
+      "description": "The line the Demo page shows: one line, 80 characters at most",
+      "pattern": "[^\\u0000-\\u001f\\u007f]{1,80}"
+    }
+  }
+}
