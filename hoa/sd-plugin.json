@@ -1,4 +1,29 @@
 {
   "prefix": "hoa",
-  "dashboard": {"pages": "pages"}
+  "interface": 1,
+  "dashboard": {
+    "pages": "pages"
+  },
+  "config": {
+    "google_account": {
+      "description": "Google account the workspace-mcp tools authenticate as; the hoa-* skills write `<google_account>` and pass the value as `user_google_email` on every call",
+      "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    },
+    "mission_export_dir": {
+      "description": "Directory on the mounted water-committee Drive holding the Mission Communications exports. `tools/build-mission-metrics.py` and `hoa-water` read it; the path carries a home directory and an account name, so it is a setting and never a literal in the tree",
+      "pattern": "^/.+[^/]$"
+    },
+    "core_bill_dir": {
+      "description": "Directory on the mounted board Drive holding the CORE electric bill PDFs (`Invoices/Utilities - CORE`). `tools/core-bills.py` reads it; the path carries a home directory and an account name, so it is a setting and never a literal in the tree",
+      "pattern": "^/.+[^/]$"
+    },
+    "water_system_folder": {
+      "description": "Google Drive folder id of the water committee's Water System folder. The dashboard's HOA map attachments (pack sd:6690) list and upload an asset's files under it, through workspace-mcp as `google_account`",
+      "pattern": "^[A-Za-z0-9_-]{10,}$"
+    },
+    "light_system_folder": {
+      "description": "Google Drive folder id of the Light System folder, which holds one folder per street light (LGT-1, LGT-2, ...). The dashboard's HOA map attachments (pack sd:7667) list and upload a light's files under it, through workspace-mcp as `google_account`",
+      "pattern": "^[A-Za-z0-9_-]{10,}$"
+    }
+  }
 }
