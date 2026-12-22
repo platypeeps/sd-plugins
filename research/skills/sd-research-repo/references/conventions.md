@@ -265,7 +265,8 @@ A card's text must also fit its card: about 70 characters under a `head` and ove
   a `foot` with an optional bold `foot_label`, and a `link` for the brief.
 - `theme`: overrides the builder's colours and font key by key, and can name a PNG `logo` (relative to the deck.json); without one the deck has no logo
   and the one `cta` (`text`, `url`).
-  A deck for an audience with its own brand kit takes its colours, font, logo and call to action from that kit.
+  `body_font` names a second face for body text, as `Onest Light` for weight 300; bold text and eyebrows keep `font`.
+  A deck for an audience with its own brand kit takes its colours, fonts, logo and call to action from that kit.
 
 Building writes a file and nothing else: importing it into Slides is the operator's step.
 Update the existing deck and pages in place, so the brief's `Deck` row and every shared link stay current; create a new one only when none exists.

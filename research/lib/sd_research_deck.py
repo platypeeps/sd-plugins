@@ -46,6 +46,9 @@ URL = re.compile(r"https?://[^\s<>\"']+")
 
 THEME: dict[str, Any] = {
     "font": "Onest",
+    #: The face of text that is neither bold nor an eyebrow, as "Onest Light" for weight 300:
+    #: PowerPoint has no weight but bold, so a light weight is a face of its own. None takes `font`.
+    "body_font": None,
     "ink": "#0A090C",
     "accent": "#7651B1",
     "muted": "#5B5B5B",
@@ -165,8 +168,8 @@ def theme(override: Any, where: str = "theme") -> dict:
                         or not all(isinstance(c, str) and COLOUR.fullmatch(c) for c in pair)):
                     raise Invalid(f"{where}.tones.{tone}: two #RRGGBB colours, fill then ink")
                 merged["tones"][tone] = pair
-        elif key == "font":
-            merged[key] = _text(value, f"{where}.font", 60)
+        elif key in ("font", "body_font"):
+            merged[key] = _text(value, f"{where}.{key}", 60)
         elif key == "logo":
             merged[key] = _text(value, f"{where}.logo", 400)
         elif key == "cta":
@@ -316,7 +319,7 @@ class Builder:
 
     def put_text(self, x: float, y: float, w: float, h: float, runs: list[tuple[str, dict]], size: float,
              align: str = "LEFT", middle: bool = False, shape: Any = None) -> Any:
-        """A text box (or `shape`'s own frame) holding `runs`: (text, {bold, colour, url})."""
+        """A text box (or `shape`'s own frame) holding `runs`: (text, {bold, eyebrow, colour, url})."""
         from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
         from pptx.util import Pt
 
@@ -338,7 +341,8 @@ class Builder:
             for words, style in line:
                 run = para.add_run()
                 run.text = words
-                run.font.name = self.look["font"]
+                plain = not style.get("bold") and not style.get("eyebrow")
+                run.font.name = (plain and self.look["body_font"]) or self.look["font"]
                 run.font.size = Pt(size)
                 run.font.bold = bool(style.get("bold"))
                 run.font.color.rgb = self.rgb(style.get("colour") or self.look["ink"])
@@ -349,7 +353,7 @@ class Builder:
 
     def head(self, eyebrow: str, title: str, accent: str | None) -> None:
         look = self.look
-        self.put_text(40, 24, 560, 20, [(eyebrow.upper(), {"colour": look["muted"]})], 14)
+        self.put_text(40, 24, 560, 20, [(eyebrow.upper(), {"eyebrow": True, "colour": look["muted"]})], 14)
         runs = [(title, {"bold": True})]
         if accent:
             runs.append((" " + accent, {"bold": True, "colour": look["accent"]}))
@@ -357,7 +361,7 @@ class Builder:
 
     def title_page(self, eyebrow: str, name: str, tagline: str) -> None:
         self.page()
-        self.put_text(40, 140, 600, 20, [(eyebrow.upper(), {"colour": self.look["muted"]})], 14)
+        self.put_text(40, 140, 600, 20, [(eyebrow.upper(), {"eyebrow": True, "colour": self.look["muted"]})], 14)
         self.put_text(40, 162, 640, 56, [(name, {"bold": True})], 44)
         self.put_text(40, 222, 640, 36, [(tagline, {"bold": True, "colour": self.look["accent"]})], 26)
 

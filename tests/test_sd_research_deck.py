@@ -134,6 +134,33 @@ class TemplateDeck(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["deck.pptx"])
 
 
+class BodyFont(unittest.TestCase):
+    """Body text takes its own face; bold text and eyebrows keep the deck's font (sd:15351)."""
+
+    def faces(self, **look):
+        deck = template()
+        deck["theme"].update(look)
+        with tempfile.TemporaryDirectory() as tmp:
+            deck_mod.build(deck_mod.check_deck(deck), Path(tmp) / "deck.pptx")
+            return [(run.text, bool(run.font.bold), run.font.name)
+                    for slide in Presentation(str(Path(tmp) / "deck.pptx")).slides
+                    for shape in slide.shapes if shape.has_text_frame
+                    for para in shape.text_frame.paragraphs for run in para.runs]
+
+    def test_body_text_takes_the_body_font_and_the_rest_keeps_the_font(self):
+        faces = self.faces(body_font="Onest Light")
+        by_text = {text: face for text, _, face in faces}
+        for text in ("tickets for the next round.", "review the open pull requests, smallest first.", "Details: ",
+                     "START HERE, Example Revamp: Status", "Discovery"):
+            self.assertEqual(by_text[text], "Onest Light", text)
+        for text, bold, face in faces:
+            if bold or text.startswith(("STATUS", "EXAMPLE REVAMP")):
+                self.assertEqual(face, "Onest", text)
+
+    def test_without_a_body_font_every_run_takes_the_font(self):
+        self.assertEqual({face for _, _, face in self.faces(font="Inter")}, {"Inter"})
+
+
 class CardFit(unittest.TestCase):
     """A card whose text runs past its bottom or its pill refuses the build (sd:15350)."""
 
@@ -230,6 +257,8 @@ class Refusals(unittest.TestCase):
             (("slides", 1, "track", 0, "state"), "later", "track[0].state: one of"),
             (("slides", 1, "cards", 0, "big"), 47, "cards[0].big: a non-empty string"),
             (("theme", "ink"), "#12345", "theme.ink: a #RRGGBB"),
+            (("theme", "body_font"), 300, "theme.body_font: a non-empty string"),
+            (("theme", "body_font"), "x" * 61, "theme.body_font: 61 characters"),
             (("theme", "tones"), {"now": ["#FFFFFF"]}, "theme.tones.now"),
             (("theme", "tones"), {"loud": ["#FFFFFF", "#000000"]}, "theme.tones: unknown key loud"),
             (("theme", "cta", "url"), "javascript:alert(1)", "theme.cta.url"),
