@@ -555,6 +555,25 @@ class TrackedLinkTests(unittest.TestCase):
             (repo / "state" / "README.md").write_text("[gone](missing.md)\n")
             self.assertEqual(self.check(repo), 1)
 
+    def test_an_overview_a_local_override_omits_is_not_broken(self) -> None:
+        """sd:15613. The override has to name the file that `review` then accepts as absent."""
+
+        doc = "05-architecture/architecture.md"
+        head = "## Local overrides of the shared template\n\n"
+        for text, broken in (
+                (f"{head}- `{doc}`: no one system.\n", 0),
+                (f"{head}- `05-architecture/`: no one system.\n\nNo `{doc}` here.\n", 0),
+                (f"{head}- `{doc}`\n", 1),
+                (f"See `{doc}`.\n", 1),
+                (f"{head}- `{doc}`: no one system.\n\n[overview]({doc})\n", 1),
+                (f"{head}- `{doc}`: no one system.\n\nSee `10-notes/gone.md`.\n", 1)):
+            for name in ("CLAUDE.md", "AGENTS.md"):
+                with self.subTest(text=text, name=name), tempfile.TemporaryDirectory() as raw:
+                    repo = Path(raw)
+                    (repo / "CLAUDE.md").write_text("@AGENTS.md\n")
+                    (repo / name).write_text(text)
+                    self.assertEqual(self.check(repo), broken)
+
 
 class NotAResearchRepoTests(unittest.TestCase):
     """`review` outside a research repo is a refusal, not a pass (sd:947).

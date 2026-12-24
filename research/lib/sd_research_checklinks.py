@@ -10,7 +10,8 @@ Usage:  sd-research-kit checklinks        # from inside the research repo
 `checklinks` takes no argument: it walks the repository you are standing in
 (R10-D6). Exit 1 if anything is broken. Skips build/, vendor/, and .git/.
 In a git repository it reads the tracked Markdown only, so an ignored
-folder's notes never fail it (sd:3705).
+folder's notes never fail it (sd:3705). The backticked overview path passes when
+a local override omits the overview, as in `review`; a link to it does not.
 """
 import os
 import re
@@ -18,6 +19,7 @@ import sys
 from pathlib import Path
 
 from sd_lib import git_output
+from sd_research_review import ARCHITECTURE_DOC, architecture_omitted
 
 SKIP = ("build/", "vendor/", ".git/", "node_modules/", "__pycache__/")
 LINK = re.compile(r"\[[^\]]*\]\(([^)#\s]+)")
@@ -51,7 +53,8 @@ def check(repo):
             if m.re is LINK:
                 if not os.path.exists(os.path.normpath(os.path.join(root, t))):
                     bad.append((os.path.relpath(p, repo), t))
-            elif not os.path.exists(os.path.join(repo, t)):
+            elif not os.path.exists(os.path.join(repo, t)) and not (
+                    t == ARCHITECTURE_DOC and architecture_omitted(repo)):
                 bad.append((os.path.relpath(p, repo), t))
     name = os.path.basename(repo)
     if bad:
