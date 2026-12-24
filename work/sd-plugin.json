@@ -1,5 +1,6 @@
 {
   "prefix": "work",
+  "description": "Adds the Work report page: open Jira tickets with their pull requests, GitHub issues, and pull requests with no ticket. For the operator's day job; it only reads.",
   "dashboard": {
     "pages": "pages"
   },

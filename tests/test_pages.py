@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import json
 import os
 import re
 import shutil
@@ -59,15 +60,25 @@ def core_without_ours():
 
 
 class ThePlugins(unittest.TestCase):
-    def test_each_manifest_registers_through_sd_plugin_add(self):
+    def test_each_manifest_registers_and_lists_its_description(self):
+        """`sd plugin add` takes each manifest, mail's too, and `sd plugin list` shows its description (sd:15648)."""
+        roots = sorted(path.parent for path in ROOT.glob("*/sd-plugin.json"))
+        self.assertLess(set(PLUGINS), {root.name for root in roots}, "every page plugin, and mail")
         with tempfile.TemporaryDirectory() as tmp:
             environ = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=str(Path(tmp) / "config"))
-            for prefix in PLUGINS:
-                with self.subTest(prefix=prefix):
-                    added = subprocess.run([sys.executable, str(PACK / "bin" / "sd"), "plugin", "add",
-                                            str(ROOT / prefix)], capture_output=True, text=True, env=environ,
-                                           timeout=60)
+
+            def sd(*args):
+                return subprocess.run([sys.executable, str(PACK / "bin" / "sd"), "plugin", *args],
+                                      capture_output=True, text=True, env=environ, timeout=60)
+
+            for root in roots:
+                with self.subTest(prefix=root.name):
+                    added = sd("add", str(root))
                     self.assertEqual(added.returncode, 0, added.stderr)
+            listed = {row["prefix"]: row["description"] for row in json.loads(sd("list", "--json").stdout)}
+        for root in roots:
+            with self.subTest(prefix=root.name):
+                self.assertTrue(listed.get(root.name), "No description")
 
     def test_the_pages_load_with_nothing_skipped(self):
         core_assets = {name: kind for name, kind in v2.ASSETS.items() if name not in v2.PLUGIN_ASSETS}

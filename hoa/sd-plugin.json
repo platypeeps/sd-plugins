@@ -1,5 +1,6 @@
 {
   "prefix": "hoa",
+  "description": "Adds the HOA page: the water system's map, trends and alarm events, board votes and the phone line. For whoever runs an HOA's water system and board work.",
   "interface": 1,
   "dashboard": {
     "pages": "pages"
