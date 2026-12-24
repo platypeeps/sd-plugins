@@ -261,6 +261,17 @@ class SecondReaderCommandTests(unittest.TestCase):
 
         self.assertIn("research-brief", sd_review_lenses.REVIEW_LENSES)
 
+    def test_the_checklist_and_the_standard_say_when_the_lens_pass_is_the_lane_review(self) -> None:
+        """sd:15722. Both said the lane never reuses a lens pass; a repo that declares the lens has it reused."""
+        standard = (ROOT / "research/skills/sd-research-repo/references/conventions.md").read_text(encoding="utf-8")
+        for name, text in (("checklist", self.checklist), ("conventions", standard)):
+            with self.subTest(name):
+                text = " ".join(text.split())
+                self.assertIn("sd db repo declare <path> review", text)
+                self.assertIn('"lens": "research-brief"', text)
+                self.assertIn("`never_skip`", text)
+                self.assertNotIn("not the lane's review", text)
+
     def test_the_registry_independent_fallback_is_stated_as_such(self) -> None:
         text = " ".join(self.checklist.split())
         self.assertIn("Only if `sd-review` cannot run at all", text)

@@ -925,10 +925,15 @@ The half no script can do — work it before publishing, per document:
 
        `--scope worktree` reviews the uncommitted change; `--scope branch`
        reviews what is committed.
-       The lens pass attacks the argument; it is not the lane's review, and
-       the lane does not reuse it. Before enqueue, also run a plain
-       `sd-review --scope branch`: the lane reuses that pass at the same
-       head, and a blocker it raises costs no lane round.
+       The lane reuses the branch lens pass at the same head only where the
+       repo's review declaration holds `"lens": "research-brief"`
+       (`sd db repo declare <path> review` prints it) and every changed path
+       is research prose: a `.md` file outside `never_skip` that is no
+       design record, spec, skill or agent file. For any other branch, also
+       run a plain `sd-review --scope branch` before enqueue: the lane
+       reuses that pass at the same head, and a blocker it raises costs no
+       lane round. `sd-research-kit conventions` names the file with the
+       whole rule and how to declare the lens.
        Add `--explain` to see which readers the chain would pick, and why,
        without running one. It runs the repository's own check first, as for
        any change. Exit 0 is clean and 1 is findings; any other exit means no
