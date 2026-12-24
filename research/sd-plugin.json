@@ -1,5 +1,6 @@
 {
   "prefix": "research",
+  "description": "Adds the Research page, the sd-research-kit command, and the skills and agents that research, write and publish briefs and decks. For the operator of research repositories.",
   "dashboard": {"pages": "pages"},
   "skills": ["sd-research", "sd-research-repo"],
   "agents": ["sd-source-reader", "sd-claim-verifier"],

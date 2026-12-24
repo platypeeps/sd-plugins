@@ -1,5 +1,6 @@
 {
   "prefix": "demo",
+  "description": "Adds the Demo page: one greeting line and a change number. For the operator, to try Install, Update and Remove under Settings > Plugins.",
   "dashboard": {
     "pages": "pages"
   },

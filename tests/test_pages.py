@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import json
 import os
 import re
 import shutil
@@ -68,6 +69,27 @@ class ThePlugins(unittest.TestCase):
                                             str(ROOT / prefix)], capture_output=True, text=True, env=environ,
                                            timeout=60)
                     self.assertEqual(added.returncode, 0, added.stderr)
+
+    def test_sd_plugin_list_describes_every_plugin(self):
+        """sd:15648: `add` refuses a description that is not one line of 300 characters at most; `list` shows it."""
+        manifests = sorted(ROOT.glob("*/sd-plugin.json"))
+        self.assertGreater(len(manifests), len(PLUGINS), "every page plugin, and mail, which has no page")
+        with tempfile.TemporaryDirectory() as tmp:
+            environ = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=str(Path(tmp) / "config"))
+
+            def sd(*args):
+                done = subprocess.run([sys.executable, str(PACK / "bin" / "sd"), "plugin", *args],
+                                      capture_output=True, text=True, env=environ, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                return done.stdout
+
+            for manifest in manifests:
+                sd("add", str(manifest.parent))
+            listed = {row["prefix"]: row["description"] for row in json.loads(sd("list", "--json"))}
+        self.assertEqual(set(listed), {manifest.parent.name for manifest in manifests})
+        for prefix, description in listed.items():
+            with self.subTest(prefix=prefix):
+                self.assertTrue(description, "No description")
 
     def test_the_pages_load_with_nothing_skipped(self):
         core_assets = {name: kind for name, kind in v2.ASSETS.items() if name not in v2.PLUGIN_ASSETS}

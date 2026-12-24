@@ -1,4 +1,5 @@
 {
   "prefix": "home",
+  "description": "Adds the Home page: Home Assistant tiles, a map of the lot's lines, equipment and plants, and the koi pond's care log. For the operator at home.",
   "dashboard": {"pages": "pages"}
 }
