@@ -454,16 +454,29 @@ Under *The second reader* it prints the pass for both cases, and the fallback.
 a repository guide, and do not name a provider there either: the registry
 chooses.
 
-Four things to get right:
+Five things to get right:
 
 - **Pick the scope that matches the commit state.** `--scope worktree` reviews
   the uncommitted change; `--scope branch` reviews what is committed on the
   branch.
 - **Keep the lens.** Without `--lens research-brief` the lane's framing is a
   code review, and a change of only Markdown is routed to no reviewer at all.
-- **The lens pass is not the lane's review.** The lane reads the branch as
-  code and reuses only a plain `sd-review --scope branch` pass, so run that
-  one too before enqueue; the checklist says so.
+- **The repo's declaration decides whether the lens pass is the lane review.**
+  A repo declares the lens with the `lens` key of its review declaration.
+  `sd db repo declare <path> review` prints the current one. Add
+  `"lens": "research-brief"` to it and declare the whole object back with
+  `sd db repo declare <path> review '<JSON>'`: the command replaces the object,
+  so a key left out is dropped. Where it prints `none`, declare
+  `{"lens": "research-brief"}` alone. In that repo the lane reuses a
+  `--scope branch` lens pass at the same head, but only when every changed path
+  is research prose: a `.md` file that no `never_skip` glob matches, outside
+  `docs/work/`, `docs/spec/`, dot-directories and any `bin`, `tests`, `skills`,
+  `hooks`, `scripts` or `agents` folder, and no agent-instruction, skill, design
+  or spec file. Any other branch, and every branch of a repo that declares no
+  lens, needs a plain `sd-review --scope branch` pass before enqueue.
+- **An unattended build asks for the plain review.** The build supervisor passes
+  no `--lens`. For a prose-only branch in a repo that declares the lens, the
+  lane does not reuse that pass and runs the lens pass itself in prepare.
 - **The registry-independent fallback is for a lane that cannot run** — not
   installed, or a usage or configuration error. A reviewer that fails is not
   that case: the chain has already moved on. The checklist says what to do
