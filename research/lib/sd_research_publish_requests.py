@@ -463,13 +463,17 @@ def mirror_request(repo: Path, home: Path, cfg: dict[str, Any],
     request = {
         # The repository, not the checkout: this is what `sd-status`
         # resolves a row against and what a carried id is compared on.
-        # The three paths below are the checkout's, because that is where
-        # the rendered files are.
+        # The paths below are the checkout's, because that is where the
+        # rendered files are; a team page's `source` alone is not a path.
         "repo": str(home),
         "revision": rev,
         "document": out,
         "title": cfg.get("title", out),
-        "source": cfg["source"] if piece else "sd:%s" % cfg.get("item") if brief else str(repo / src) if src else "",
+        # With no URL the pointer line names this. A team page's readers
+        # get the repository and the path inside it, never the checkout's
+        # absolute path, which carried a home folder (pack sd:15813).
+        "source": cfg["source"] if piece else "sd:%s" % cfg.get("item") if brief else "" if not src
+        else "%s/%s" % (home.name, src) if target.get("scope") == "team" else str(repo / src),
         # The pointer line's link, read from `origin` and never
         # composed by the drain; None where origin names no GitHub repo,
         # and on a team page, whose readers may not open a private repo

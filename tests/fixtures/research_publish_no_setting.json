@@ -2,7 +2,7 @@
   "fingerprints": {
     "my-research.a.notion.json": "94d632de8a58a61532f2dc99e658dfce27117dd6e6984bf2b13c3a3c49813182",
     "my-research.b.drive.json": "4c5f53e69fa2ac52f509c43bc01e5bc00eccf43bbfaf8a3dee4c5bb253f032a7",
-    "my-research.b.notion.json": "19a00e99d91da480c3814a542cabc8e89d5de4e366f490c4b6e04383d4153203",
+    "my-research.b.notion.json": "241705be7e93f7a6028b95da98e61e249d5f606dc2e7c0d59afa7d4ce8e68d51",
     "my-research.c.drive.json": "3e5946e5f8c7a2057765109d190ba79c8263c59da7e521b71e02ea0fda00655f",
     "my-research.c.notion.json": "e9204522d65e1db067e18d93b2495546a612a6e0ef6da7d30a069711ba440a29",
     "my-research.e.notion.json": "4d0f1d9abf4cc7b0178b2bb726353dcbeaf7705da85e2ad81d91dccadcb269f0"
@@ -88,7 +88,7 @@
       "resolve": "id",
       "revision": "unknown",
       "scope": "team",
-      "source": "{root}/my-research/10-x/b.md",
+      "source": "my-research/10-x/b.md",
       "source_url": null,
       "space": "",
       "space_id": "3cff52b1-5782-806a-acb0-ca0c8f41524b",
