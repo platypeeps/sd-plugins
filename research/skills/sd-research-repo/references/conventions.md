@@ -680,8 +680,13 @@ never composes a GitHub URL itself:
 ## 1. First section
 ```
 
-Without a `source_url`, the first line is
-`` *Source: **`<absolute path to the markdown>`** — edit there, then update this page.* ``
+Without a `source_url`, the first line names the request's `source`, verbatim:
+`` *Source: **`<source>`** — edit there, then update this page.* ``
+
+`source` is the checkout's absolute path on a private page. On a team page it is
+the repository's name and the path inside it, as `my-research/10-x/a.md`: its
+readers have no such checkout, and an absolute path shows them a home folder.
+Never build the line from the request's `repo` or `rendered` paths.
 
 **Notion.** It round-trips tables, fenced code blocks (ASCII diagrams
 included), blockquotes, and nested lists faithfully; write an empty table cell

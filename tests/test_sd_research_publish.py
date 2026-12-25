@@ -2062,6 +2062,20 @@ class SourceUrlTests(Fixture):
         self.assertIsNone(request["source_url"])
         self.assertNotIn("github.com", json.dumps(request))
 
+    def test_a_team_page_names_its_source_by_repository_not_by_a_local_path(self) -> None:
+        """pack sd:15813: with no URL, the pointer line names `source`. That
+        was the checkout's absolute path, so ten team pages opened with the
+        operator's home folder. A team request names the repository and the
+        path inside it; a private page keeps the checkout path."""
+        self.origin("git@github.com:example-org/research-repo.git")
+        team = self.queued([dict(src="10-x/a.md", out="a", title="A",
+                                 notion=dict(team=True))])
+        self.assertEqual(team["source"], "%s/10-x/a.md" % self.repo.name)
+        self.assertFalse(os.path.isabs(team["source"]))
+        self.assertNotIn(str(self.repo.parent), team["source"])
+        private = self.queued([dict(src="10-x/a.md", out="a", title="A", notion=dict())])
+        self.assertEqual(private["source"], str(self.repo / "10-x" / "a.md"))
+
     def test_the_path_is_repo_relative_and_quoted(self) -> None:
         (self.repo / "10-x" / "a b.md").write_text("# B\n", encoding="utf-8")
         self.origin("git@github.com:example-org/research-repo.git")
