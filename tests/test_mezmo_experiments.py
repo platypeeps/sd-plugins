@@ -1136,6 +1136,27 @@ R.projects = cmd('experiment.create').fields(page)[0].options.map(x => x.value);
             ("/api/mezmo/experiments/act", {"verb": "draft", "action": "create", "description": "Tail sampling keeps the slow spans",
                                             "project": "research/beta"}))])
 
+    def test_a_failed_experiments_read_says_so_and_draws_no_count_and_no_none_line(self):
+        """The branch review: with HTTP 500 from this plugin's own read, a linked checkout with no brief had no row,
+        the view counted 0 and said "No checkout keeps a status brief"."""
+        failed = "path.startsWith('/api/mezmo/experiments?project=') ? [500, { error: 'the database is locked' }] : "
+        look = "R.rows = ELS['xp-rows'].html; R.tally = ELS['xp-tally'].html; R.empty = [ELS['xp-empty'].hidden, ELS['xp-empty'].html];"
+        bare = json.loads(json.dumps(self.doc))
+        for row in bare["projects"]:
+            row.pop("experiment", None)
+        out = self.run_page(look, self.answer(doc=bare, first=failed))
+        self.assertEqual(out["R"]["empty"], [False, "The links and the drafts were not read: the database is locked. "
+                                                    "A linked or drafted project that keeps no status brief is not listed."])
+        self.assertNotIn("No checkout keeps", out["R"]["empty"][1])
+        self.assertIsNone(out["counts"]["experiments"])
+        # With briefs on the board the rows are drawn; the tally says what is missing, and the count stays unknown.
+        out = self.run_page(look, self.answer(first=failed))
+        self.assertEqual(re.findall(r'<tr data-id="([^"]+)"', out["R"]["rows"]), ["research/alpha", "research/beta"])
+        self.assertEqual(re.findall(r"<span>([^<]+)</span>", out["R"]["tally"])[-1], "links and drafts not read: the database is locked")
+        self.assertEqual((out["R"]["empty"][0], out["counts"]["experiments"]), (True, None))
+        # A read that answered counts as before.
+        self.assertEqual(self.run_page(look)["counts"]["experiments"], 2)
+
     def test_a_linked_checkout_with_no_brief_has_a_row_with_its_status_update_and_its_relink(self):
         """The Research page gave every project both actions. Here a row carries them, so a linked project keeps one."""
         link = {"page": "1" * 32, "title": "Span sampling", "url": "https://example.test/one"}
