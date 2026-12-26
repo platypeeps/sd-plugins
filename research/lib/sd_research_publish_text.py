@@ -23,9 +23,15 @@ def local_path(text: str) -> tuple[int, str] | None:
 
     A team page's readers have no such folder, and the path shows them a user name. A path that starts inside a
     longer one (`plugins/home/x`, `~/home/x`) is a relative path, and names no home folder.
+
+    A path match runs to the next space, so it can take in what follows it: the next table cell, the far side of a
+    `:`. A path that is not refused is therefore read again from its second character, and what it ran into is
+    judged by itself. A web address is skipped whole.
     """
     for number, line in enumerate(text.split("\n"), 1):
-        for found in LOCAL_VALUE.finditer(line):
+        at = 0
+        while found := LOCAL_VALUE.search(line, at):
+            at = found.end() if found.group().startswith("http") else found.start() + 1
             value, before = found.group(), line[max(found.start() - 1, 0):found.start()]
             if value[:7].lower() == "file://":  # `FILE:///x` and `file://localhost/x` open the same local file
                 return number, "a `file://` link"

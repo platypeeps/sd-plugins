@@ -2160,6 +2160,23 @@ class SourceUrlTests(Fixture):
                 (self.repo / "10-x" / "a.md").write_text(f"# A\n\n{text}\n", encoding="utf-8")
                 self.assertEqual([line.split(" -> ")[0] for line in self.said(self.TEAM)], ["mirror: queued a"])
 
+    def test_a_path_hides_no_local_path_that_follows_it_with_no_space(self) -> None:
+        """The branch review: a path was matched to the next space, so a second table cell, or the far side of a `:`,
+        was part of the first path, and its home-folder path or `file:` address passed."""
+        for text, what in (("|/var/log/app|/Users/example/notes.md|", "a home-folder path"),
+                           ("|plugins/home/pages|file:///srv/example/x|", "a `file://` link"),
+                           ("|/opt/tool|file:/srv/example/runbook.md|", "a `file:` address"),
+                           ("Mount it: -v /srv/data:/home/example/data", "a home-folder path")):
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(f"# A\n\n{text}\n", encoding="utf-8")
+                self.assertEqual(self.said(self.TEAM), [self.REFUSED % (3, what)])
+                self.assertFalse((PUBLISH.QUEUE / self.NAME).exists(), "nothing is queued for the team page")
+        # A path inside a longer one is still relative, and a cell that holds no such value still passes.
+        for text in ("|/var/log/app|/opt/tool|plugins/home/pages|", "See /var/backup/home/x and /srv/logfile:rotate."):
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(f"# A\n\n{text}\n", encoding="utf-8")
+                self.assertEqual([line.split(" -> ")[0] for line in self.said(self.TEAM)], ["mirror: queued a"])
+
     def test_a_refused_team_page_exits_1_by_hand_and_0_from_the_hook(self) -> None:
         """Review of sd:15830: a render by hand that queued no team page exited 0, as a run that did its work."""
         (self.repo / "10-x" / "a.md").write_text("# A\n\nRan /Users/example/bin/tool.\n", encoding="utf-8")
