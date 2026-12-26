@@ -3,13 +3,19 @@
 Plugins for the sd workflow dashboard. Each folder here is one plugin that
 `sd plugin add` registers: its manifest, its pages and the code behind them.
 
-Personal pages (HOA, Home, Koi, Writing, research publishing, mail) live here
-instead of in the dashboard core, so the core stays a general tool.
+The operator's own pages (HOA, Home, Koi, the day job's area, research
+publishing, mail and the rest listed below) live here instead of in the
+dashboard core, so the core stays a general tool.
 
 ## Layout
 
 - `<plugin>/` holds one plugin: its manifest, pages and code.
 - `tests/` holds the tests `make check` runs.
+- `shared/` holds code two plugins run, loaded by path: `drive_attach.py`
+  is the Drive attachments of the HOA map and of Home's Map.
+  `hoa` and `home` load it from this folder, beside their own, so
+  register them from a clone of the whole repository: a copy of one
+  plugin folder alone does not load.
 
 A plugin's pages sit in `<plugin>/pages/`: one module per page that
 defines `PAGE`, its HTML and `static/` files. The code behind them sits
@@ -18,20 +24,98 @@ dashboard does not read it as a page. Code shared with the core imports
 from `sd_dashboard`.
 
 - `hoa/`: the HOA page, `/hoa` (water system, trends, alarms, phone).
-- `home/`: the Home page, `/home`, with its Map and Koi views. Koi
-  stays a view of Home: it shares the Map's assets, Drive folders and
-  the Home Assistant client.
+- `home/`: the Home page, `/home`, with its Map view. The Map's
+  services are three Settings rows, as a public repository names no
+  place: `dashboard.home_map_locator` (the https address of an ArcGIS
+  geocode service's `findAddressCandidates`),
+  `dashboard.home_map_aerial` (the https address of an ArcGIS
+  ImageServer's `exportImage`) and `dashboard.home_map_sr` (the EPSG
+  code of the map's projected coordinate system, in feet). An install
+  that drew the map before sets the three once; unset, the map draws
+  with no aerial and names the keys to set. `PIXEL_FT` and `MAX_PX` in
+  `home/pages/lib/home_map.py` fit one imagery server: another
+  server's pixel size and largest export need those two changed.
+- `koi/`: the Koi page, `/koi`, listed under Home (operator 2026-12-24).
+  It needs `home/`: the pond and the fish are the Map's assets, and it
+  uses Home's Drive folders and Home Assistant client.
+  Pond, at the top, draws one still mark per fish, its length from the
+  last measured size; a mark picks its row in the Fish table. The
+  water is plain while the last test is 14 days old or newer, half
+  hatched to 35 days, and fully hatched after that or with no test.
 
-- `work/`: the Work report page, `/work/report`: the operator's Mezmo work.
-  It reads the workflow database's shadow table alone and calls no
-  tracker: open Jira tickets with the pull requests that name them,
-  GitHub issues, and pull requests with no ticket. Set who the
-  operator is and where their work sits with `sd config set` on
-  `work.github_login`, `work.jira_account` and `work.owners` (GitHub
-  owners, comma-separated); `work.exempt_repos` names the repos
-  whose pull requests need no ticket. The page names a key unset.
-  Its rail lists two views: Tickets (Jira tickets and GitHub issues)
-  and Untracked PRs (pull requests with no ticket).
+- `mezmo/`: the Mezmo page, `/mezmo`: the operator's day job, an area
+  over the realm `work`. Overview, Tasks, Briefs and Reports are that
+  realm's, from the core. Untracked PRs reads the workflow database's
+  shadow table alone and calls no tracker: the operator's pull requests
+  that name no ticket. Experiments ties a research checkout to a
+  row of the team's experiments list (`sd.notion_experiments`) and
+  imports a built deck into Google Slides. Set who the operator is and
+  where their work sits with `sd config set` on `mezmo.github_login`
+  and `mezmo.owners` (GitHub owners, comma-separated);
+  `mezmo.exempt_repos` names the repos whose pull requests need no
+  ticket. Untracked PRs names a required key that is unset.
+  `mezmo.repos` and `mezmo.watchers` are optional: the checkouts and
+  the message watchers that are this area's. `mezmo.jira_account` is
+  optional too: only the report's `tickets` list reads it, and no view
+  draws that list now.
+
+  This plugin was `work/`, the Work report page at `/work/report`.
+  Its four keys are now `mezmo.github_login`, `mezmo.jira_account`,
+  `mezmo.owners` and `mezmo.exempt_repos`; no `work.*` key is read. A
+  machine that had them sets each again under its new name with
+  `sd config set`, then runs `sd plugin remove work`, which offers to
+  delete the old keys.
+
+- `calendar/`: the Calendar page, `/calendar`, listed under Today: the
+  next seven days of the operator's Google calendars as one agenda,
+  with each meeting's link and the operator's own answer. It reads
+  one account per realm through workspace-mcp's `get_events`:
+  `google.accounts.personal.email` and `google.accounts.work.email`,
+  the keys the mail sweeps read. It has no key of its own, and names
+  an account that was not read.
+
+- `github/`: the GitHub page, `/github`, with Repos, `/github/repos`,
+  and Checkouts, `/github/checkouts`, listed under it: pull requests,
+  contributions, Dependabot alerts and branch protection; every
+  registered repo and its settings; this machine's worktrees, merged
+  branches and missing checkouts. The reads and writes are still the
+  core's routes. It has no key.
+
+- `lab/`: the Gen-AI lab page, `/lab`. Projects lists each trace
+  project of the local Phoenix with its newest span, read from
+  Phoenix's REST API on the loopback address; the port is the
+  `GENAI_TRACES_UI_PORT` variable, 6016 unset. Collected counts the
+  collector's files by day and signal from names, sizes and times:
+  `lab.raw` is the live folder
+  (`~/.local/share/system/telemetry/raw` unset) and `lab.archive` the
+  archive folder. Both keys are optional; the page names an archive
+  that is unset and a folder that does not read.
+
+- `mws/`: the World Simulator page, `/mws`: the simulator studio's
+  runs, jobs and experiments, read from the studio's own API on the
+  loopback address. Start and Stop are the buttons of the studio's
+  Overview tile, run by the core. Both keys are optional:
+  `mws.studio` is where the studio listens (`http://127.0.0.1:8740`
+  unset) and `mws.tile` the tile, as `<area>/<tile id>`
+  (`work/simulator` unset).
+
+- `ponytail/`: the Ponytail Board page, `/ponytail`, listed under
+  Activity: the board the Ponytail coding plugin writes. The page
+  reads nothing of its own: the core serves the board as a pinned
+  document of the root `ponytail` in the dashboard's
+  `documents.conf`. It has no key.
+
+- `print/`: the 3D-Printing page, `/print`. Printer shows the
+  printer's state and current job as a ring with the percent inside
+  (a solid arc while it prints, dashed when paused, broken on an
+  error, a hatched disc when the printer was not read), read over
+  its own PrusaLink
+  interface: `print.printer` is its address and `print.key_secret`
+  names the secret that holds its key; the `PRUSALINK_API_KEY`
+  variable wins over the secret. Models lists the library's
+  `CATALOGUE.md`: `print.library` is the library's folder. Open in
+  PrusaSlicer opens a catalogued model's files on the machine that
+  runs the dashboard. The page names a key that is unset.
 
 - `research/`: the Research page, `/research`, and the research-repo
   engine behind it (sd:15111): `lib/sd_research_*` (render, review,
@@ -109,7 +193,7 @@ A core change that drops one of these first fails
 `tests/test_cutover.py` here.
 
 The HOA and Home attachments still call the core's
-`research_slides._call` (the workspace-mcp call): sd:13594 keeps that
+`research_slides.call` (the workspace-mcp call): sd:13594 keeps that
 call in the core before it deletes the Research screens, and this
 repository then repoints both (`tests/test_research_plugin.py`).
 

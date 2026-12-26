@@ -1,0 +1,245 @@
+"""The World Simulator page's reader (pack sd:15772): the studio's runs, jobs and experiments, read on the server.
+
+The tests talk to a stub studio on 127.0.0.1, so none needs the real one. They hold what the page promises: the read
+never leaves this machine's loopback address whatever a setting says, a studio that is down is a state with its reason,
+one list that does not read is named while the others show, and only the named fields of a row leave the module.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import socket
+import subprocess
+import sys
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from tests.test_pages import PACK, ROOT  # first: it puts the core on the path
+
+if str(PACK / "dashboard" / "tests") not in sys.path:
+    sys.path.append(str(PACK / "dashboard" / "tests"))
+
+from sd_dashboard import v2  # noqa: E402
+from test_v2_read import READ_SHELL  # type: ignore[import-not-found]  # noqa: E402
+from test_v2_tasks import SHELL, STAND_IN  # type: ignore[import-not-found]  # noqa: E402
+from test_v2_today import OSASCRIPT  # type: ignore[import-not-found]  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("mws_page_under_test", ROOT / "mws" / "pages" / "mws.py")
+page = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(page)
+
+READ = SimpleNamespace(connection=None, now="2026-01-01T00:00:00+00:00")
+ANSWERS = {
+    "/api/runs": [{"run_id": "run-1", "live": 1, "endpoint": "http://127.0.0.1:9", "host": "h", "problem": None, "token": "not-kept"},
+                  "not a run"],
+    "/api/jobs": [{"id": "old", "kind": "fire", "run_id": "run-1", "state": "done", "exit_code": 0, "created": "2026-01-01T01:00:00Z",
+                   "result_dir": "/tmp/r1", "problem": None, "env": {"KEY": "not-kept"}},
+                  {"id": "new", "kind": "fire", "run_id": "run-1", "state": "failed", "exit_code": "2", "created": "2026-01-02T01:00:00Z",
+                   "reason": "x" * 400}],
+    "/api/experiments": {"profiles": [{"id": "p1", "title": "Baseline", "kind": "profile", "steps": [1, 2, 3], "secret": "not-kept"},
+                                      {"id": "p2", "title": "No steps", "kind": "profile", "steps": "three"}]},
+}
+
+
+class Studio(BaseHTTPRequestHandler):
+    fail: set[str] = set()
+    other: dict = {}
+
+    def do_GET(self):
+        if self.path in type(self).fail:
+            self.send_response(500)
+            self.end_headers()
+            return
+        raw = json.dumps(type(self).other.get(self.path, ANSWERS[self.path])).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, *args):
+        pass
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class TheStudio(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Studio)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def read(self, base=None, fail=(), other=None):
+        Studio.fail, Studio.other = set(fail), other or {}
+        with mock.patch.object(page.writes, "read_settings", return_value={"mws.studio": base or self.base}):
+            return page._read(READ)
+
+    def test_a_list_whose_entries_do_not_read_is_not_read_and_never_empty(self):
+        """Closing review of sd:15830: an entry that is no record was left out in silence, so a job list of such
+        entries drew "No job yet." and a 0. A list with no record in it is not read; one with some says how many."""
+        out = self.read(other={"/api/jobs": ["starting", None], "/api/experiments": {"profiles": [7]}})
+        self.assertEqual((out["state"], out["unread"], out["jobs"], out["experiments"]), ("partial", ["jobs", "experiments"], [], []))
+        self.assertEqual(out["reason"], "Not every list was read: /api/jobs: none of its 2 entries is a record; "
+                                        "/api/experiments: none of its 1 entries is a record; /api/runs: 1 of 2 entries did not read.")
+        some = self.read(other={"/api/jobs": [ANSWERS["/api/jobs"][0], "starting"], "/api/runs": []})
+        self.assertEqual((some["state"], some["unread"], [job["id"] for job in some["jobs"]]), ("partial", [], ["old"]))
+        self.assertEqual(some["reason"], "Not everything was read: /api/jobs: 1 of 2 entries did not read.")
+        whole = self.read(other={"/api/runs": [], "/api/jobs": []})
+        self.assertEqual((whole["state"], whole["reason"], whole["unread"], whole["jobs"]), ("read", "", [], []), "a list that is there and empty is read")
+
+    def test_the_runs_jobs_and_experiments_read_with_the_tile_the_page_names(self):
+        out = self.read()
+        # The fixture's runs hold one entry that is no run: it is left out, and the read says so.
+        self.assertEqual((out["state"], out["reason"], out["unread"], out["tile"]),
+                         ("partial", "Not everything was read: /api/runs: 1 of 2 entries did not read.", [], page.TILE))
+        self.assertEqual(out["runs"], [{"id": "run-1", "live": True, "endpoint": "http://127.0.0.1:9", "host": "h", "problem": ""}])
+        self.assertEqual(out["short"], ["runs"], "a list that left an entry out is named: its rows are no whole count")
+        self.assertEqual([(e["id"], e["steps"]) for e in out["experiments"]], [("p1", 3), ("p2", 0)])
+
+    def test_the_jobs_list_newest_first_with_a_whole_number_exit_or_none(self):
+        jobs = self.read()["jobs"]
+        self.assertEqual([(j["id"], j["exit"]) for j in jobs], [("new", None), ("old", 0)])
+        self.assertEqual(len(jobs[0]["problem"]), 300, "a long reason is cut")
+
+    def test_only_the_named_fields_of_a_row_leave_the_module(self):
+        out = self.read()
+        self.assertNotIn("not-kept", json.dumps(out))
+        self.assertEqual(set(out["jobs"][0]), {"id", "kind", "run", "state", "exit", "created", "result", "problem"})
+
+    def test_one_list_that_does_not_read_is_named_and_the_others_still_show(self):
+        """Review of sd:15830: the document kept `state: "read"` and an empty list, so the page said "No job yet."."""
+        out = self.read(fail={"/api/jobs"})
+        self.assertEqual((out["state"], out["jobs"], out["unread"]), ("partial", [], ["jobs"]))
+        self.assertEqual(out["reason"], "Not every list was read: /api/jobs: HTTPError; /api/runs: 1 of 2 entries did not read.")
+        self.assertTrue(out["runs"] and out["experiments"])
+
+    def test_a_list_that_answers_another_shape_is_not_read(self):
+        out = self.read(other={"/api/jobs": {"error": "busy"}, "/api/experiments": ["p1"], "/api/runs": {"runs": []}})
+        self.assertEqual((out["state"], out["unread"]), ("partial", ["runs", "jobs", "experiments"]))
+        self.assertEqual(out["reason"], "Not every list was read: /api/runs: no list of runs; /api/jobs: no list of jobs; "
+                                        "/api/experiments: no list of profiles.")
+        self.assertEqual((out["runs"], out["jobs"], out["experiments"]), ([], [], []))
+
+    def test_a_studio_that_is_down_is_a_state_with_its_reason(self):
+        base = f"http://127.0.0.1:{free_port()}"
+        out = self.read(base=base)
+        self.assertEqual((out["state"], out["runs"], out["jobs"]), ("down", [], []))
+        self.assertIn(base, out["reason"])
+
+
+class TheSettings(unittest.TestCase):
+    def settings(self, **held):
+        with mock.patch.object(page.writes, "read_settings", return_value=held):
+            return page._settings(None)
+
+    def test_unset_reads_the_studio_and_tile_the_page_names(self):
+        self.assertEqual(self.settings(), (page.STUDIO, page.TILE))
+
+    def test_a_studio_address_off_the_loopback_is_never_read(self):
+        for named in ("http://example.test:8740", "https://127.0.0.1:8740", "http://127.0.0.1:8740@example.test",
+                      "http://127.0.0.1:8740/../x", "http://198.51.100.7:8740", "file:///etc/hosts"):
+            with self.subTest(studio=named):
+                self.assertEqual(self.settings(**{"mws.studio": named})[0], page.STUDIO)
+        self.assertEqual(self.settings(**{"mws.studio": "http://localhost:8741"})[0], "http://localhost:8741")
+
+    def test_a_tile_that_is_no_place_slash_name_falls_back(self):
+        for named in ("work", "../x/y", "Work/Simulator", "work/simulator/extra"):
+            with self.subTest(tile=named):
+                self.assertEqual(self.settings(**{"mws.tile": named})[1], page.TILE)
+        self.assertEqual(self.settings(**{"mws.tile": "work/sim-2"})[1], "work/sim-2")
+
+
+MARKUP_JS = (Path(v2.__file__).resolve().parent / "static" / "markup.js").read_text(encoding="utf-8")
+MWS_JS = (ROOT / "mws" / "pages" / "static" / "mws.js").read_text(encoding="utf-8")
+DOC = {"read": READ.now, "base": "http://127.0.0.1:8090", "tile": "work/simulator", "state": "read", "reason": "", "unread": [],
+       "runs": [{"id": "run-1", "live": True, "endpoint": "", "host": "h", "problem": ""}], "jobs": [], "experiments": []}
+
+
+class TheScript(unittest.TestCase):
+    """mws.js under JavaScriptCore, against the stand-in page and shell the core's page tests use."""
+
+    LISTS = ("const $ = id => ELS[id].html; for (const id of ['runs', 'jobs', 'experiments']) R[id] = [$(id), $(id + '-tally')];"
+             " R.counts = COUNTS; R.said = OUT.states.at(-1); R.sub = ELS.sub.textContent; R.studio = $('studio');")
+
+    def run_page(self, doc, body=LISTS):
+        answers = {"/api/mws/studio": doc, "/api/place/work/overview": {"rows": [], "reason": ""}}
+        script = (STAND_IN + MARKUP_JS + "\nconst mk = window.markup.html;\n" + SHELL
+                  + "\nwindow.shell.row = () => null; window.shell.setContext = () => {};\n" + READ_SHELL
+                  + "\nconst COUNTS = {}; window.shell.view = { ...(window.shell.view || {}), count: (id, n) => { COUNTS[id] = n; } };\n"
+                  + "function clearTimeout() {}\n"  # the stand-in has none; the page clears its follow-up timer on each draw
+                  + f"\nANSWER = path => [200, {json.dumps(answers)}[path]];\n" + MWS_JS
+                  + "\nvar R = {};\n(async () => { try {\n(DOC_LISTENERS.DOMContentLoaded || []).forEach(f => f());\nawait flush();\n"
+                  + body + "\n} catch (e) { OUT.error = String(e) + ' ' + e.stack; } })();\n"
+                  + "function run() { OUT.R = R; OUT.toasts = []; return JSON.stringify(OUT); }\n")
+        result = subprocess.run([OSASCRIPT, "-l", "JavaScript", "-e", script], capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout)
+        self.assertIsNone(out["error"])
+        return out["R"]
+
+    def test_a_list_that_was_not_read_says_so_and_shows_no_count(self):
+        """Review of sd:15830: "No job yet." and a 0 for a list whose read failed."""
+        why = "Not every list was read: /api/jobs: HTTPError."
+        out = self.run_page({**DOC, "state": "partial", "reason": why, "unread": ["jobs"]})
+        self.assertEqual(out["jobs"], ['<tr class="empty"><td colspan="6">The jobs were not read.</td></tr>', ""])
+        self.assertEqual((out["counts"]["jobs"], out["counts"]["runs"], out["counts"]["experiments"]), (None, 1, 0))
+        self.assertEqual(out["experiments"], ['<tr class="empty"><td colspan="4">No experiment yet.</td></tr>', "0"])
+        self.assertEqual((out["runs"][1], out["sub"]), ("1", "The simulator studio's runs, jobs and experiments."))
+        self.assertIn("The studio is running", out["studio"])
+        self.assertEqual((out["said"]["kind"], out["said"]["title"], out["said"]["text"]), ("partial", "Partly read", why))
+        runs = self.run_page({**DOC, "state": "partial", "reason": why, "unread": ["runs"], "runs": []}, self.LISTS + " R.live = $('studio-tally');")
+        self.assertEqual((runs["runs"], runs["live"]), (['<tr class="empty"><td colspan="4">The runs were not read.</td></tr>', ""], ""))
+        self.assertEqual(self.run_page(DOC, "R.live = ELS['studio-tally'].html;")["live"], "1 live of 1 runs")
+
+    def test_an_answer_that_was_not_read_is_not_a_studio_that_is_not_running(self):
+        """Closing review of sd:15830, second reviewer: the page's own read failed, the studio card said "Not read", and
+        the three lists under it said the studio is not running."""
+        failed = ("const was = ANSWER; ANSWER = path => path === '/api/mws/studio' ? [500, { error: 'Stub: down' }] : was(path);"
+                  " await window.PAGE_AGAIN.run(); await flush();" + self.LISTS)
+        out = self.run_page(DOC, failed)
+        self.assertIn("<b>Not read</b>", out["studio"])
+        self.assertEqual(out["runs"], ['<tr class="empty"><td colspan="4">Not read.</td></tr>', ""])
+        self.assertEqual(out["jobs"], ['<tr class="empty"><td colspan="6">Not read.</td></tr>', ""])
+        self.assertEqual(out["experiments"], ['<tr class="empty"><td colspan="4">Not read.</td></tr>', ""])
+        self.assertEqual(out["counts"], {"runs": None, "jobs": None, "experiments": None})
+
+    def test_a_list_that_left_an_entry_out_draws_its_rows_and_no_count(self):
+        """Second pass over the closing review of sd:15830: a list with one record and one entry that is no record
+        drew "1 live of 1 runs", a tally of 1 and a tab count of 1, though one of two entries did not read."""
+        why = "Not everything was read: /api/runs: 1 of 2 entries did not read."
+        out = self.run_page({**DOC, "state": "partial", "reason": why, "short": ["runs"]}, self.LISTS + " R.live = $('studio-tally');")
+        self.assertIn('<tr data-id="run:run-1">', out["runs"][0], "the rows that read are drawn")
+        self.assertEqual((out["runs"][1], out["live"], out["counts"]), ("", "", {"runs": None, "jobs": 0, "experiments": 0}))
+        self.assertEqual(out["jobs"], ['<tr class="empty"><td colspan="6">No job yet.</td></tr>', "0"], "a list that read whole keeps its count")
+        self.assertEqual((out["said"]["kind"], out["said"]["text"]), ("partial", why))
+
+    def test_every_list_read_states_its_empty_lists_and_counts(self):
+        out = self.run_page(DOC)
+        self.assertEqual(out["jobs"], ['<tr class="empty"><td colspan="6">No job yet.</td></tr>', "0"])
+        self.assertEqual((out["counts"], out["said"]), ({"runs": 1, "jobs": 0, "experiments": 0}, None))
+
+    def test_a_studio_that_is_down_offers_its_start_and_counts_nothing(self):
+        down = {**DOC, "state": "down", "reason": "The studio does not answer at http://127.0.0.1:8090 (URLError). Start it below.", "runs": []}
+        out = self.run_page(down)
+        self.assertEqual(out["jobs"], ['<tr class="empty"><td colspan="6">The studio is not running, so its lists are not read.</td></tr>', ""])
+        self.assertEqual((out["counts"], out["said"], out["sub"]),
+                         ({"runs": None, "jobs": None, "experiments": None}, None, "The simulator studio is not running."))
+        self.assertIn("The studio is not running", out["studio"])
+
+
+if __name__ == "__main__":
+    unittest.main()

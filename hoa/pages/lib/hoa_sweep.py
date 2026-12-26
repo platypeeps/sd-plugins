@@ -3,7 +3,7 @@
 The core's `sweep` runs the work and personal realms alone (pack sd:14967); this module is its hoa realm, moved.
 `start` answers `POST /api/hoa/sweep` and `status` `GET /api/hoa/sweep/status` and `/api/hoa/page`'s `sweep` part.
 The lock, the detached start and the judging of a run that left no record are the core's realm-free parts
-(`sweep.spawn`, `state_dir`, `_judged`), unchanged:
+(`sweep.spawn`, `state_dir`, `judged`), unchanged:
 
 1. The runner: the repo the table holds as `hoa` (`hoa_screen.checkout`) with `SCRIPT` in it, none a 400.
 2. The realm's lock, `<state>/lock`, taken without waiting: a second start while a run holds it is a 409.
@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sd_dashboard.sweep import _judged, spawn, state_dir
+from sd_dashboard.sweep import judged, spawn, state_dir
 
 __all__ = ["COMMAND", "REALM", "SCRIPT", "SECONDS", "request", "start", "status"]
 
@@ -81,4 +81,4 @@ def status(place: Path | None) -> dict:
     else:
         if record is None:
             out["error"] = f"{SCRIPT} status exited {done.returncode}: {(done.stderr.strip().splitlines() or [''])[0]}"
-    return _judged(out, state, record)
+    return judged(out, state, record)

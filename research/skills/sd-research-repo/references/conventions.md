@@ -686,7 +686,11 @@ Without a `source_url`, the first line names the request's `source`, verbatim:
 `source` is the checkout's absolute path on a private page. On a team page it is
 the repository's name and the path inside it, as `my-research/10-x/a.md`: its
 readers have no such checkout, and an absolute path shows them a home folder.
-Never build the line from the request's `repo` or `rendered` paths.
+Never build the line from the request's `repo` or `rendered` paths. The body is
+held to the same rule: `render` queues no team request whose text holds a
+`file://` link (in any case, with or without a host) or a path under a home folder (`/Users/<name>/`, `/home/<name>/`),
+in prose or in code. It names the file and the line; a pending team request that
+holds one too is named and stays, for the operator to delete with no drain running.
 
 **Notion.** It round-trips tables, fenced code blocks (ASCII diagrams
 included), blockquotes, and nested lists faithfully; write an empty table cell
@@ -719,7 +723,10 @@ as artifacts before 2026-08-27 stay where they are as historical record.
 
 ## Style
 
-- Absolute paths when pointing at a local file: `file:///Users/...`, never a bare
-  path — a bare path gets linkified into a URL that cannot resolve.
+- A local file, in a document that stays private: an absolute `file:///Users/...`
+  link, never a bare path — a bare path gets linkified into a URL that cannot resolve.
+- A file, in a document that mirrors to a team page (`notion=dict(team=True)`): its
+  path in the repository, as a relative link. `render` queues no team request whose
+  text holds a `file://` link or a home-folder path, and names the file and the line. By hand it then exits 1.
 - Every repo is a git repo, and every restructure moves files with `git mv` so
   history follows.

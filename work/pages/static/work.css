@@ -1,5 +1,0 @@
-/* Work (sd:14727): the report's tables use the shell's ledger; these set the sections apart and list a ticket's PRs in its row. */
-.work-sec { margin-block: var(--space-6, 1.5rem); }
-.work-sec h2 .count { color: var(--color-muted); font-weight: normal; }
-.ledger.work .prs { margin: var(--space-1, 0.25rem) 0 0; padding: 0; list-style: none; color: var(--color-muted); }
-#missing { margin-block: var(--space-4, 1rem); }

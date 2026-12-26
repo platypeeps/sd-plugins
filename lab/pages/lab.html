@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- Gen-AI lab (sd:15772), at /lab: the trace projects of this machine's local Phoenix, newest activity first. lab.js reads
+     /api/lab/projects through the shell's reader. Nothing here writes. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gen-AI lab · system</title>
+<link rel="stylesheet" href="/ui/fonts.css">
+<link rel="stylesheet" href="/ui/tokens.css">
+<script src="/ui/theme.js"></script>
+<script src="/ui/markup.js"></script>
+<link rel="stylesheet" href="/ui/shell.css">
+<link rel="stylesheet" href="/ui/lab/lab.css">
+</head>
+<body data-page="Gen-AI lab">
+<script src="/ui/icons.js"></script>
+<div class="shell"><main id="main">
+  <header class="head"><div>
+    <h1>Gen-AI lab</h1>
+    <p id="sub">Reading Phoenix…</p>
+  </div></header>
+  <div class="toolbar" id="toolbar" data-shift></div>
+  <div id="state" hidden></div>
+  <section id="view-projects" aria-labelledby="projects-h">
+    <div class="sec-head"><h2 id="projects-h">Trace projects</h2><p class="tally" id="tally"></p></div>
+    <table class="ledger" aria-labelledby="projects-h" data-toolbar="toolbar">
+      <thead><tr><th scope="col">Project</th><th scope="col">Newest span</th><th scope="col">Status</th><th scope="col">When</th><th scope="col"><span class="sr">Open</span></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="why">A project is one <code>openinference.project.name</code>. Open in Phoenix works on the machine that runs the dashboard: Phoenix listens on its loopback address alone.</p>
+  </section>
+  <section id="view-collected" aria-labelledby="collected-h" hidden>
+    <div class="sec-head"><h2 id="collected-h">Collected</h2><p class="tally" id="collected-n"></p></div>
+    <div class="lab-folders" id="folders"></div>
+    <figure class="lab-chart" id="chart"></figure>
+    <table class="ledger" aria-labelledby="collected-h">
+      <thead><tr><th scope="col">Day</th><th scope="col">Traces</th><th scope="col">Metrics</th><th scope="col">Logs</th><th scope="col">Files</th></tr></thead>
+      <tbody id="days"></tbody>
+    </table>
+    <p class="why">Sizes come from file names, sizes and times: no file is opened. A day is the local day a file was last written. The archive holds gzipped files, so its bytes are smaller than what the collector wrote.</p>
+  </section>
+</main></div>
+<script src="/ui/sections.js"></script>
+<script src="/ui/read.js"></script>
+<script src="/ui/commands.js"></script>
+<script src="/ui/lab/lab.js"></script>
+<script src="/ui/shell.js"></script>
+</body>
+</html>

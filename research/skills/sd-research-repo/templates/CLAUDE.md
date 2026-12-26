@@ -46,6 +46,6 @@ for their subject, such as `source-notes.md`. The main thread writes `30-brief/S
 
 ## Style
 
-- Absolute paths when pointing at a local file: `file:///Users/...`, not a bare path.
+- A local file link (`file:///Users/...`, not a bare path) only in a document that stays on this machine; a document for a team page takes none.
 - Prefer a number with its validation status over an adjective.
 - One claim, one source. If it came from Jira, cite the ticket; from code, cite `file:line`.

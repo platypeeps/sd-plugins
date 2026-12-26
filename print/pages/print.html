@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- 3D-Printing (sd:15772), at /print: the printer's state and job (/api/print/printer) and the model library's catalogue
+     (/api/print/models). print.js draws both; each view reads when it first shows. Nothing here writes. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>3D-Printing · system</title>
+<link rel="stylesheet" href="/ui/fonts.css">
+<link rel="stylesheet" href="/ui/tokens.css">
+<script src="/ui/theme.js"></script>
+<script src="/ui/markup.js"></script>
+<link rel="stylesheet" href="/ui/shell.css">
+<link rel="stylesheet" href="/ui/print/print.css">
+</head>
+<body data-page="3D-Printing">
+<script src="/ui/icons.js"></script>
+<div class="shell"><main id="main">
+  <header class="head"><div>
+    <h1>3D-Printing</h1>
+    <p id="sub">The printer and the model library.</p>
+  </div></header>
+  <div class="toolbar" id="toolbar" data-shift></div>
+  <div id="state" hidden></div>
+
+  <section id="view-printer" aria-labelledby="printer-h">
+    <div class="sec-head"><h2 id="printer-h">Printer</h2><p class="tally" id="printer-tally"></p></div>
+    <div class="printer" id="printer"></div>
+  </section>
+  <section id="view-models" aria-labelledby="models-h" hidden>
+    <div class="sec-head"><h2 id="models-h">Models</h2><p class="tally" id="models-tally"></p></div>
+    <div class="filters toolbar-2" id="models-filters"></div>
+    <p class="why" id="models-why" hidden></p>
+    <table class="ledger" aria-labelledby="models-h" data-tfilter="page" data-toolbar="toolbar">
+      <thead><tr><th scope="col">Model</th><th scope="col">Category</th><th scope="col">Formats</th><th scope="col">Path</th><th scope="col" data-nosort><span class="sr">Open</span></th></tr></thead>
+      <tbody id="models"></tbody>
+    </table>
+  </section>
+</main></div>
+<script src="/ui/sections.js"></script>
+<script src="/ui/read.js"></script>
+<script src="/ui/commands.js"></script>
+<script src="/ui/print/print.js"></script>
+<script src="/ui/shell.js"></script>
+</body>
+</html>

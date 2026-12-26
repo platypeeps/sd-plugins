@@ -55,7 +55,7 @@ class Plugged(BrowserSession):
         self.addCleanup(plugins.install, [])
         plugins.install(entries())
         self.assertEqual(plugins.SKIPPED, [])
-        self.pages = {page.routes[0]: page for page in v2.registry.PAGES if page.routes[0] in ("/hoa", "/home")}
+        self.pages = {page.routes[0]: page for page in v2.registry.PAGES if page.routes[0] in ("/hoa", "/home", "/koi")}
 
     def get(self, path):
         return self.request(path, headers={"Cookie": self.cookie})
@@ -64,7 +64,7 @@ class Plugged(BrowserSession):
 class TheCutover(Plugged):
     def test_the_core_itself_serves_neither_page(self):
         self.assertEqual({route for page in v2.CORE for route in page.routes} & {"/hoa", "/home"}, set())
-        self.assertEqual(sorted(self.pages), ["/hoa", "/home"])
+        self.assertEqual(sorted(self.pages), ["/hoa", "/home", "/koi"])
         for route, page in self.pages.items():
             self.assertTrue(page.html.startswith(str(ROOT)), f"{route} is the plugin's page")
 
@@ -225,7 +225,7 @@ class TheSweep(Plugged):
         ready.write_text(json.dumps(end) if end else "", encoding="utf-8")
         ready.rename(self.place / "release")
         deadline = time.monotonic() + 30
-        while sweep._held(sweep.state_dir("hoa")):
+        while sweep.lock_held(sweep.state_dir("hoa")):
             self.assertLess(time.monotonic(), deadline, "the sweep did not end")
             time.sleep(0.05)
 
@@ -284,14 +284,16 @@ class TheSweep(Plugged):
 
 #: What each plugin page declares for the core (pack sd:13737), as the core page did.
 COMMANDS = {"/hoa": ["/api/hoa/sweep", "/api/hoa/download", "/api/hoa/phone/plan", "/api/hoa/phone/redeploy",
-                     "/api/hoa/attach"], "/home": ["/api/home/attach"]}
-UPLOADS = {"/hoa": ["/api/hoa/attach/file"], "/home": ["/api/home/attach/file"]}
+                     "/api/hoa/attach"], "/home": ["/api/home/attach"], "/koi": []}
+UPLOADS = {"/hoa": ["/api/hoa/attach/file"], "/home": ["/api/home/attach/file"], "/koi": []}
 SETTINGS = {"/hoa": ["dashboard.hoa_thresholds"],
-            "/home": ["dashboard.home_map", "dashboard.koi_water", "dashboard.home_map_extent",
-                      "home.drive_folder", "home.google_account"]}
+            "/home": ["dashboard.home_map", "dashboard.home_map_extent", "dashboard.home_map_locator",
+                      "dashboard.home_map_aerial", "dashboard.home_map_sr", "home.drive_folder", "home.google_account"],
+            # Koi is a plugin of its own (sd:15772): the pond's water scripts are its row.
+            "/koi": ["dashboard.koi_water"]}
 #: Its Run actions and raw routes (pack sd:14967).
-ACTIONS = {"/hoa": [], "/home": ["home.sensor_read"]}
-RAW = {"/hoa": [], "/home": ["/home/assistant"]}
+ACTIONS = {"/hoa": [], "/home": ["home.sensor_read"], "/koi": []}
+RAW = {"/hoa": [], "/home": ["/home/assistant"], "/koi": []}
 
 
 class TheDeclarations(Plugged):

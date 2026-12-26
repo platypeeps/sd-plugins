@@ -7,7 +7,7 @@ from the core's `sd_db.assets`, is the plugin's writer and reader of it.
 The Home page's property map draws them over the county aerial, and the koi
 dashboard (pack sd:8054) reads its pond and fish from the same rows. A row is
 a `kind` from `KINDS`, a name, an optional GeoJSON `Point` or `LineString` in
-EPSG:2232 feet, the kind's `fields` as a JSON object, and an optional photo
+the feet of the map's projected coordinate system (`home_map.SERVICES`), the kind's `fields` as a JSON object, and an optional photo
 address. A care task is an sd item naming the row in `item.fields.asset`
 (`care`); it recurs with the item, so the link outlives each occurrence.
 """
@@ -32,7 +32,7 @@ KINDS = (
     "tree", "plant",
     "light", "drainage", "fence", "easement", "pond",
 )
-#: The kinds with no place on the map: the pond's fish (pack sd:8054, the Koi view).
+#: The kinds with no place on the map: the pond's fish (pack sd:8054, the Koi plugin's page).
 FISH = ("koi",)
 ALL_KINDS = KINDS + FISH
 #: The kinds drawn as a line by default; any kind may hold either shape.

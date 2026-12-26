@@ -48,7 +48,7 @@ Home Assistant service on one tile, `POST /api/services/<domain>/<service>` with
 by `SERVICE_TIMEOUT`. It refuses (400, nothing sent) an entity the tile list does not name, a service `SERVICES` does
 not allow for the entity's domain; a lock, alarm or cover service runs with no typed confirm (sd:5479); a `before`
 that is not the digest of the tile text the page showed is a 409. Each call is one record in the command journal
-(`runner_exec.execution_journal`, Activity's "Command journal"), on the Home page's item `JOURNAL_ITEM`: the output
+(`runner_exec.execution_journal`, Activity's "Command journal"), on the journal's own holder item (`holder_item`): the output
 file is made, with the dispatch line, before the request leaves, and the note is written with the outcome after it,
 so a stop between the two leaves the file, never a note that waits for a reconcile no palette request can finish.
 Home Assistant's own reason for a refusal (401, 403, 400) reaches the page. Then the tile's state is read again with
@@ -74,13 +74,13 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from sd_dashboard.documents import _config_dir, pipe_lines
+from sd_dashboard.documents import config_dir, pipe_lines
 
-__all__ = ["CONFIG", "JOURNAL_ITEM", "KEY", "NOT_LISTED", "NO_TILES", "ROW_SOURCE", "SERVICES", "SERVICE_TIMEOUT", "TIMEOUT", "TYPES",
+__all__ = ["CONFIG", "KEY", "NOT_LISTED", "NO_TILES", "ROW_SOURCE", "SERVICES", "SERVICE_TIMEOUT", "TIMEOUT", "TYPES",
            "WEB", "document", "parse", "save", "sensor_read", "service", "web"]
 
 #: In this machine's config directory, never supplied by a request. The checkout ships `home-tiles.conf.example` only.
-CONFIG = _config_dir() / "home-tiles.conf"
+CONFIG = config_dir() / "home-tiles.conf"
 
 #: The tracked template the editor opens on when neither the row nor the file holds a list.
 EXAMPLE = Path(__file__).resolve().with_name("home-tiles.conf.example")
@@ -114,9 +114,6 @@ SERVICES = {
 
 #: Seconds for each socket step of one service call: Home Assistant answers once the service has run, and a lock takes a while.
 SERVICE_TIMEOUT = 10.0
-
-#: The item each service call's journal note goes on: the Home page's (sd:2117), which `v2/pages/home.py` names too.
-JOURNAL_ITEM = 2117
 
 #: The most bytes of a refusal's body read for Home Assistant's reason, and the most characters of it shown.
 REASON_BYTES, REASON_CHARS = 2048, 200
@@ -512,11 +509,16 @@ def sensor_read(connection, values, jobs):
 
 def _journal(connection, who: str, domain: str, name: str, entity: str):
     """The journal record of one call, opened before it leaves: (output file, finish). `finish(outcome)` writes the
-    response line and then the note, ended, with its exit code (None: unknown), and answers the note id."""
+    response line and then the note, ended, with its exit code (None: unknown), and answers the note id.
+
+    The note goes on the item the command journal keeps for a command with no item of its own, found by its identity
+    and made once: a row id in the code is one database's (audit 2026-12-25)."""
+    from sd_dashboard.command_journal import holder_item
     from sd_db import runner_exec, writes
 
+    item = holder_item(connection)
     database = Path(connection.execute("PRAGMA database_list").fetchone()[2])
-    value = {"version": 1, "item": JOURNAL_ITEM, "command": ["home-assistant", f"{domain}.{name}", entity], "scope": "home-assistant",
+    value = {"version": 1, "item": item, "command": ["home-assistant", f"{domain}.{name}", entity], "scope": "home-assistant",
              "service": f"{domain}.{name}", "entity_id": entity, "output_path": str(database.parent / "executions" / f"{uuid.uuid4().hex}.log")}
     output = runner_exec.open_output(value)  # private, exclusive and fsynced, as a palette run's
     started = writes.now()
@@ -542,7 +544,7 @@ def _journal(connection, who: str, domain: str, name: str, entity: str):
 
         try:
             with transaction(connection):
-                note = writes.add_note(connection, JOURNAL_ITEM, "exec", "{}", session=who, started=started, ended=writes.now(),
+                note = writes.add_note(connection, item, "exec", "{}", session=who, started=started, ended=writes.now(),
                                        exit_code=outcome["exit"], output_path=value["output_path"])
                 # The journal reads a version 1 record whose `note` is its own id, as `runner_exec.prepare` writes it.
                 writes.set_note_body(connection, note, json.dumps({**value, "note": note, "status": outcome["status"]}, sort_keys=True))
@@ -571,7 +573,6 @@ def service(payload, who: str, *, environ=None, timeout: float = SERVICE_TIMEOUT
     stale = {"error": "The tile list changed since this page read it; nothing was sent. Read it again.", "reload": True}
 
     def write(connection):
-        from sd_db import workflow
         from sd_db.database import refuse_hub_only
 
         try:
@@ -586,10 +587,6 @@ def service(payload, who: str, *, environ=None, timeout: float = SERVICE_TIMEOUT
             base, token = _settings(os.environ if environ is None else environ, timeout)
         except _Failed as failed:
             return 503, {"error": f"{failed.reason}; nothing was sent"}
-        try:
-            workflow.item_state(connection, JOURNAL_ITEM)
-        except workflow.MissingItem:
-            return 503, {"error": f"the command journal's item sd:{JOURNAL_ITEM} is missing; nothing was sent"}
         refuse_hub_only(connection, "the runner's executions directory")
         finish = _journal(connection, who, domain, name, entity)
         try:

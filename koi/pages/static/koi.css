@@ -1,0 +1,36 @@
+/* Koi (pack sd:8054; a plugin of its own, sd:15772). The forms are Home's (home.css) and the rows the shell's. */
+#koi-fish tr[aria-selected="true"] { background: var(--color-accent-bg); }
+#koi-fish tr:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+#koi-care .st.warning { color: var(--color-warning); }
+/* The pond (visuals design, slice 5): one plain basin, a still mark per fish, the water by the last test's age. The
+   fish do not move, so there is no motion to reduce. Counts are the neutral series; cyan marks the pick alone. */
+.pond-band { margin-bottom: var(--space-lg); }
+.pond-wrap { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-md); align-items: start; }
+.pond { display: block; max-width: 100%; height: auto; }
+.pond .basin { fill: var(--color-well); stroke: var(--color-rule); stroke-width: 1.5; }
+.pond .basin.stale { stroke: var(--color-caution); stroke-dasharray: 5 4; }
+.pond .basin.unknown, .pond .veil { fill: url(#pond-hatch); }
+.pond pattern line { stroke: var(--color-hatch); stroke-width: 1.5; }
+.pond .hit { fill: none; pointer-events: all; }
+.pond .fish { fill: var(--color-series-2); stroke: var(--color-series-2); stroke-width: 1.5; stroke-linejoin: round; }
+.pond a:hover .fish, .pond .picked .fish { fill: var(--color-series-1); stroke: var(--color-series-1); }
+.pond a .fish.nosize { fill: none; }
+.pond .picked .hit { stroke: var(--color-accent); stroke-width: 2; }
+.pond a:focus-visible { outline: none; } /* the ring is the target's own stroke: an outline on an SVG link draws unevenly */
+.pond a:focus-visible .hit { stroke: var(--color-focus); stroke-width: 3; }
+#koi-pond .note { margin: var(--space-xs) 0 0; font-size: var(--text-xs); color: var(--color-muted); }
+.pond-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2xs) var(--space-md); margin: 0; font-size: var(--text-sm); }
+.pond-facts dt { color: var(--color-muted); }
+.pond-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pond-facts a { padding-block: 0.25rem; } /* a title may wrap: the padding, not a box, gives each line its 28 px */
+.pond-empty, .pond-unknown { margin: 0; padding: var(--space-sm); font-size: var(--text-sm); color: var(--color-ink-2); }
+.pond-empty b, .pond-unknown b { font-weight: 600; color: var(--color-ink); }
+.pond-unknown { border-radius: var(--radius-sm); background: repeating-linear-gradient(135deg, transparent 0 5px, var(--color-hatch) 5px 6px); }
+.pond-unknown .said { display: inline-block; padding: 0 var(--space-2xs); background: var(--color-paper); }
+@media (pointer: coarse) { .pond-facts a { padding-block: 0.4rem; } }
+@media (max-width: 40rem) { .pond-wrap { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) {
+  .pond .basin, .pond .fish, .pond pattern line { stroke: CanvasText; }
+  .pond .fish { fill: CanvasText; }
+  .pond .picked .hit, .pond a:focus-visible .hit { stroke: Highlight; }
+}

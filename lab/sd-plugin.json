@@ -1,0 +1,18 @@
+{
+  "prefix": "lab",
+  "name": "Gen-AI lab",
+  "description": "Adds the Gen-AI lab page: each trace project of this machine's local Phoenix, with its newest span and a link into Phoenix. For the operator who sends Gen-AI experiment traces to a local collector.",
+  "dashboard": {
+    "pages": "pages"
+  },
+  "config": {
+    "raw": {
+      "description": "The folder the collector writes its live trace, metric and log files to, as an absolute path; unset is ~/.local/share/system/telemetry/raw",
+      "pattern": "/.{1,400}"
+    },
+    "archive": {
+      "description": "The folder the hourly archive job moves the rotated files to, as an absolute path",
+      "pattern": "/.{1,400}"
+    }
+  }
+}

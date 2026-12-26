@@ -1,0 +1,22 @@
+{
+  "prefix": "print",
+  "name": "3D-Printing",
+  "description": "Adds the 3D-Printing page: the printer's state and current job, read from its own PrusaLink interface, and the model library's catalogue. For whoever prints from this library.",
+  "dashboard": {
+    "pages": "pages"
+  },
+  "config": {
+    "printer": {
+      "description": "The printer's PrusaLink address on your network, such as http://printer.example.test",
+      "pattern": "https?://[A-Za-z0-9.-]+(?::[0-9]{2,5})?"
+    },
+    "key_secret": {
+      "description": "The name of the secret that holds the printer's PrusaLink key; the PRUSALINK_API_KEY variable wins over it",
+      "pattern": "[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
+    },
+    "library": {
+      "description": "The model library's folder, which holds CATALOGUE.md, as an absolute path",
+      "pattern": "/.{1,400}"
+    }
+  }
+}

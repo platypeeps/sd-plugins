@@ -22,11 +22,13 @@ MODULES = ("sd_mail_email_draft", "sd_mail_realm_sweep", "sd_mail_sweep", "sd_ma
 #: The core's mail modules, which sd:13652 deletes or cuts to their realm-free parts.
 CORE_MAIL = frozenset({"realm_sweep", "email_draft", "today_mail"})
 #: The core's `sweep` parts no realm owns: the hoa, research and mail plugins start their runs with them.
-SWEEP_KEPT = frozenset({"DASHBOARD", "_held", "_judged", "_since", "spawn", "state_dir"})
+SWEEP_KEPT = frozenset({"DASHBOARD", "lock_held", "judged", "since", "spawn", "state_dir"})
 #: Each file that still calls one: sd:13652 keeps that part in the core, or this repository repoints the file first.
+#: sd:15772: the experiments and the Slides import moved to the Mezmo plugin, and the Calendar page reads a realm's
+#: Google account as the Slides import does (`realm_sweep.held`, `account`).
 DEFERRED = frozenset({"hoa/pages/lib/hoa_download.py", "research/lib/sd_research_publish_queue.py",
-                      "research/pages/lib/research_experiments.py", "research/pages/lib/research_slides.py",
-                      "tests/test_page_research_experiments.py", "tests/test_page_research_slides.py"})
+                      "mezmo/pages/lib/experiments.py", "mezmo/pages/lib/slides.py", "calendar/pages/calendar.py",
+                      "tests/test_mezmo_experiments.py", "tests/test_mezmo_slides.py", "tests/test_calendar_page.py"})
 
 
 class TheLookup(unittest.TestCase):

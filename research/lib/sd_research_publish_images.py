@@ -227,11 +227,22 @@ def upload_file(name: str, image: Any) -> tuple[bytes, str]:
 
 
 def upload_main(argv: list[str]) -> int:
-    """The `upload` verb: `<request file name> <upload_url> <authorization>`."""
-    if len(argv) != 3 or not all(argv):
-        print("usage: sd-research-kit upload <request file name> <upload_url> <authorization>",
-              file=sys.stderr)
+    """The `upload` verb: `<request file name> <upload_url>`, the authorization on stdin.
+
+    Never an argument: a process listing shows every argument for as long as
+    the send takes. The refusal of the old form does not print it back.
+    """
+    if len(argv) != 2 or not all(argv):
+        print("usage: sd-research-kit upload <request file name> <upload_url>, with the authorization on stdin "
+              "and never as an argument: a process listing shows every argument", file=sys.stderr)
         return 2
-    status, said = upload_image(Path(argv[0]).name, argv[1], argv[2])
+    # One line, its newline stripped. A terminal is not read: a hand run with nothing piped would wait on it.
+    authorization = "" if sys.stdin.isatty() else sys.stdin.readline().strip()
+    if not authorization:
+        print("upload: stdin is %s. Pipe the authorization value that notion-create-file-upload returned, on one line: "
+              "sd-research-kit upload <request file name> <upload_url> <<'EOF'"
+              % ("a terminal" if sys.stdin.isatty() else "empty"), file=sys.stderr)
+        return 2
+    status, said = upload_image(Path(argv[0]).name, argv[1], authorization)
     print(said, file=sys.stdout if status == 0 else sys.stderr)
     return status

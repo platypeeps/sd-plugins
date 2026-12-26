@@ -20,10 +20,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 #: Each plugin, its routes and its rail section, as the core pages had them.
-PLUGINS = {"hoa": ("HOA", ("/hoa",)), "home": ("Home", ("/home",)), "work": ("Work report", ("/work/report",)),
+PLUGINS = {"hoa": ("HOA", ("/hoa",)), "home": ("Home", ("/home",)), "koi": ("Koi", ("/koi",)), "mezmo": ("Mezmo", ("/mezmo",)),
            "research": ("Research", ("/research",)), "demo": ("Demo", ("/demo",))}
 
 
@@ -47,10 +48,14 @@ from sd_dashboard import v2  # noqa: E402
 from sd_dashboard.v2 import plugins  # noqa: E402
 
 
-def entries() -> list[dict]:
+#: Every plugin of this checkout that serves a page: the ones above and the ones that never were core pages.
+ALL = sorted({path.parents[1].name for path in ROOT.glob("*/pages/*.html")})
+
+
+def entries(prefixes=PLUGINS) -> list[dict]:
     """`sd plugin list --json`'s entries for this checkout's plugins."""
     return [{"prefix": prefix, "root": str(ROOT / prefix), "readable": True,
-             "pages": str(ROOT / prefix / "pages")} for prefix in PLUGINS]
+             "pages": str(ROOT / prefix / "pages")} for prefix in prefixes]
 
 
 def core_without_ours():
@@ -92,6 +97,81 @@ class ThePlugins(unittest.TestCase):
                 self.assertTrue(page.api, "its API routes came along")
                 self.assertTrue(any(name.startswith(f"{prefix}/") for name in assets), "its static files serve")
 
+    def test_every_plugin_of_the_checkout_loads_beside_the_others(self):
+        """Loaded together, as on the operator's machine: no page is skipped for a route, a section or a file that
+        another plugin or the core already holds, and each page's document is a file of its own plugin."""
+        self.assertLess(set(PLUGINS), set(ALL), "the plugins that never were core pages are checked too")
+        core_assets = {name: kind for name, kind in v2.ASSETS.items() if name not in v2.PLUGIN_ASSETS}
+        pages, _, _, loaded, skipped = plugins.load(entries(ALL), core_without_ours(), v2.TYPES, core_assets)
+        self.assertEqual(skipped, [])
+        self.assertEqual({row["prefix"] for row in loaded}, set(ALL))
+        routes = [route for page in pages for route in page.routes]
+        self.assertEqual(len(routes), len(set(routes)), "one page per address")
+
+    #: Where each page sits in the rail (sd:15772): `(group, under, after, realm, key)`; None lists it under Plugins.
+    RAIL = {"/calendar": ("", "Today", "", "", ""), "/demo": None, "/github": ("Work", "", "", "", "b"),
+            "/github/checkouts": ("", "GitHub", "", "", ""), "/github/repos": ("", "GitHub", "", "", ""),
+            "/hoa": ("", "", "", "hoa", "h"), "/home": ("", "", "", "home", "o"), "/koi": ("", "Home", "", "", ""),
+            "/lab": ("", "", "", "", ""), "/mezmo": ("", "", "", "work", ""), "/mws": ("", "", "", "", ""),
+            "/ponytail": ("", "Activity", "", "", ""), "/print": ("", "", "", "", ""), "/research": None}
+
+    def test_each_page_sits_where_the_operator_put_it_in_the_rail(self):
+        """sd:15772: a page with an `Area` is a dashboard of the rail's Areas group, or its `group`'s, or a sub-entry
+        of the entry `under` names; a page that stands for a realm takes that realm's place. One shortcut per page."""
+        core_assets = {name: kind for name, kind in v2.ASSETS.items() if name not in v2.PLUGIN_ASSETS}
+        pages, _, _, _, skipped = plugins.load(entries(ALL), core_without_ours(), v2.TYPES, core_assets)
+        self.assertEqual(skipped, [])
+        ours = {page.routes[0]: page for page in pages if (ROOT / page.routes[0].split("/")[1] / "sd-plugin.json").is_file()}
+        found = {route: page.area and (page.area.group, page.area.under, page.area.after, page.area.realm, page.area.key)
+                 for route, page in ours.items()}
+        self.assertEqual(found, self.RAIL)
+        for route, page in ours.items():
+            with self.subTest(route=route):
+                self.assertTrue(page.area is None or page.area.icon, "an area page shows an icon in the rail")
+        keys = [page.area.key for page in pages if page.area and page.area.key]
+        self.assertEqual(len(keys), len(set(keys)), "two pages share a `g` shortcut")
+        # A sub-entry's parent, or the entry a page sits after, is a section some page registers, the core's or a plugin's.
+        sections = {page.section for page in (*core_without_ours(), *pages)}
+        for route, page in ours.items():
+            for name in filter(None, (page.area.under, page.area.after) if page.area else ()):
+                with self.subTest(route=route, parent=name):
+                    self.assertIn(name, sections)
+        # The operator's names (2026-12-24): Ponytail Board under Activity, and each realm page by its plugin's name.
+        self.assertEqual({route: ours[route].section for route in ("/ponytail", "/mezmo", "/hoa", "/home", "/koi", "/calendar")},
+                         {"/ponytail": "Ponytail Board", "/mezmo": "Mezmo", "/hoa": "HOA", "/home": "Home", "/koi": "Koi",
+                          "/calendar": "Calendar"})
+
+    #: What Settings calls each plugin that names itself (sd:15772), in place of its prefix.
+    NAMES = {"calendar": "Calendar", "github": "GitHub", "koi": "Koi", "lab": "Gen-AI lab", "mail": "Mail",
+             "mws": "World Simulator", "print": "3D-Printing"}
+
+    def test_a_plugin_that_names_itself_is_listed_by_that_name(self):
+        """Operator, 2026-12-24: print is 3D-Printing and mail is Mail. The manifest's `name` is what `sd plugin list`
+        carries and Settings > Plugins shows; a plugin with none goes by its area page's name, else by its prefix."""
+        roots = sorted(path.parent for path in ROOT.glob("*/sd-plugin.json"))
+        declared = {root.name: json.loads((root / "sd-plugin.json").read_text(encoding="utf-8")).get("name") for root in roots}
+        self.assertEqual({prefix: name for prefix, name in declared.items() if name}, self.NAMES)
+        with tempfile.TemporaryDirectory() as tmp:
+            environ = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=str(Path(tmp) / "config"))
+
+            def sd(*args):
+                return subprocess.run([sys.executable, str(PACK / "bin" / "sd"), "plugin", *args],
+                                      capture_output=True, text=True, env=environ, timeout=60)
+
+            for root in roots:
+                self.assertEqual(sd("add", str(root)).returncode, 0, root.name)
+            listed = json.loads(sd("list", "--json").stdout)
+        self.assertEqual({row["prefix"]: row.get("name") for row in listed if row.get("name")}, self.NAMES)
+        with mock.patch.object(v2, "CORE", core_without_ours()):
+            self.addCleanup(plugins.install, [])
+            plugins.install([dict(row, readable=True) for row in listed])
+            self.assertEqual(plugins.SKIPPED, [])
+            menu = {row["id"]: row["label"] for row in plugins.menu()}
+        self.assertEqual({prefix: menu[prefix] for prefix in self.NAMES}, self.NAMES)
+        # No name of its own: the area page's name, and for a plugin with no page its prefix.
+        self.assertEqual({prefix: menu[prefix] for prefix in ("mezmo", "hoa", "home", "ponytail", "research", "demo")},
+                         {"mezmo": "Mezmo", "hoa": "HOA", "home": "Home", "ponytail": "Ponytail Board", "research": "Research", "demo": "Demo"})
+
     def test_every_import_resolves(self):
         """A moved module's `from . import x` names a sibling in `lib/`; any other import is the core's and exists."""
         files = sorted(ROOT.glob("*/pages/**/*.py"))
@@ -120,15 +200,16 @@ class ThePlugins(unittest.TestCase):
 
     def test_every_file_the_html_links_exists(self):
         core = set(v2.ASSETS) | {"sections.js"}  # the server builds the rail's script from the pages
-        for prefix in PLUGINS:
-            static = ROOT / prefix / "pages" / "static"
+        for prefix in ALL:
             pages = sorted((ROOT / prefix / "pages").glob("*.html"))
             self.assertTrue(pages, f"{prefix} has its page's HTML")
             for html in pages:
                 for name in re.findall(r'(?:src|href)="/ui/([^"?#]+)"', html.read_text(encoding="utf-8")):
                     with self.subTest(html=html.name, name=name):
-                        if name.startswith(f"{prefix}/"):
-                            self.assertTrue((static / name.removeprefix(f"{prefix}/")).is_file(), name)
+                        owner, _, rest = name.partition("/")
+                        if (ROOT / owner / "sd-plugin.json").is_file():
+                            # Its own file, or one of a plugin it needs: Koi links Home's forms and attachments.
+                            self.assertTrue((ROOT / owner / "pages" / "static" / rest).is_file(), name)
                         else:
                             self.assertTrue(name in core, f"/ui/{name} is not a core asset")
 

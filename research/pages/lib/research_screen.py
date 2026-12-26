@@ -116,6 +116,9 @@ BUILT = "docs/dashboard/deck.pptx"
 #: The State cell's first word, as the standard names it, read as a state; any other word is unknown.
 STATES = {"running": "ok", "decided": "ok", "done": "ok", "waiting": "caution", "blocked": "warning"}
 GLANCE = ("State", "Updated", "In one line", "Experiment", "Deck")
+#: Runs a file of this plugin as `__main__` with the core dashboard's folder first on the path, so `sd_dashboard` imports
+#: in a runner the server starts (the hoa plugin's `hoa_download.RUN`).
+RUN = "import runpy, sys; sys.path.insert(0, sys.argv[1]); sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')"
 #: Asks and experiment links the board carries per brief, and the days after which a brief's Updated is stale.
 ASKS = 10
 STALE_DAYS = 7
@@ -125,7 +128,7 @@ KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9._-]{
 
 def _collectors():
     # The core's `collectors.py` loaded by path, as `fleet.py` and `reports_screen.py` load it; the child reaches
-    # `sd_dashboard` through `research_experiments.RUN`, which puts the core dashboard's folder first on its path.
+    # `sd_dashboard` through `RUN`, which puts the core dashboard's folder first on its path.
     import sd_dashboard
 
     path = Path(sd_dashboard.__file__).resolve().parents[1] / "collectors.py"
@@ -150,8 +153,6 @@ def collect(area, key=None, *, within=None, start=0):
     # The page's start on the shared clock, as `fleet.collect` passes it (sd:2501): the child's deadline counts from here.
     since = time.clock_gettime(time.CLOCK_MONOTONIC)
     from sd_dashboard.sweep import DASHBOARD
-
-    from .research_experiments import RUN
 
     argv = [sys.executable, "-I", "-c", RUN, str(DASHBOARD), str(CHILD), area, *([key, str(int(start))] if key else []), f"{seconds:g}", f"{since:.6f}"]
     try:
@@ -607,7 +608,7 @@ def source_key(url: str) -> str:
     return url.strip().split("#", 1)[0].rstrip("/")
 
 
-#: A ledger ID as the ledgers write it in their first column: one word with a digit, such as S12, P2, LOG-21201 or
+#: A ledger ID as the ledgers write it in their first column: one word with a digit, such as S12, P2, ABC-123 or
 #: S3-old. A grade letter has no digit, and a title has spaces, so neither is an ID.
 ID = re.compile(r"(?=\S*\d)[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*")
 

@@ -1,5 +1,5 @@
 // Home's Map view (pack sd:8053): the lot's assets over the county aerial, one SVG as HOA's map.
-// Data: GET /api/home/map (home_map.document): the box (EPSG:2232 feet), the aerial's address, the assets with their care.
+// Data: GET /api/home/map (home_map.document): the box (the map's projected coordinate system, feet), the aerial's address, the assets with their care.
 // Area (sd:8110): four edges in feet from the address; Save posts dashboard.home_map_extent to /api/settings/row with the
 // row shown as `before`, so a row changed since the read refuses. An asset with no point in the box is listed as off the map.
 // The SVG's viewBox is the box with y flipped, so an asset's feet are its coordinates. Add: press Add, pick a kind,

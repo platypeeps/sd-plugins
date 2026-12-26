@@ -1,22 +1,24 @@
-"""Home's property map (pack sd:8053): the lot's assets over the county aerial, at `/api/home/map`.
+"""Home's property map (pack sd:8053): the lot's assets over an aerial, at `/api/home/map`.
 
 **Where.** The address is the workflow database's setting row `dashboard.home_map` (Settings, a dashboard list): one
-line, the street address. Pack code holds no address. The county's address locator (`LOCATOR`) turns it into a point
-in EPSG:2232 (Colorado Central, US feet). The map's reach from it is the row `dashboard.home_map_extent`,
+line, the street address. Pack code holds no address, and no map service: the three rows `SERVICES` names hold the
+address locator, the aerial and the EPSG code of the map's projected coordinate system (feet), which both answer
+in. The locator turns the address into a point in that system. The map's reach from it is the row `dashboard.home_map_extent`,
 `west,east,south,north` in feet (sd:8110), each 50 to 2000; unset is `DEFAULT`, 200,800,200,200 (sd:8085). The Map
 view's Area control saves it through `/api/settings/row`, revision-checked as Settings.
 
-**The aerial.** Arapahoe County's 2024 aerial (`AERIAL`, an ArcGIS ImageServer, 0.217 ft = 2.6 in per pixel) answers
-one `exportImage` for that box, cached under `<state>/system/home-map/` by the address and the four edges, so the
-county is asked once per address and area. A box past the service's `MAX_PX` at full resolution is fetched at the
-coarser pixel that fits, and the page says so. `GET /api/home/map/aerial` serves the cached picture.
+**The aerial.** The aerial (an ArcGIS ImageServer, `PIXEL_FT` per pixel) answers one `exportImage` for that box,
+cached under `<state>/system/home-map/` by the address, the services and the four edges, so the service is asked
+once per address and area. A box past the service's `MAX_PX` at full resolution is fetched at the coarser pixel that
+fits, and the page says so. `GET /api/home/map/aerial` serves the cached picture.
 
 **The assets.** `home_assets` rows (the core `home_asset` table), each a point or a line in the same feet, drawn in an SVG whose viewBox is the
 box (y flipped, north up). An asset wholly outside the box keeps its feet and is listed as off the map. A plant or a tree whose care is overdue is marked: a care task is an open sd item naming
 the asset in `fields.asset` (`assets.care`), filed recurring from the asset's Details (`POST /api/home/care`), so it
 recurs with the item. Add, move, edit and delete post `/api/home/asset` and `/api/home/asset/delete`.
 
-A failed address read, geocode or aerial names its reason; the assets still draw on a plain ground.
+A failed address read, geocode or aerial names its reason, as a service row that is unset does; the assets still
+draw on a plain ground.
 """
 
 from __future__ import annotations
@@ -25,15 +27,24 @@ import hashlib
 import json
 import math
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import NamedTuple
 
 KEY = "dashboard.home_map"
-LOCATOR = "https://gis.arapahoegov.com/arcgis/rest/services/AddressLocator/GeocodeServer/findAddressCandidates"
-AERIAL = "https://gis.arapahoegov.com/arcgis/rest/services/Aerials/ImageServer/exportImage"
-SR = 2232
+#: The map services, each a Settings row (audit 2026-12-25): a locator and an aerial are one place's, and a public
+#: repository names no place. An address is https and nothing else: `urlopen` would read a `file:` one.
+SERVICES = {
+    "dashboard.home_map_locator": ("The address locator Home's Map places the address with: the https address of an "
+                                   "ArcGIS geocode service's findAddressCandidates.", r"https://[^\s?#]{1,500}"),
+    "dashboard.home_map_aerial": ("The aerial Home's Map draws the lot over: the https address of an ArcGIS "
+                                  "ImageServer's exportImage.", r"https://[^\s?#]{1,500}"),
+    "dashboard.home_map_sr": ("The EPSG code of the map's projected coordinate system (feet), which the Map's "
+                              "locator and aerial answer in.", r"\d{4,6}"),
+}
 EXTENT_KEY = "dashboard.home_map_extent"
 #: The aerial's full-resolution pixel in feet, and the largest export the service answers (width, height).
 PIXEL_FT, MAX_PX = 0.21701388888888898, (15000, 4100)
@@ -42,8 +53,14 @@ DEFAULT, EDGE = (200.0, 800.0, 200.0, 200.0), (50, 2000)
 EDGES = ("west", "east", "south", "north")
 TIMEOUT = 20.0
 LIMIT = 32 * 1024 * 1024
-#: The fields only the server writes, by kind: `home_koi.log_water` and `log_test` append to the current row.
+#: The fields only the server writes, by kind: the Koi plugin's `koi_pond.log_water` and `log_test` append to the current row.
 SERVER_KEYS = {"pond": ("water_log", "tests", "water_synced", "water_gaps")}
+#: Every such field, whatever kind the row has now: a pond an older save turned into a tree still holds its water
+#: tests, and the row is their only copy. `save` and `delete` guard by what a row holds, not by its kind.
+SERVER_FIELDS = tuple(key for keys in SERVER_KEYS.values() for key in keys)
+#: Each such field in a delete's refusal: its name for one and for many, or one name for a field that is no list.
+HOLDS = {"water_log": ("water change", "water changes"), "tests": ("water test", "water tests"),
+         "water_synced": ("the days its water log covers", ""), "water_gaps": ("gap in them", "gaps in them")}
 #: The fields the Add form offers a plant or a tree, and a care task's recurrence choices (`sd_db.recurrence`).
 RECUR = ("FREQ=DAILY", "FREQ=WEEKLY", "FREQ=WEEKLY;INTERVAL=2", "FREQ=MONTHLY", "FREQ=YEARLY")
 
@@ -94,6 +111,31 @@ def extent(connection) -> tuple[tuple[float, ...], str | None, str]:
     return edges, row, f"{EXTENT_KEY} is not used ({problems[0]})" if problems else ""
 
 
+class Services(NamedTuple):
+    """The three `SERVICES` rows, in their order."""
+
+    locator: str
+    aerial: str
+    sr: str
+
+
+def services(connection) -> tuple[Services | None, str]:
+    """The map services and, when a row is unset or is not its pattern, which: the map then asks no service."""
+    from sd_db import writes
+
+    try:
+        held = writes.read_settings(connection, list(SERVICES))
+    except Exception as error:  # an unread row is unknown, named
+        return None, f"The map services were not read: {error.__class__.__name__}"
+    found = [(held.get(key) or "").strip() for key in SERVICES]
+    unset = [key for key, value in zip(SERVICES, found, strict=True) if not re.fullmatch(SERVICES[key][1], value)]
+    if unset:
+        return None, (f"The map has no aerial: set {' and '.join([', '.join(unset[:-1]), unset[-1]] if unset[1:] else unset)} "
+                      "on Settings, to the address locator, the aerial and the EPSG code of the map's projected coordinate "
+                      "system (feet).")
+    return Services(*found), ""
+
+
 def bbox(x: float, y: float, edges) -> list[float]:
     west, east, south, north = edges
     return [x - west, y - south, x + east, y + north]
@@ -108,34 +150,35 @@ def export(edges) -> tuple[int, int, float]:
 
 def _get(url: str, *, timeout: float) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "sd-dashboard"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 -- the two fixed https hosts above
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 -- https only, as `services` read it
         body = response.read(LIMIT + 1)
     if len(body) > LIMIT:
         raise ValueError(f"the answer is over {LIMIT // (1024 * 1024)} MiB")
     return body
 
 
-def _cache(address: str) -> Path:
-    return state_dir() / hashlib.sha256(address.encode()).hexdigest()[:16]
+def _cache(address: str, source: Services) -> Path:
+    """The folder of one address as these services answer it: a row that names another service is another folder."""
+    return state_dir() / hashlib.sha256("\n".join((address, *source)).encode()).hexdigest()[:16]
 
 
-def aerial_file(address: str, edges=DEFAULT) -> Path:
+def aerial_file(address: str, source: Services, edges=DEFAULT) -> Path:
     """The cached aerial for the address and the four edges: a new area is a new file, fetched once."""
-    return _cache(address) / f"aerial-{'-'.join(f'{n:g}' for n in edges)}.jpg"
+    return _cache(address, source) / f"aerial-{'-'.join(f'{n:g}' for n in edges)}.jpg"
 
 
-def place(address: str, *, timeout: float = TIMEOUT) -> dict:
-    """`{x, y, match}` for the address, from the cache or the county's locator; raises `LookupError` with why."""
-    cached = _cache(address) / "place.json"
+def place(address: str, source: Services, *, timeout: float = TIMEOUT) -> dict:
+    """`{x, y, match}` for the address, from the cache or the locator; raises `LookupError` with why."""
+    cached = _cache(address, source) / "place.json"
     try:
         return json.loads(cached.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
-    query = urllib.parse.urlencode({"SingleLine": address, "outSR": SR, "maxLocations": 1, "f": "json"})
+    query = urllib.parse.urlencode({"SingleLine": address, "outSR": source.sr, "maxLocations": 1, "f": "json"})
     try:
-        answer = json.loads(_get(f"{LOCATOR}?{query}", timeout=timeout))
+        answer = json.loads(_get(f"{source.locator}?{query}", timeout=timeout))
     except (OSError, ValueError) as error:
-        raise LookupError(f"the county's address locator did not answer: {error.__class__.__name__}") from None
+        raise LookupError(f"the address locator did not answer: {error.__class__.__name__}") from None
     out = _located(answer)
     _keep(cached, json.dumps(out).encode())
     return out
@@ -150,20 +193,20 @@ def _number(value) -> float | None:
 def _located(answer) -> dict:
     """`{x, y, match}` from the locator's JSON, or `LookupError` naming what the reply lacks (sd:8076)."""
     if not isinstance(answer, dict):
-        raise LookupError("the county's address locator answered with something that is not a JSON object")
+        raise LookupError("the address locator answered with something that is not a JSON object")
     if "error" in answer:
         error = answer["error"] if isinstance(answer["error"], dict) else {}
-        raise LookupError(f"the county's address locator answered an error: {error.get('code', '')} "
+        raise LookupError(f"the address locator answered an error: {error.get('code', '')} "
                           f"{error.get('message', '')}".rstrip())
     found = answer.get("candidates") or []
     if not isinstance(found, list) or not all(isinstance(one, dict) for one in found):
-        raise LookupError("the county's address locator answered with something that is not a list of candidates")
+        raise LookupError("the address locator answered with something that is not a list of candidates")
     if not found:
-        raise LookupError("the county's address locator found no match for the address on Settings")
+        raise LookupError("the address locator found no match for the address on Settings")
     location = found[0].get("location")
     x, y = (_number(location.get("x")), _number(location.get("y"))) if isinstance(location, dict) else (None, None)
     if x is None or y is None:
-        raise LookupError("the county's address locator gave its match no numeric x and y")
+        raise LookupError("the address locator gave its match no numeric x and y")
     return {"x": x, "y": y, "match": str(found[0].get("address", ""))}
 
 
@@ -178,10 +221,10 @@ def _keep(path: Path, data: bytes) -> None:
         temp.unlink(missing_ok=True)
 
 
-def aerial(address: str, edges=DEFAULT, *, timeout: float = TIMEOUT) -> bytes:
+def aerial(address: str, source: Services, edges=DEFAULT, *, timeout: float = TIMEOUT) -> bytes:
     """The aerial for the address's area, from the cache or one `exportImage`; raises `LookupError` with why."""
-    where = place(address, timeout=timeout)
-    cached = aerial_file(address, edges)
+    where = place(address, source, timeout=timeout)
+    cached = aerial_file(address, source, edges)
     try:
         held = cached.read_bytes()
         if held.startswith(b"\xff\xd8"):
@@ -189,14 +232,14 @@ def aerial(address: str, edges=DEFAULT, *, timeout: float = TIMEOUT) -> bytes:
     except OSError:
         pass
     width, height, _ = export(edges)
-    query = urllib.parse.urlencode({"bbox": ",".join(f"{n:.3f}" for n in bbox(where["x"], where["y"], edges)), "bboxSR": SR, "imageSR": SR,
+    query = urllib.parse.urlencode({"bbox": ",".join(f"{n:.3f}" for n in bbox(where["x"], where["y"], edges)), "bboxSR": source.sr, "imageSR": source.sr,
                                     "size": f"{width},{height}", "format": "jpg", "f": "image"})
     try:
-        body = _get(f"{AERIAL}?{query}", timeout=timeout)
+        body = _get(f"{source.aerial}?{query}", timeout=timeout)
     except (OSError, ValueError) as error:
-        raise LookupError(f"the county's aerial did not answer: {error.__class__.__name__}") from None
+        raise LookupError(f"the aerial did not answer: {error.__class__.__name__}") from None
     if not body.startswith(b"\xff\xd8"):
-        raise LookupError("the county's aerial answered with something that is not a JPEG")
+        raise LookupError("the aerial answered with something that is not a JPEG")
     _keep(cached, body)
     return body
 
@@ -221,13 +264,15 @@ def document(connection, *, now: str, timeout: float = TIMEOUT) -> dict:
     from . import home_assets as assets
 
     shown, reason = address(connection)
+    source, unset = services(connection)
     edges, row, problem = extent(connection)
     where = box = None
-    if shown is not None:
+    if shown is not None and source:
         try:
-            where = place(shown, timeout=timeout)
+            where = place(shown, source, timeout=timeout)
         except LookupError as error:
             reason = str(error)
+    reason = " ".join(filter(None, (reason, unset)))
     if where:
         box = bbox(where["x"], where["y"], edges)
     width, height, pixel = export(edges)
@@ -258,10 +303,11 @@ def _off(asset: dict, box) -> bool:
 def aerial_route(connection) -> tuple:
     """`GET /api/home/map/aerial`: `(200, bytes, "image/jpeg")`, else `(status, {"error"})`."""
     shown, reason = address(connection)
-    if shown is None:
-        return 404, {"error": reason}
+    source, unset = services(connection)
+    if shown is None or source is None:
+        return 404, {"error": " ".join(filter(None, (reason, unset)))}
     try:
-        return 200, aerial(shown, extent(connection)[0]), "image/jpeg"
+        return 200, aerial(shown, source, extent(connection)[0]), "image/jpeg"
     except LookupError as error:
         return 503, {"error": str(error)}
 
@@ -273,7 +319,10 @@ def _id(value, what: str = "asset") -> int:
 
 
 def save(payload: dict):
-    """`POST /api/home/asset {id?, kind, name, geometry, fields, photo}`: add or replace one asset."""
+    """`POST /api/home/asset {id?, kind, name, geometry, fields, photo}`: add or replace one asset.
+
+    An asset that holds a server-written record (`_holds`) keeps that record under any kind, and takes another kind
+    only when that kind keeps such records (`SERVER_KEYS`), else 409: a pond stored as a tree may become a pond again."""
     from sd_db.database import transaction
 
     from . import home_assets as assets
@@ -291,8 +340,14 @@ def save(payload: dict):
                     # The server writes these on the current row (the Koi view); a form's older copy, or no
                     # `fields` at all (omitted or null, which save_asset reads as empty), never replaces them.
                     current = assets.get_asset(connection, asset)
-                    kept = {key: current["fields"][key] for key in SERVER_KEYS.get(current["kind"], ())
-                            if key in current["fields"]}
+                    # A record moves only to a kind whose page reads it: under any other it is held and never shown.
+                    owned = SERVER_KEYS.get(values["kind"], ())
+                    if (values["kind"] != current["kind"] and (held := _holds(current))
+                            and not all(key in owned for key in SERVER_FIELDS if current["fields"].get(key))):
+                        return 409, {"error": f"{current['name']} holds {held}, and no other place keeps them: its "
+                                              f"kind stays {current['kind']}. Nothing was saved."}
+                    # Kept whatever the stored kind is: an older save could store a pond's records under another kind.
+                    kept = {key: current["fields"][key] for key in SERVER_FIELDS if key in current["fields"]}
                     sent = values.get("fields")
                     if kept and (sent is None or isinstance(sent, dict)):
                         values["fields"] = {**(sent or {}), **kept}
@@ -303,8 +358,25 @@ def save(payload: dict):
     return write
 
 
+def _holds(asset: dict) -> str:
+    """What the server wrote on the asset that no other place keeps (`SERVER_FIELDS`), in words; "" for none. It reads
+    the fields the row holds, not its kind's: the stored kind may not be the one the records were written under."""
+    parts = []
+    for key in SERVER_FIELDS:
+        value, (one, many) = asset["fields"].get(key), HOLDS.get(key, (key, ""))
+        if value:
+            count = len(value) if isinstance(value, list) else 1
+            parts.append(f"{count} {one if count == 1 else many}" if many else one)
+    return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+
+
 def delete(payload: dict):
-    """`POST /api/home/asset/delete {id}`: remove one asset; its care items keep their link."""
+    """`POST /api/home/asset/delete {id}`: remove one asset; its care items keep their link.
+
+    An asset that holds a server-written record (`SERVER_FIELDS`, a pond's water log and tests) is refused, 409, under
+    any kind: the row is that record's only copy, and `save` keeps it for the same reason."""
+    from sd_db.database import transaction
+
     from . import home_assets as assets
 
     if set(payload) != {"id"}:
@@ -313,7 +385,13 @@ def delete(payload: dict):
 
     def write(connection):
         try:
-            return assets.delete_asset(connection, asset)
+            # One transaction, as `save`: a record the Koi view writes between the read and the delete keeps the row.
+            with transaction(connection):
+                current = assets.get_asset(connection, asset)
+                if held := _holds(current):
+                    return 409, {"error": f"{current['name']} holds {held}, and no other place keeps them. "
+                                          "Nothing was deleted."}
+                return assets.delete_asset(connection, asset)
         except assets.AssetRefused as refused:
             return 404, {"error": str(refused)}
 

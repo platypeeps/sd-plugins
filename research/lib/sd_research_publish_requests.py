@@ -44,7 +44,7 @@ from sd_research_publish_targets import (
     repo_links,
     source_url,
 )
-from sd_research_publish_text import soft_wraps_joined, source_text
+from sd_research_publish_text import local_path, soft_wraps_joined, source_text
 
 #: Where rows go: each target's data source id, a setting beside the two
 #: Notion folder ids. Never defaulted: an id belongs to one workspace.
@@ -297,6 +297,10 @@ def enqueue(repo: Path, docs: list[dict[str, Any]],
                 request = mirror_request(repo, home, cfg, target, rev, pages)
                 name = "%s.%s.%s.json" % (key, out or "doc", target["destination"])
                 path = QUEUE / name
+                refused = team_refusal(repo, cfg, request, path)
+                if refused:
+                    reports += ["mirror: %s: %s" % (out, line) for line in refused]
+                    continue
                 what = BY_NAME[target["destination"]].what
                 identity = mirror_identity(request, target, what)
                 digest = mirror_fingerprint(request, target, what)
@@ -328,11 +332,63 @@ def enqueue(repo: Path, docs: list[dict[str, Any]],
                     destination=target["destination"], identity=identity if isinstance(cfg.get("content"), str) else None))
                 reports.append(queued_report(out, target["target"], what, carried, reverted))
             except OSError as problem:  # one file's request held, named; the rest still queue (pack sd:7243 review)
-                reports.append("mirror: %s: the request was not written: %s; not queued"
-                               % (out, problem.strerror or problem))
+                reports.append("mirror: %s: %s: %s; not queued" % (out, NOT_WRITTEN, problem.strerror or problem))
         if not dry:
             prune_images()
     return reports
+
+
+def shown(request: dict[str, Any]) -> str:
+    """Every text of a request that its page shows a reader: the title, the
+    body, and the diagram the body no longer holds, whose title is the
+    image's caption and whose labels are drawn in the image."""
+    image = request.get("image") if isinstance(request.get("image"), dict) else {}
+    return "\n".join(str(text or "") for text in (request.get("title"), request.get("content"),
+                                                  image.get("caption"), image.get("svg")))
+
+
+#: The words of a team page's refusal that `exit_status` reads, so a render by hand that queued no team page exits 1.
+TEAM_REFUSED = "which a team page shows to readers who have no such folder"
+#: The words of a queue write that failed, which `exit_status` reads too: the line names the document.
+NOT_WRITTEN = "the request was not written"
+
+
+def team_refusal(repo: Path, cfg: dict[str, Any], request: dict[str, Any], pending: Path) -> list[str]:
+    """Why a team page does not get this request, as report lines; none for
+    a private page, or for a text with no `file://` link and no home-folder
+    path (`local_path`).
+
+    A team page's pointer line names no checkout path (pack sd:15813), and
+    every text the page shows (`shown`) is held to the same rule here. Refused, not rewritten: only the
+    writer knows what the reader gets in its place. The line is the source's
+    own, as the request's text has its soft wraps joined. A pending team
+    request of the document that holds one too is named and stays, as
+    `stale_requests` leaves one: a deletion could race a drain. So is one
+    whose diagram holds one, or whose diagram cannot be checked.
+    """
+    found = local_path(shown(request)) if request.get("scope") == "team" else None
+    if not found:
+        return []
+    src = str(cfg.get("src", "")).strip()
+    brief = isinstance(cfg.get("content"), str)
+    # The source's own line, where it has one: a title is the conf's, and a caption is the diagram's, unescaped.
+    at = local_path(cfg["content"] if brief else source_text(repo / src))
+    where = "%s line %d" % (request["source"] if brief else src, at[0]) if at else "the title or the diagram of %s" % (
+        request["source"] if brief else src)
+    lines = ["not queued: %s holds %s, %s. Name the file by its path in the repository" % (where, (at or found)[1], TEAM_REFUSED)]
+    held = load_record(pending)
+    if held.get("scope") == "team":
+        # A written request keeps its diagram's image and not the labels drawn in it (`drawn`). The same image as this
+        # request's has this request's labels; any other one was drawn from labels nothing here can read.
+        was, now = (r.get("image") if isinstance(r.get("image"), dict) else {} for r in (held, request))
+        same = bool(was) and was.get("sha256") == now.get("sha256")
+        if local_path(shown(held)) or (same and local_path(str(now.get("svg") or ""))):
+            lines.append("the pending request %s holds one too, and a drain would publish it. "
+                         "Delete it by hand with no drain running" % pending)
+        elif was and not same:
+            lines.append("the pending request %s holds an earlier diagram whose labels were not read, and a drain "
+                         "would publish it. Delete it by hand with no drain running" % pending)
+    return lines
 
 
 def wanted_targets(docs: list[dict[str, Any]], home: Path, channels: dict[str, dict[str, str]] | None

@@ -48,6 +48,7 @@ from sd_lib import BIN_ROOT, git_output, imports_agents
 # Imported, not spelled again: the two spellings split once already.
 from sd_research_publish import DASHBOARD_DIR, execute_conf
 from sd_research_publish_hook import HOOK, HOOK_TRIGGERS
+from sd_research_publish_text import LOCAL_VALUE
 
 
 def load_docs(repo):
@@ -289,8 +290,8 @@ SLOT = re.compile(r"<[^<>\n]+>")
 # What a repo legitimately writes where the template describes a value: the
 # mirror folder URL, the absolute path of a document, a `file:///` link. These
 # are the only substitutions the template invites that are not `<...>` slots,
-# and they are recognisable as values rather than as prose.
-LOCAL_VALUE = re.compile(r"https?://\S+|file:///\S+|/(?:Users|home|opt|srv|var|mnt)/\S+")
+# and they are recognisable as values rather than as prose: `LOCAL_VALUE`,
+# which a team mirror's refusal reads too (`sd_research_publish_text`).
 
 FENCE_LINE = re.compile(r"^\s*```")
 

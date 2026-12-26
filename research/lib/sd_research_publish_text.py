@@ -9,6 +9,33 @@ from typing import NamedTuple
 from sd_research_publish_targets import FENCE
 
 
+#: A value one machine or one site holds: a web address, a `file:` address (any case, with any number of slashes,
+#: with or without a host), an absolute path under a system root.
+#: The review reads it as a repo's own value in a template block; `local_path` reads its `file:` and home
+#: folder halves. A web address is matched whole, so `/home/` inside one is no path.
+#: `file:` inside a longer word or path (`logfile:x`, `src/file:12`) is no address; `file://` is one wherever it stands.
+#: A web address ends at a delimiter (`|`, `)`, `<`, `>`, a quote, a comma), so it hides no path that follows one.
+LOCAL_VALUE = re.compile(r"""https?://[^\s|)<>"',]+|(?i:file)://\S*|(?<![\w.~/-])(?i:file):\S+|/(?:Users|home|opt|srv|var|mnt)/\S+""")
+
+
+def local_path(text: str) -> tuple[int, str] | None:
+    """The first `file:` address or home-folder path in `text`: its line, counted from 1, and which of the two.
+
+    A team page's readers have no such folder, and the path shows them a user name. A path that starts inside a
+    longer one (`plugins/home/x`, `~/home/x`) is a relative path, and names no home folder.
+    """
+    for number, line in enumerate(text.split("\n"), 1):
+        for found in LOCAL_VALUE.finditer(line):
+            value, before = found.group(), line[max(found.start() - 1, 0):found.start()]
+            if value[:7].lower() == "file://":  # `FILE:///x` and `file://localhost/x` open the same local file
+                return number, "a `file://` link"
+            if value[:5].lower() == "file:":  # `file:/srv/x` and `file:x.md` open one too
+                return number, "a `file:` address"
+            if value.startswith(("/Users/", "/home/")) and not (before.isalnum() or before in tuple("._-~/")):
+                return number, "a home-folder path"
+    return None
+
+
 def source_text(path: Path) -> str:
     """The Markdown a request carries: the file's text as it stands now.
 

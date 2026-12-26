@@ -47,7 +47,7 @@ import time
 from pathlib import Path
 
 from sd_dashboard.realm_sweep import REAP_SECONDS, WITH_TOKEN, alive, claude_binary, write_record
-from sd_dashboard.sweep import DASHBOARD, _held, _since, spawn
+from sd_dashboard.sweep import DASHBOARD, lock_held, since, spawn
 
 #: The login run's shell: env.sh's PATH and the rest, but no CLAUDE_CODE_OAUTH_TOKEN. The setup token's
 #: user:inference scope disables Claude in Chrome, so claude signs in from the keychain (pack sd:7750).
@@ -244,7 +244,7 @@ def status(source: str, place: Path | None = None) -> dict:
         record = None
     except (OSError, ValueError) as error:
         record, out["error"] = None, f"{state / 'last.json'} did not read: {error}"
-    held = _held(state)
+    held = lock_held(state)
     if record:
         out.update({key: record.get(key, out[key]) for key in ("state", "phase", "reason", "started", "finished", "exit")})
         out["last_done"] = _last_done(record)
@@ -261,7 +261,7 @@ def status(source: str, place: Path | None = None) -> dict:
         began = (state / "lock").read_text(encoding="utf-8").strip()
     except OSError:
         began = ""
-    ours, theirs = _since(began), _since(out["started"])
+    ours, theirs = since(began), since(out["started"])
     if out["state"] != "running" and ours and (theirs is None or ours > theirs) and not out["error"]:
         out.update(state="failed", phase="", started=began, exit=None,
                    reason=f"the download started at {began} ended without a record of its own; see {out['log']}")

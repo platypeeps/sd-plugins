@@ -43,7 +43,7 @@ def _state(environ, now: datetime):
     from sd_dashboard import notes_screen
 
     try:
-        module = notes_screen._mail_intake()
+        module = notes_screen.mail_intake()
     except (OSError, ImportError, SyntaxError, RuntimeError) as error:
         return {}, None, None, f"cannot load local-mail-intake: {error}"
     conf_path, state_dir = module.paths(environ)

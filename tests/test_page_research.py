@@ -33,6 +33,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from tests.research_support import PACK, PLUGIN, Plugged, loaded, screens  # first: it puts the core on the path
@@ -59,14 +60,6 @@ COMMANDS = [
     ["research.render", "research project", "Render", "r", "safe"],
     ["research.review", "research project", "Review", "v", "safe"],
     ["research.start", "research request", "Run", "r", "undo"],
-    ["experiment.create", "research page", "Draft experiment", None, "safe"],
-    ["experiment.refresh", "research page", "Refresh experiments", None, "safe"],
-    ["experiment.attach", "research project", "Attach experiment", None, "safe"],
-    ["experiment.status", "research project", "Draft status update", None, "safe"],
-    ["experiment.make", "research project", "Make experiment", None, "safe"],
-    ["experiment.apply", "research project", "Apply draft", None, "safe"],
-    ["research.deck", "research project", "Build deck", None, "safe"],
-    ["research.slides", "research project", "Import to Slides", None, "safe"],
     ["source.adversarial-review", "research source", "Adversarial review", None, "safe"],
 ]
 
@@ -625,6 +618,30 @@ class TheDocument(ScreenCase):
         self.assertEqual((beta["render"]["s"], beta["dirs"]), ("unknown", None))
         self.assertEqual(beta["conf"], "research.conf.py computes its data; run sd-research-kit render once to write docs/dashboard/research.json")
 
+    def test_each_project_of_the_board_carries_the_area_of_its_checkout(self):
+        """sd:15772: the rail's Area pick filters the board by each project's `area`, which the page's read asks the
+        core's `placer` for by the checkout's path. A board that did not read names no project and asks for none."""
+        pages, _, _ = loaded()
+        read = next(api.read for page in pages if page.routes[0] == "/research" for api in page.api if api.path == "/api/research/page")
+        board = {"error": "", "projects": [{"key": "research/alpha", "path": "~/repos/research/alpha"},
+                                           {"key": "group/gamma", "path": "~/repos/group/gamma"}, {"key": "bare"}]}
+        asked = []
+
+        def placer(connection):
+            self.assertIs(connection, self.connection)
+            return lambda repo=None: asked.append(repo) or ("acme" if repo and "/group/" in repo else "personal")
+
+        with mock.patch("sd_dashboard.places.placer", placer):
+            with mock.patch.object(screens.research_screen, "document", return_value=board) as document:
+                doc = read(SimpleNamespace(connection=self.connection, now=NOW))
+            self.assertEqual(document.call_args.kwargs, {"now": NOW})
+            self.assertEqual([(p["key"], p["area"]) for p in doc["projects"]],
+                             [("research/alpha", "personal"), ("group/gamma", "acme"), ("bare", "personal")])
+            self.assertEqual(asked, ["~/repos/research/alpha", "~/repos/group/gamma", None])
+            with mock.patch.object(screens.research_screen, "document", return_value={"error": "over budget", "projects": []}):
+                self.assertEqual(read(SimpleNamespace(connection=self.connection, now=NOW)), {"error": "over budget", "projects": []})
+        self.assertEqual(len(asked), 3)
+
     def test_a_ledger_is_served_only_for_a_research_checkout(self):
         checkout(self.root, "research/alpha", registry=REGISTRY)
         (self.root / "research" / "plain").mkdir()
@@ -784,15 +801,14 @@ class ThePage(Plugged, BrowserSession):
 SHELL_MORE = r"""
 window.shell.row = () => ROW; window.shell.setContext = () => {}; OUT.urls = []; window.shell.url = q => OUT.urls.push(q);
 OUT.views = []; OUT.counts = {}; function clearTimeout() {}
-window.shell.view = { show: id => OUT.views.push(id), count: (id, n) => { OUT.counts[id] = n; }, current: () => null };
+window.shell.view = Object.assign({}, window.shell.view, { show: id => OUT.views.push(id), count: (id, n) => { OUT.counts[id] = n; }, current: () => null });
 var ROW = null;
 """
 
 
 def ledger_reads(out):
-    """The page's reads less each selected project's experiment link (sd:5296) and the last deck run (pack sd:5525),
-    which `TheScript` tests on their own."""
-    return [path for path in out["gets"] if not path.startswith("/api/research/experiments?") and path not in ("/api/research/deck/status", "/api/research/slides/status")]
+    """The page's reads less the last deck run (pack sd:5525), which `TheScript` tests on its own."""
+    return [path for path in out["gets"] if path != "/api/research/deck/status"]
 
 
 def project(key, label, render, *, conf=None, docs=None, dirs=None):
@@ -960,24 +976,24 @@ shellRun(cmd('research.render'), C.get('research/beta')); await flush(); await f
                      f" : path === '/api/research/deck/{run['id']}' ? POLLS.shift() : [404, {{ error: 'none' }}])")
 
     def test_a_render_shows_on_its_rows_while_it_runs_and_a_failed_one_redraws_them_with_its_reason(self):
-        """sd:7273: Render pressed in Details: the board's row, the Experiments row and Details say the run goes; once it
-        fails, the board is read again and each says why."""
+        """sd:7273: Render pressed in Details: the board's row and Details say the run goes; once it fails, the board is
+        read again and each says why. The Experiments row left with its view (sd:15772)."""
         reason = "sd-research-kit render exited 1: dashboard: no command by hand has executed this research.conf.py"
         run, answer = self.render_answer([])
         failed = {**run, "state": "failed", "reason": reason, "finished": NOW}
         out = self.run_page(f"""window.TIMERS = []; setTimeout = f => {{ TIMERS.push(f); return TIMERS.length; }};
 select('research/alpha', true); shellRun(cmd('research.render'), C.get('research/alpha')); await flush();
-R.rowRun = ELS.rows.html; R.xpRun = ELS['xp-rows'].html; R.detRun = ELS.details.html;
+R.rowRun = ELS.rows.html; R.detRun = ELS.details.html;
 POLLS.push([200, {json.dumps(failed)}]); TIMERS.shift()(); await flush(); await flush();
-R.rows = ELS.rows.html; R.xp = ELS['xp-rows'].html; R.det = ELS.details.html; R.left = TIMERS.length;""", answer=answer)
+R.rows = ELS.rows.html; R.det = ELS.details.html; R.left = TIMERS.length;""", answer=answer)
         r, row = out["R"], (lambda html: re.search(r'<tr data-id="research/alpha".*?</tr>', html, re.S).group(0))
         going = f"◌</span> Rendering: run {run['id']} is queued"
-        for name in ("rowRun", "xpRun", "detRun"):
+        for name in ("rowRun", "detRun"):
             self.assertIn(going, row(r[name]) if name != "detRun" else r[name], name)
         self.assertEqual(out["gets"].count("/api/research/page"), 2, "a failed render reads the board again")
         self.assertIn("read again", row(r["rows"]))
         said = f"■</span> Last render failed: {reason}"
-        for name in ("rows", "xp", "det"):
+        for name in ("rows", "det"):
             html = row(r[name]) if name != "det" else r[name]
             self.assertIn(said, html, name)
             self.assertNotIn("Rendering:", html, name)
@@ -1004,28 +1020,13 @@ TIMERS.shift()(); await flush(); await flush(); R.rows = ELS.rows.html; R.left =
         self.assertIn(["Rendered · Alpha", False], out["toasts"])
         self.assertEqual(r["left"], 0)
 
-    def test_make_experiment_drafts_one_for_the_rows_project_and_is_off_when_linked(self):
-        # sd:5662: a project row and its Details turn the project into an experiment: a draft create naming the project.
-        out = self.run_page("""const beta = C.get('research/beta');
-R.row = ELS.rows.html.includes('Make experiment'); R.on = cmd('experiment.make').when(beta); R.brief = cmd('experiment.make').when({ ...beta, experiment: { state: 'Running' } });
-FIELD_VALUES = { description: 'Tail sampling keeps the slow spans' }; shellRun(cmd('experiment.make'), beta); await flush();""")
-        self.assertTrue(out["R"]["on"])
-        # A project with a status brief is an experiment already: no Make on its row.
-        self.assertEqual(out["R"]["brief"], "already an experiment: it has a status brief")
-        self.assertEqual([p[:2] for p in out["posts"]], [["/api/research/experiments/act", {"verb": "draft", "action": "create",
-                          "description": "Tail sampling keeps the slow spans", "project": "research/beta"}]])
-        linked = self.run_page("PAGE_LIST.select('research/beta'); await flush(); R.on = cmd('experiment.make').when(C.get('research/beta'));",
-                               answer=self.experiments({"link": {"page": "2" * 32, "title": "Trace budgets"}}))
-        self.assertEqual(linked["R"]["on"], "already linked to an experiment")
-
-    def test_read_again_reads_the_board_the_ledgers_and_the_experiment_link_again(self):
-        # sd:5638: a refresh on the page reads every table behind it again.
+    def test_read_again_reads_the_board_and_the_ledgers_again_and_no_experiment_link(self):
+        # sd:5638: a refresh on the page reads every table behind it again. sd:15772: the experiment link is Mezmo's read.
         out = self.run_page("PAGE_LIST.select('research/beta'); await flush(); const before = OUT.gets.length;"
-                            " window.PAGE_AGAIN.run(); await flush(); R.after = OUT.gets.slice(before);",
-                            answer=self.experiments({}))
-        self.assertIn("/api/research/page", out["R"]["after"])
-        self.assertTrue(any(g.startswith("/api/research/experiments?project=research%2Fbeta") for g in out["R"]["after"]))
-        self.assertTrue(any(g.startswith("/api/research/research/beta") for g in out["R"]["after"]))
+                            " window.PAGE_AGAIN.run(); await flush(); R.after = OUT.gets.slice(before); R.title = window.PAGE_AGAIN.title;")
+        self.assertEqual(sorted(out["R"]["after"]), ["/api/research/page", "/api/research/research/beta"])
+        self.assertEqual(out["R"]["title"], "Read the checkouts, the selected project's ledgers again")
+        self.assertEqual([g for g in out["gets"] if "experiments" in g or "slides" in g], [])
 
     def test_run_files_the_research_request_and_undo_cancels_it(self):
         """sd:5887: Run files the task the line names through /api/items, as Capture does; Undo cancels it.
@@ -1128,7 +1129,6 @@ R.start = ELS['shift-hint'].html;""")
     def test_the_first_row_is_selected_and_its_ledger_is_read_and_drawn(self):
         out = self.run_page("R.reader = ELS.reader.html; R.claims = ELS.claims.html; R.det = ELS.details.html; R.tally = ELS['reader-tally'].html;")
         self.assertEqual(ledger_reads(out), ["/api/research/page", "/api/research/research/beta"])
-        self.assertIn("/api/research/experiments?project=research%2Fbeta", out["gets"])
         reader = out["R"]["reader"]
         self.assertIn("SOURCES.md", reader)
         self.assertIn("Spec release — bold code", reader)
@@ -1366,10 +1366,10 @@ R.after = ELS.claims.html;""", answer=answer)
         self.assertIn("6 of 8 claims shown.", out["R"]["after"])
         self.assertEqual(len(re.findall(r'<li class="claim"', out["R"]["after"])), 6)
 
-    def test_the_page_has_four_views_and_the_selected_project_carries_across_them(self):
+    def test_the_page_has_three_views_and_the_selected_project_carries_across_them(self):
         # sd:5064 operator request: Projects | Sources | Claim map tabs, through the shell's view switch.
         page = RESEARCH_HTML
-        self.assertEqual(re.findall(r'<section id="view-([a-z]+)"', page), ["projects", "sources", "claims", "experiments"])
+        self.assertEqual(re.findall(r'<section id="view-([a-z]+)"', page), ["projects", "sources", "claims"])
         out = self.run_page("""R.declared = window.PAGE_VIEWS.map(v => [v.id, v.label]);
 R.start = OUT.views.slice(); PAGE_LIST.select('research/alpha'); PAGE_LIST.select('research/beta'); await flush();
 R.selecting = OUT.views.slice(); R.counts = Object.assign({}, OUT.counts); R.for = [ELS['reader-for'].textContent, ELS['claims-for'].textContent];
@@ -1378,15 +1378,62 @@ R.afterClaim = OUT.views.slice(); R.lit = ELS.reader.html;
 (ELS.reader.listeners.click || []).forEach(f => f({ target: { closest: s => s === '[data-cites]' ? { dataset: { cites: '0' } } : null } }));
 R.afterSource = OUT.views.slice(); R.litClaims = ELS.claims.html;""")
         r = out["R"]
-        self.assertEqual(r["declared"], [["projects", "Projects"], ["sources", "Sources"], ["claims", "Claim map"], ["experiments", "Experiments"]])
+        # sd:15772: Experiments is a view of the Mezmo page.
+        self.assertEqual(r["declared"], [["projects", "Projects"], ["sources", "Sources"], ["claims", "Claim map"]])
         # Selecting a project stays on Projects; the panels name it.
         self.assertEqual((r["start"], r["selecting"]), ([], []))
         self.assertEqual(r["for"], ["", "· 2 claims"])  # the project is named by each head's picker (sd:5747)
-        self.assertEqual(r["counts"], {"experiments": 0, "sources": 3, "claims": 2})
+        self.assertEqual(r["counts"], {"sources": 3, "claims": 2})
         self.assertEqual(r["afterClaim"], ["sources"])
         self.assertEqual(re.findall(r'<li class="src" data-i="(\d+)"[^>]*data-lit', r["lit"]), ["1"])
         self.assertEqual(r["afterSource"], ["sources", "claims"])
         self.assertEqual(re.findall(r'<li class="claim" data-c="(\d+)"[^>]*data-lit', r["litClaims"]), ["0"])
+
+    def test_the_area_pick_narrows_the_board_and_both_project_pickers_and_counts_each_area(self):
+        """sd:15772: the page takes the rail's Area pick (`PAGE_AREAS`). The board and the Sources and Claim map pickers
+        list the projects `shell.view.inArea` keeps; each area's count goes beside its name, whatever the pick; and a
+        pick made later redraws all three and moves the selection off a row it hid."""
+        for row, area in zip(self.doc["projects"], ("acme", "personal", "acme")):
+            row["area"] = area
+        self.assertEqual([p["key"] for p in self.doc["projects"]], ["research/alpha", "research/beta", "group/gamma"])
+        ids, options = r'<tr data-id="([^"]+)"', r'<option value="([^"]*)"'
+        out = self.run_page("""window.shell.reconcile = o => { const keys = visible().map(p => p.key);
+  if (!keys.includes(o.current)) { if (keys.length) o.select(keys[0]); else o.clear(); } };
+window.SHELL_AREAS = [{ id: 'personal', label: 'Personal' }, { id: 'acme', label: 'Acme' }];
+R.page = window.PAGE_AREAS; R.all = ELS.rows.html; R.allPick = ELS['reader-pick'].html; R.counts = OUT.areaCounts.projects; R.before = selected;
+shell.view.areaSet('acme'); await flush();
+R.rows = ELS.rows.html; R.reader = ELS['reader-pick'].html; R.claims = ELS['claims-pick'].html; R.after = selected;
+R.again = OUT.areaCounts.projects; R.picked = OUT.picked;""")
+        r = out["R"]
+        self.assertIs(r["page"], True)
+        self.assertEqual(re.findall(ids, r["all"]), ["research/beta", "group/gamma", "research/alpha"])
+        self.assertEqual(re.findall(options, r["allPick"]), ["research/alpha", "research/beta", "group/gamma"])
+        self.assertEqual(r["counts"], {"all": 3, "acme": 2, "personal": 1})
+        self.assertEqual(r["picked"], ["acme"])
+        self.assertEqual(re.findall(ids, r["rows"]), ["group/gamma", "research/alpha"])
+        for name in ("reader", "claims"):
+            self.assertEqual(re.findall(options, r[name]), ["research/alpha", "group/gamma"], name)
+        self.assertEqual((r["before"], r["after"]), ("research/beta", "group/gamma"))
+        self.assertEqual(r["again"], {"all": 3, "acme": 2, "personal": 1}, "the counts are of every project, not of the pick")
+        # The pick the page kept opens the board on it.
+        out = self.run_page("R.rows = ELS.rows.html;", row="null; var KEPT_AREA = 'personal'")
+        self.assertEqual(re.findall(ids, out["R"]["rows"]), ["research/beta"])
+
+    def test_a_project_with_a_status_brief_links_its_experiment_on_mezmo(self):
+        """sd:15772: the experiment, its deck and its Slides import are the Mezmo page's; Details link that row there,
+        and draw no Deck or Experiment section of their own."""
+        doc = self.experiment_board()
+        answer = f"(path) => path === '/api/research/page' ? [200, {doc}] : [404, {{ error: 'none' }}]"
+        out = self.run_page("select('research/alpha', false); R.det = ELS.details.html; select('group/gamma', false); R.none = ELS.details.html;",
+                            answer=answer)
+        self.assertIn('<p class="why"><a href="/mezmo?row=research%2Falpha#view=experiments">Its experiment, deck and Slides</a> are on Mezmo.</p>',
+                      out["R"]["det"])
+        self.assertNotIn("/mezmo", out["R"]["none"])
+        for gone in ("<h3>Deck</h3>", "<h3>Experiment</h3>"):
+            self.assertNotIn(gone, out["R"]["det"])
+        for gone in ("view-experiments", "xp-rows", "refresh-exp", "draft-exp"):
+            self.assertNotIn(f'id="{gone}"', RESEARCH_HTML)
+        self.assertNotRegex(RESEARCH_JS, r"/api/research/(experiments|slides)")
 
     def experiment_board(self):
         """Alpha keeps a stale brief with three asks and a deck.json, beta an unread one; gamma keeps none."""
@@ -1398,75 +1445,6 @@ R.afterSource = OUT.views.slice(); R.litClaims = ELS.claims.html;""")
                                  "asks_total": 3}
         rows[1]["experiment"] = {"error": "30-brief/BRIEF-status.md exceeds the bounded read size.", "deck": False, "built": ""}
         return json.dumps(self.doc)
-
-    def test_experiments_lists_each_status_brief_with_its_state_staleness_asks_and_links(self):
-        """pack sd:5525: one row per brief; a stale Updated day and an unread brief each say so; each row has its action."""
-        doc = self.experiment_board()
-        answer = (f"(path, body) => path === '/api/research/page' ? [200, {doc}] : path === '/api/research/deck/status' ? [200, {{ run: null }}]"
-                  " : [404, { error: 'No research checkout at this address.' }]")
-        out = self.run_page("""window.shell.commands.rowActions = (id, o) => mk`<span data-for="${id}" data-icons="${String(!!o?.icons)}"></span>`; renderExperiments();
-R.rows = ELS['xp-rows'].html; R.tally = ELS['xp-tally'].html;""", answer=answer)
-        rows, r = re.findall(r'<tr data-id="([^"]+)"', out["R"]["rows"]), out["R"]
-        self.assertEqual(rows, ["research/alpha", "research/beta"])
-        self.assertIn('<td class="g g-caution" title="waiting">', r["rows"])
-        self.assertIn("Waiting on review", r["rows"])
-        self.assertIn("stale: over 7 days", r["rows"])
-        self.assertIn("<b>Owners</b>: Review #1", r["rows"])
-        self.assertIn("1 more in the brief", r["rows"])
-        self.assertNotIn("Run it", r["rows"])
-        self.assertIn('href="https://example.test/exp/2"', r["rows"])
-        self.assertIn('href="https://example.test/deck"', r["rows"])
-        self.assertIn("deck.json ●, no deck built yet", r["rows"])
-        self.assertIn("The status brief was not read: 30-brief/BRIEF-status.md exceeds the bounded read size.</span>", r["rows"])
-        self.assertEqual(re.findall(r'<td class="acts"><span data-for="([^"]+)" data-icons="true">', r["rows"]), ["research/alpha", "research/beta"])
-        # The tally counts briefs, stale ones and asks; there is no deck count and no run line above the ledger.
-        self.assertEqual(re.findall(r"<span>([^<]+)</span>", r["tally"]), ["2 briefs", "1 stale", "3 asks"])
-        self.assertNotIn("xp-run", RESEARCH_HTML)
-        self.assertEqual(out["counts"]["experiments"], 2)
-        # The page's filter field reaches this ledger by the board's words.
-        out = self.run_page("R.rows = ELS['xp-rows'].html;", answer=answer, search="?q=beta")
-        self.assertEqual(re.findall(r'<tr data-id="([^"]+)"', out["R"]["rows"]), ["research/beta"])
-
-    def test_build_deck_posts_the_rows_checkout_follows_the_run_and_links_the_deck_it_wrote(self):
-        """pack sd:5525: a row's Build deck queues `sd-research-kit deck` in its checkout, as Publish now queues a drain; once
-        the run is done the board is read again and the row links the built deck."""
-        doc = self.experiment_board()
-        built = json.loads(doc)
-        built["projects"][0]["experiment"]["built"] = NOW
-        run = {"id": "deck-20260906T120000Z", "state": "queued", "reason": None, "repo": "research/alpha",
-               "out": "/r/alpha/docs/dashboard/deck.pptx", "started": NOW, "finished": None}
-        done = {**run, "state": "done", "finished": NOW}
-        answer = (f"(path, body) => path === '/api/research/page' ? [200, (BOARDS = (typeof BOARDS === 'number' ? BOARDS : 0) + 1) > 1 ? {json.dumps(built)} : {doc}]"
-                  f" : path === '/api/research/deck' ? [202, {json.dumps(run)}] : path === '/api/research/deck/status' ? [200, {{ run: null }}]"
-                  f" : path === '/api/research/deck/{run['id']}' ? [200, {json.dumps(done)}] : [404, {{ error: 'No research checkout at this address.' }}]")
-        out = self.run_page("""const o = C.get('research/alpha'), c = cmd('research.deck');
-R.when = c.when(o); R.primary = !!c.primary; R.cli = c.cli(o); R.icon = c.icon; shellRun(c, o); await flush(); await flush(); await flush();
-R.rows = ELS['xp-rows'].html; R.after = c.when(C.get('research/alpha'));""", answer=answer)
-        r = out["R"]
-        self.assertEqual((r["when"], r["primary"], r["icon"]), (True, False, "file-text"))
-        self.assertEqual(r["cli"], "cd ~/'repos/research/alpha' && sd-research-kit deck")
-        self.assertEqual([p[:2] for p in out["posts"]], [["/api/research/deck", {"repo": "research/alpha"}]], out["toasts"])
-        self.assertIn(f"/api/research/deck/{run['id']}", out["gets"])
-        self.assertEqual(out["gets"].count("/api/research/page"), 2)
-        self.assertIn('<a href="/research/deck/research/alpha" download>deck.pptx</a>', r["rows"])
-        self.assertIn(["Deck built · research/alpha", False], out["toasts"])
-        self.assertIs(r["after"], True)
-
-    def test_an_experiments_details_offer_build_deck_and_import_to_slides(self):
-        # sd:5747: the selected experiment's Details carry its deck line, and its one Act bar holds Build deck and Import to Slides.
-        doc = self.experiment_board()
-        answer = (f"(path, body) => path === '/api/research/page' ? [200, {doc}] : path === '/api/research/deck/status' ? [200, {{ run: null }}]"
-                  " : [404, { error: 'No research checkout at this address.' }]")
-        out = self.run_page("window.shell.commands.bar = id => mk`<div data-bar=\"${id}\"></div>`;"
-                            " select('research/alpha', false); R.det = ELS.details.html; select('group/gamma', false); R.none = ELS.details.html;",
-                            answer=answer)
-        det = out["R"]["det"]
-        self.assertIn("<h3>Deck</h3>", det)
-        self.assertIn("deck.json ●, no deck built yet", det)
-        self.assertEqual(det.count('<div data-bar="research/alpha"></div>'), 1)
-        cmds = self.run_page("R.on = C.commands ? 1 : 0; R.deck = cmd('research.deck').on; R.slides = cmd('research.slides').on;", answer=answer)["R"]
-        self.assertEqual((cmds["deck"], cmds["slides"]), ("research project", "research project"))
-        self.assertNotIn("<h3>Deck</h3>", out["R"]["none"])
 
     def test_sources_and_claim_map_pick_their_project_in_their_heads(self):
         # sd:5747: both views name their project in a picker; changing it selects that project without leaving the view.
@@ -1480,77 +1458,6 @@ R.sel = selected; R.after = ELS['claims-pick'].html;""")
         self.assertEqual(r["sel"], "research/beta")
         self.assertIn('<option value="research/beta" selected>Beta</option>', r["after"])
 
-    def test_experiment_actions_sit_in_the_experiments_head_as_other_pages_place_view_actions(self):
-        # sd:5747 moved Draft to the tab; operator 2026-11-01: both actions in the section head's tools, as Watches and Briefs.
-        page = RESEARCH_HTML
-        xp = page[page.index('<section id="view-experiments"'):]
-        head = xp[:xp.index("<table")]
-        toolbar = page[:page.index('<section id="view-projects"')]
-        tools = head[head.index('<div class="tools">'):]
-        for button in ('id="refresh-exp"', 'id="draft-exp"'):
-            self.assertIn(button, tools)
-            self.assertNotIn(button, toolbar)
-        self.assertNotIn("btn quiet sm", tools)
-
-    def test_build_deck_is_off_without_a_deck_json_and_while_a_run_builds(self):
-        # The poll's first read fails, which is not known, not settled; the stand-in's timers fire at once, so the second answers.
-        doc = self.experiment_board()
-        running = {"id": "deck-20260906T120000Z", "state": "running", "repo": "research/alpha", "out": "/x.pptx", "started": NOW}
-        answer = (f"(path, body) => path === '/api/research/page' ? [200, {doc}] : path === '/api/research/deck/status' ? [200, {{ run: {json.dumps(running)} }}]"
-                  f" : path !== '/api/research/deck/{running['id']}' ? [404, {{ error: 'none' }}]"
-                  f" : (POLLS = (typeof POLLS === 'number' ? POLLS : 0) + 1) < 2 ? [503, {{ error: 'unread' }}] : [200, {json.dumps({**running, 'state': 'failed', 'reason': 'the kit exited 1'})}]")
-        out = self.run_page("""R.rows = ELS['xp-rows'].html; R.beta = cmd('research.deck').when(C.get('research/beta'));
-R.alpha = cmd('research.deck').when(C.get('research/alpha'));""", answer=answer)
-        self.assertIn("Last build failed: the kit exited 1", out["R"]["rows"])
-        self.assertIn("no deck.json: Build deck is off", out["R"]["rows"])
-        self.assertEqual(out["gets"].count("/api/research/deck/deck-20260906T120000Z"), 2)
-        self.assertEqual(out["R"]["beta"], "this checkout keeps no 30-brief/deck.json")
-        self.assertIs(out["R"]["alpha"], True)
-        # While a run builds, every row's action is off and names it.
-        answer = f"(path, body) => path === '/api/research/page' ? [200, {doc}] : [200, {{ run: null }}]"
-        out = self.run_page(f"""setTimeout = () => 0; followBuild({{ ...{json.dumps(running)}, unread: 'unread' }}, false);
-R.when = cmd('research.deck').when(C.get('research/alpha')); R.rows = ELS['xp-rows'].html;""", answer=answer)
-        self.assertEqual(out["R"]["when"], "run deck-20260906T120000Z is building research/alpha's deck")
-        self.assertIn("Building: run deck-20260906T120000Z is running; its state was not read: unread", out["R"]["rows"])
-
-    def test_import_to_slides_posts_the_rows_checkout_and_links_the_slides_file(self):
-        """#25693 option A: a built deck goes to Slides through workspace-mcp; the row links the file and says when the deck
-        changed since; the action is off with no built deck or while workspace-mcp does not answer."""
-        board = json.loads(self.experiment_board())
-        board["projects"][0]["experiment"]["built"] = NOW
-        ready = {"ready": True, "why": "", "imports": {}}
-        slides = {"id": "p-1", "link": "https://docs.google.com/presentation/d/p-1/edit", "built": NOW, "imported": NOW}
-        answer = (f"(path, body) => path === '/api/research/page' ? [200, {json.dumps(board)}] : path === '/api/research/slides/status' ? [200, {json.dumps(ready)}]"
-                  f" : path === '/api/research/slides' ? [200, {json.dumps({'slides': slides, 'reused': False, 'replaces': None})}] : [200, {{ run: null }}]")
-        out = self.run_page("""const c = cmd('research.slides'), o = C.get('research/alpha');
-R.when = c.when(o); R.beta = c.when(C.get('research/beta')); R.ask = c.askFirst; R.before = ELS['xp-rows'].html;
-R.said = await c.run(o); R.rows = ELS['xp-rows'].html;
-SLIDES.imports['research/alpha'] = { ...SLIDES.imports['research/alpha'], built: '2026-09-01T00:00:00Z' }; renderExperiments(); R.older = ELS['xp-rows'].html;
-SLIDES = { ready: false, why: 'workspace-mcp at http://127.0.0.1:8083/mcp did not answer: refused', imports: {} }; R.down = c.when(o);""", answer=answer)
-        r = out["R"]
-        self.assertEqual((r["when"], r["ask"]), (True, True))
-        self.assertEqual(r["beta"], "no deck is built: press Build deck first")
-        self.assertNotIn("docs.google.com", r["before"])
-        self.assertEqual([p[:2] for p in out["posts"]], [["/api/research/slides", {"repo": "research/alpha"}]])
-        self.assertEqual(r["said"], "Imported to Slides · Alpha")
-        self.assertIn('href="https://docs.google.com/presentation/d/p-1/edit"', r["rows"])
-        self.assertIn("current deck", r["rows"])
-        self.assertIn("an older deck: import again", r["older"])
-        self.assertEqual(r["down"], "workspace-mcp at http://127.0.0.1:8083/mcp did not answer: refused")
-
-    def test_import_to_slides_says_a_changed_deck_updated_the_same_file(self):
-        """sd:5761: a changed deck replaces its Slides file's content in place; the confirm and the answer say so."""
-        board = json.loads(self.experiment_board())
-        board["projects"][0]["experiment"]["built"] = NOW
-        ready = {"ready": True, "why": "", "imports": {}}
-        slides = {"id": "p-1", "link": "https://docs.google.com/presentation/d/p-1/edit", "built": NOW, "imported": NOW}
-        answer = (f"(path, body) => path === '/api/research/page' ? [200, {json.dumps(board)}] : path === '/api/research/slides/status' ? [200, {json.dumps(ready)}]"
-                  f" : path === '/api/research/slides' ? [200, {json.dumps({'slides': slides, 'reused': False, 'updated': True, 'replaces': None})}] : [200, {{ run: null }}]")
-        out = self.run_page("""const c = cmd('research.slides'), o = C.get('research/alpha');
-R.consequence = c.consequence(o); R.said = await c.run(o);""", answer=answer)
-        self.assertEqual(out["R"]["said"], "Updated in Slides · Alpha: same file and link")
-        self.assertIn("a changed one replaces that file's content, keeping its link and sharing", out["R"]["consequence"])
-
     def test_sources_and_claim_map_send_the_viewer_to_projects_when_none_is_selected(self):
         out = self.run_page("""ANSWER = () => [500, { error: 'boom' }]; await load(); await flush();
 R.reader = ELS.reader.html; R.claims = ELS.claims.html; R.counts = Object.assign({}, OUT.counts);
@@ -1558,103 +1465,20 @@ R.reader = ELS.reader.html; R.claims = ELS.claims.html; R.counts = Object.assign
 R.views = OUT.views.slice();""")
         for panel in ("reader", "claims"):
             self.assertIn('No project is selected. <button class="linkbtn" type="button" data-view="projects">Pick one in Projects</button>.', out["R"][panel])
-        self.assertEqual(out["R"]["counts"], {"experiments": None, "sources": None, "claims": None})
+        self.assertEqual(out["R"]["counts"], {"sources": None, "claims": None})
         self.assertEqual(out["R"]["views"], ["projects"])
 
     def test_a_dead_page_session_says_reload_not_reselect(self):
-        # sd:5664: after a restart the experiment read answered 403 and the page said "Reselect the project to retry",
-        # which reads again with the same dead session. The server's refusal says to reload; the page adds nothing.
+        # sd:5664: after a restart a read answered 403 and the page said "Reselect the project to retry", which reads
+        # again with the same dead session. The server's refusal says to reload; the page adds nothing.
         gone = "Reload the page to read Research: its session ended, as it does after an hour or when the dashboard restarts."
         answer = (f"(path) => path === '/api/research/page' ? [200, {json.dumps(self.doc)}]"
-                  f" : path === '/api/research/research/beta' ? [403, {{ error: {json.dumps(gone)} }}]"
-                  f" : path.startsWith('/api/research/experiments') ? [403, {{ error: {json.dumps(gone)} }}] : [404, {{ error: 'No such' }}]")
-        out = self.run_page("PAGE_LIST.select('research/beta'); await flush(); R.det = ELS.details.html; R.claims = ELS.claims.html;",
+                  f" : path === '/api/research/research/beta' ? [403, {{ error: {json.dumps(gone)} }}] : [404, {{ error: 'No such' }}]")
+        out = self.run_page("PAGE_LIST.select('research/beta'); await flush(); R.reader = ELS.reader.html; R.claims = ELS.claims.html;",
                             answer=answer)
-        self.assertIn("Reload the page to read Research", out["R"]["det"])
-        self.assertNotIn("Reselect the project", out["R"]["det"] + out["R"]["claims"])
-
-    def experiments(self, doc):
-        """The answer with `/api/research/experiments` for beta as `doc` (screens.research_experiments.document's shape)."""
-        base = {"read": NOW, "running": "", "source": "u",
-                "problems": {"source": ""}, "cache": None, "cache_error": "", "runs": [],
-                "runs_error": "", "project": "research/beta", "link": None, "link_error": ""}
-        return (f"(path, body) => path === '/api/research/page' ? [200, {json.dumps(self.doc)}]"
-                f" : path === '/api/research/research/beta' ? [200, {json.dumps(self.ledger)}]"
-                f" : path === '/api/research/experiments?project=research%2Fbeta' ? [200, {json.dumps({**base, **doc})}]"
-                " : path === '/api/research/experiments/act' ? [202, { run: '20261019-170000-000001', started: 'x' }]"
-                " : [404, { error: 'no' }]")
-
-    def test_apply_shows_the_draft_it_writes_asks_first_and_posts_the_drafts_hash(self):
-        # sd:5296: a finished status draft waits for Apply; the confirm shows the old and new section before anything is sent.
-        draft = {"before": {"section": "2026-10-01 started", "status": "Todo"},
-                 "after": {"section": "2026-10-19 ran the probe. 2026-10-01 started", "status": "In Progress"}, "entry": "ran"}
-        run = {"run": "20261019-160000-000001", "verb": "draft", "action": "status", "project": "research/beta", "state": "done",
-               "reason": "RESULT: ok", "log": "/s/run.log", "fingerprint": "f" * 64, "draft": draft}
-        answer = self.experiments({"link": {"page": "1" * 32, "data_source": "u", "url": "https://example.test/x", "title": "Span sampling"},
-                                   "cache": {"read": NOW, "source": "u", "current": True, "rows": [{"page": "1" * 32, "title": "Span sampling", "stage": "Running", "status": "Todo"}]},
-                                   "runs": [run]})
-        out = self.run_page("""PAGE_LIST.select('research/beta'); await flush(); const o = C.get('research/beta');
-R.section = ELS.details.html; R.on = cmd('experiment.apply').when(o); R.shows = cmd('experiment.apply').consequence(o);
-shellRun(cmd('experiment.apply'), o); await flush();""", answer=answer)
-        self.assertIn('href="https://example.test/x"', out["R"]["section"])
-        self.assertIn("Stage</dt><dd>Running · Status Todo", out["R"]["section"])
-        self.assertIn("Waiting for Apply: the status update drafted 2026-10-19 16:00 UTC", out["R"]["section"])
-        self.assertTrue(out["R"]["on"])
-        self.assertIn("Now: “2026-10-01 started”. After: “2026-10-19 ran the probe. 2026-10-01 started”. Status Todo becomes In Progress.",
-                      out["R"]["shows"])
-        self.assertEqual(out["confirms"], ["experiment.apply"])
-        self.assertEqual(out["posts"], [["/api/research/experiments/act", {"verb": "apply", "run": run["run"], "fingerprint": "f" * 64,
-                                                                       "recreate": False}, 64]])
-
-    def test_the_apply_confirm_shows_the_whole_draft_and_apply_posts_only_the_draft_it_showed(self):
-        # sd:5296: the confirm shows every field Apply writes, and Apply posts the draft that confirm showed, never a newer one.
-        create = {"title": "Trace budgets", "problem": "Budgets drift.", "body": "## Hypothesis\nTail."}
-        done = {"verb": "draft", "project": "research/beta", "state": "done", "reason": "RESULT: ok", "log": "/s/run.log"}
-        linked = {"page": "1" * 32, "data_source": "u", "title": "Span sampling"}
-        out = self.run_page("""PAGE_LIST.select('research/beta'); await flush(); const o = C.get('research/beta');
-R.create = cmd('experiment.apply').consequence(o); shellRun(cmd('experiment.apply'), o); await flush();
-R.again = cmd('experiment.apply').run(o);""", answer=self.experiments({"link": linked, "runs": [
-            {**done, "run": "20261019-160000-000003", "action": "create", "fingerprint": "c" * 64, "draft": create}]}))
-        self.assertIn("its body “## Hypothesis\nTail.”", out["R"]["create"])
-        self.assertEqual([p[1]["fingerprint"] for p in out["posts"]], ["c" * 64])
-        self.assertEqual(out["R"]["again"], "Apply writes only a draft its confirm showed: choose Apply draft again")
-
-    def test_a_deck_draft_an_earlier_version_left_offers_no_apply(self):
-        # sd:5536: Draft deck is gone; its finished drafts stay in the run list but nothing applies them.
-        deck = {"title": "Span sampling", "slides": []}
-        old = {"verb": "draft", "project": "research/beta", "state": "done", "reason": "RESULT: ok", "log": "/s/run.log",
-               "run": "20261019-160000-000002", "action": "deck", "fingerprint": "d" * 64, "draft": deck}
-        out = self.run_page("""PAGE_LIST.select('research/beta'); await flush(); const o = C.get('research/beta');
-R.on = cmd('experiment.apply').when(o); R.section = ELS.details.html;""",
-                            answer=self.experiments({"link": {"page": "1" * 32, "data_source": "u", "title": "Span sampling"}, "runs": [old]}))
-        self.assertEqual(out["R"]["on"], "no finished draft waits for Apply")
-        self.assertNotIn("Waiting for Apply", out["R"]["section"])
-
-    def test_refresh_and_drafts_post_without_asking_and_attach_asks_naming_what_it_writes(self):
-        answer = self.experiments({"cache": {"read": NOW, "source": "u", "current": True,
-                                             "rows": [{"page": "2" * 32, "title": "Trace budgets", "stage": "Idea", "status": "Todo"}]}})
-        out = self.run_page("""PAGE_LIST.select('research/beta'); await flush(); const o = C.get('research/beta');
-R.section = ELS.details.html; R.status = cmd('experiment.status').when(o); R.apply = cmd('experiment.apply').when(o);
-R.options = cmd('experiment.attach').fields(o)[0].options; R.says = cmd('experiment.attach').consequence(o);
-R.refreshOff = cmd('experiment.refresh').when(C.get('research:page')); ELS['refresh-exp'].listeners.click[0]({}); await flush();
-FIELD_VALUES = { page: '2'.repeat(32), project: 'research/beta', description: 'Tail sampling keeps the slow spans' };
-shellRun(cmd('experiment.attach'), o); await flush(); ELS['draft-exp'].listeners.click[0]({}); await flush();
-R.projects = cmd('experiment.create').fields(C.get('research:page'))[0].options.map(x => x.value);""", answer=answer)
-        self.assertIn("Not linked. Attach one, or use Draft experiment on the Experiments tab.", out["R"]["section"])
-        # Draft experiment and Refresh experiments are page actions (toolbar), not project commands (sd:5631, sd:5656).
-        self.assertTrue(out["R"]["refreshOff"])
-        self.assertIn("Refresh experiments, in the toolbar, reads it", self.run_page("PAGE_LIST.select('research/beta'); await flush(); R.s = ELS.details.html;",
-                      answer=self.experiments({"cache": None}))["R"]["s"])
-        # Its first project is the one shown.
-        self.assertEqual(out["R"]["projects"][0], "research/beta")
-        self.assertEqual(out["R"]["status"], "not linked: attach or create an experiment first")
-        self.assertEqual(out["R"]["apply"], "no finished draft waits for Apply")
-        self.assertEqual(out["R"]["options"], [{"value": "2" * 32, "label": "Trace budgets · Idea"}])
-        self.assertEqual(out["R"]["says"], "Links Beta to the chosen experiment in the workflow database. Notion is not written.")
-        self.assertEqual(out["confirms"], ["experiment.attach", "experiment.create"])
-        self.assertEqual([p[1] for p in out["posts"]], [
-            {"verb": "list"}, {"verb": "attach", "page": "2" * 32, "replaces": None, "project": "research/beta"},
-            {"verb": "draft", "action": "create", "description": "Tail sampling keeps the slow spans", "project": "research/beta"}])
+        for pane in ("reader", "claims"):
+            self.assertIn("Reload the page to read Research", out["R"][pane])
+            self.assertNotIn("Reselect the project", out["R"][pane])
 
     def test_each_claim_type_and_claim_carries_hover_text_from_the_document_and_the_ledgers_grades(self):
         # sd:5297: the legend and the claims named a type with no hover text saying what it means or how it is graded.
@@ -1796,9 +1620,9 @@ R.rows = ELS.rows.html; R.type = C.get('research/beta').type; R.reader = ELS.rea
 class TheRegistration(unittest.TestCase):
     """The plugin's page registers the section, address and API paths the core's page had (sd:15111)."""
 
-    section, route, api = "Research", "/research", ("/api/research/page", "/api/research/experiments", "/api/research/experiments/act",
-                                                                "/api/research/deck", "/api/research/render", "/api/research/review", "/api/research/deck/status", "/api/research/slides", "/api/research/slides/status", "/api/research/deck/deck-20261020T120000Z",
-                                                                "/api/research/example")
+    #: The experiments and Slides routes are the Mezmo plugin's since sd:15772 (tests/test_mezmo.py).
+    section, route, api = "Research", "/research", ("/api/research/page", "/api/research/deck", "/api/research/render", "/api/research/review",
+                                                    "/api/research/deck/status", "/api/research/deck/deck-20261020T120000Z", "/api/research/example")
 
     def test_the_page_registers_itself(self):
         pages, _, _ = loaded()

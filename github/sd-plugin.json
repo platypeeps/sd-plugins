@@ -1,0 +1,6 @@
+{
+  "prefix": "github",
+  "name": "GitHub",
+  "description": "Adds the GitHub dashboard: your pull requests, contributions, Dependabot alerts, branch protection and tracked items, with the settings GitHub work reads. For whoever keeps code on GitHub.",
+  "dashboard": {"pages": "pages"}
+}
