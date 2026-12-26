@@ -336,7 +336,8 @@ def save(payload: dict):
         try:
             # One transaction: a log the Koi view appends between the read and the write is not lost.
             with transaction(connection):
-                if asset is not None:
+                # A kind that is no kind skips the lookups below, which key on it: save_asset refuses it (400).
+                if asset is not None and values["kind"] in assets.ALL_KINDS:
                     # The server writes these on the current row (the Koi view); a form's older copy, or no
                     # `fields` at all (omitted or null, which save_asset reads as empty), never replaces them.
                     current = assets.get_asset(connection, asset)

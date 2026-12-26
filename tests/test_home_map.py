@@ -203,6 +203,17 @@ class TheMap(Plugged):
         self.assertEqual(home_map.delete({"id": oak["id"]})(self.connection)["name"], "Oak")
         self.assertEqual(home_map.delete({"id": oak["id"]})(self.connection)[0], 404)
 
+    def test_a_kind_that_is_no_kind_is_refused_and_never_looked_up(self):
+        """The branch review: `{"id": 1, "kind": [], "name": "oak"}` raised TypeError at the kind lookup, before the
+        check that answers 400."""
+        oak = home_map.save({"kind": "tree", "name": "Oak", "fields": {"species": "Bur oak"}})(self.connection)
+        for kind in ([], {}, None, 7, "moat"):
+            with self.subTest(kind=kind):
+                status, body = home_map.save({"id": oak["id"], "kind": kind, "name": "oak"})(self.connection)
+                self.assertEqual((status, body["error"][:14]), (400, "kind is one of"))
+        kept = home_map.document(self.connection, now=NOW)["assets"][0]
+        self.assertEqual((kept["kind"], kept["name"], kept["fields"]), ("tree", "Oak", {"species": "Bur oak"}))
+
     def test_the_routes_are_registered(self):
         for path in ("/api/home/map", "/api/home/map/aerial"):
             self.assertIsNotNone(v2.api(path), path)
