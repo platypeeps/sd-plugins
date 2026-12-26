@@ -7,9 +7,11 @@ from __future__ import annotations
 import datetime
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -96,14 +98,14 @@ class AnswersCase(unittest.TestCase):
 class TheAgenda(unittest.TestCase):
     """`/api/calendar/agenda`: both realms' events as one list in time order, each with its area."""
 
-    READ = SimpleNamespace(connection=None, now="2026-01-05T15:00:00Z")
+    READ = SimpleNamespace(connection=None, now="2026-01-05T15:00:00Z", parameters={})
 
     def test_the_events_of_both_accounts_are_one_list_in_time_order_with_each_accounts_problem(self):
         events = {"personal": ([{"id": "personal:b", "start": "2026-01-06T09:00:00-07:00", "area": "personal"},
                                 {"id": "personal:day", "start": "2026-01-06", "area": "personal"}], ""),
                   "work": ([{"id": "work:a", "start": "2026-01-05T08:00:00+00:00", "area": "work"},
                             {"id": "work:odd", "start": "soon", "area": "work"}], "work: your answers were not read: Stub: no")}
-        with mock.patch.object(page, "_events", side_effect=lambda realm, start: events[realm]) as read:
+        with mock.patch.object(page, "_events", side_effect=lambda realm, start, days: events[realm]) as read:
             doc = page._read(self.READ)
         self.assertEqual([call.args[0] for call in read.call_args_list], ["personal", "work"])
         # A whole-day event starts at its day's local midnight, so it leads its day; a start that is no time goes last.
@@ -115,6 +117,15 @@ class TheAgenda(unittest.TestCase):
                          ("partial", [], "Not everything was read: work: your answers were not read: Stub: no."))
         start = read.call_args_list[0].args[1]
         self.assertEqual((start.hour, start.minute, start.second, start.utcoffset() is not None), (0, 0, 0, True))
+
+    def test_the_range_the_address_names_is_the_days_read_and_any_other_value_is_seven(self):
+        """Operator 2026-12-26 (sd:15969): "give me a 1 day, 7 days and 30 days filter for the calendar view"."""
+        for asked, days in ({}, 7), ({"range": ["24h"]}, 1), ({"range": ["7d"]}, 7), ({"range": ["30d"]}, 30), \
+                ({"range": ["soon"]}, 7), ({"range": [""]}, 7), ({"range": ["365"]}, 7):
+            with self.subTest(asked=asked), mock.patch.object(page, "_events", return_value=([], "")) as read:
+                doc = page._read(SimpleNamespace(connection=None, now="2026-01-05T15:00:00Z", parameters=asked))
+                self.assertEqual((doc["state"], doc["days"], [call.args[2] for call in read.call_args_list]), ("read", days, [days, days]))
+        self.assertTrue(page.PAGE.api[0].query, "the core refuses a query on a route that does not take one")
 
     def test_a_realm_with_no_account_is_a_named_problem_and_no_server_is_asked(self):
         asked = mock.Mock(side_effect=AssertionError("no server may be asked"))
@@ -128,7 +139,7 @@ class TheAgenda(unittest.TestCase):
 
     def agenda(self, personal, work):
         events = {"personal": personal, "work": work}
-        with mock.patch.object(page, "_events", side_effect=lambda realm, start: events[realm]):
+        with mock.patch.object(page, "_events", side_effect=lambda realm, start, days: events[realm]):
             return page._read(self.READ)
 
     def test_no_realm_read_is_down_and_one_realm_not_read_is_partial_and_named(self):
@@ -202,13 +213,13 @@ class TheOperatorsAnswer(unittest.TestCase):
 
     START = datetime.datetime(2026, 1, 5, tzinfo=datetime.timezone.utc)
 
-    def events(self, server, realm="work"):
+    def events(self, server, realm="work", start=START, days=7):
         with mock.patch.object(realm_sweep, "held", return_value=([], "")), \
                 mock.patch.object(realm_sweep, "account", return_value=(ME, "")), \
                 mock.patch("sd_dashboard.notes_screen.workspace", return_value=("http://127.0.0.1:9/mcp", None, None)), \
                 mock.patch("sd_dashboard.notes_screen.mail_intake", return_value=server), \
                 mock.patch("sd_dashboard.notes_screen.close_session", side_effect=lambda url, client: server.closed.append(url)):
-            return page._events(realm, self.START)
+            return page._events(realm, start, days)
 
     def test_each_row_carries_the_operators_own_answer_its_realm_and_a_realm_wide_id(self):
         server = Server()
@@ -263,13 +274,13 @@ class TheOperatorsAnswer(unittest.TestCase):
         # A line that is gone altogether is counted from the answer's own first line.
         rows, why = self.events(Server(plain="\n".join(line for line in PLAIN.splitlines() if "Forum" not in line)))
         self.assertEqual(([row["id"] for row in rows], why), (["work:ev1", "work:ev3"], "work: 1 of 3 events did not read"))
-        with mock.patch.object(page, "_events", side_effect=lambda realm, start: (rows, why) if realm == "work" else ([], "")):
-            doc = page._read(SimpleNamespace(connection=None, now="2026-01-05T15:00:00Z"))
+        with mock.patch.object(page, "_events", side_effect=lambda realm, start, days: (rows, why) if realm == "work" else ([], "")):
+            doc = page._read(SimpleNamespace(connection=None, now="2026-01-05T15:00:00Z", parameters={}))
         self.assertEqual((doc["state"], doc["reason"], doc["unread"], len(doc["rows"])),
                          ("partial", "Not everything was read: work: 1 of 3 events did not read.", [], 2))
 
     def test_an_answer_that_fills_the_limit_is_a_part_of_the_week_and_says_so(self):
-        """The branch review: the read asks for 50 events, so a week of 51 answered 50 and read as a whole week."""
+        """The branch review: the read asked for 50 events, so a week of 51 answered 50 and read as a whole week."""
         def answer(count, detailed=False):
             more = "\n  Attendee Details: me@example.test: accepted\n " if detailed else ""
             return f"Successfully retrieved {count} events from calendar 'primary' for me@example.test:\n" + "".join(
@@ -278,14 +289,27 @@ class TheOperatorsAnswer(unittest.TestCase):
 
         server = Server(detailed=answer(page.EVENTS, True), plain=answer(page.EVENTS))
         rows, why = self.events(server)
-        self.assertEqual((len(rows), why), (page.EVENTS, "work: only the first 50 events were read"))
-        with mock.patch.object(page, "_events", side_effect=lambda realm, start: (rows, why) if realm == "work" else ([], "")):
-            doc = page._read(SimpleNamespace(connection=None, now="2026-01-05T15:00:00Z"))
+        self.assertEqual((len(rows), why), (page.EVENTS, "work: only the first 250 events were read"))
+        with mock.patch.object(page, "_events", side_effect=lambda realm, start, days: (rows, why) if realm == "work" else ([], "")):
+            doc = page._read(SimpleNamespace(connection=None, now="2026-01-05T15:00:00Z", parameters={}))
         self.assertEqual((doc["state"], doc["reason"], doc["unread"], len(doc["rows"])),
-                         ("partial", "Not everything was read: work: only the first 50 events were read.", [], page.EVENTS))
+                         ("partial", "Not everything was read: work: only the first 250 events were read.", [], page.EVENTS))
         # One event under the limit is a whole read.
         rows, why = self.events(Server(detailed=answer(page.EVENTS - 1, True), plain=answer(page.EVENTS - 1)))
         self.assertEqual((len(rows), why), (page.EVENTS - 1, ""))
+
+    def test_the_server_is_asked_for_the_range_s_days_up_to_a_midnight_here(self):
+        """sd:15969: 30 days cross a clock change more often than 7. 30 times 24 hours ended an hour into the next day."""
+        with mock.patch.dict(os.environ, {"TZ": "America/Denver"}):
+            time.tzset()
+            self.addCleanup(time.tzset)  # after the patch gives the zone back
+            for days, end in (1, "2026-02-21T00:00:00-07:00"), (7, "2026-02-27T00:00:00-07:00"), (30, "2026-03-22T00:00:00-06:00"):
+                server = Server()
+                server.call = mock.Mock(wraps=server.call)
+                self.events(server, start=datetime.datetime(2026, 2, 20).astimezone(), days=days)
+                for call in server.call.call_args_list:
+                    asked = call.args[1]
+                    self.assertEqual((asked["time_min"], asked["time_max"], asked["max_results"]), ("2026-02-20T00:00:00-07:00", end, page.EVENTS))
 
     def test_a_detailed_answer_that_holds_no_event_says_the_answers_were_not_read(self):
         """The same review: an error the server words as text gave no answer for any event, and each row's answer was
@@ -327,11 +351,12 @@ ROWS = [
 class TheScript(unittest.TestCase):
     """calendar.js under JavaScriptCore, against the stand-in page and shell the core's page tests use."""
 
-    def run_page(self, body, doc=None, status=200):
+    def run_page(self, body, doc=None, status=200, search=""):
         doc = {"read": "2026-01-05T15:00:00Z", "state": "read", "reason": "", "unread": [], "days": 7, "rows": ROWS} if doc is None else doc
         script = (STAND_IN + MARKUP_JS + "\nconst mk = window.markup.html;\n" + SHELL
                   + "\nglobalThis.SHELL_AREAS = [{ id: 'personal', label: 'Personal' }, { id: 'work', label: 'Mezmo' }];\n"
                   + "window.shell.row = () => null; window.shell.setContext = () => {};\n" + READ_SHELL
+                  + f"\nlocation.search = {json.dumps(search)}; window.shell.url = p => {{ OUT.url = String(p); }};"
                   + f"\nANSWER = path => [{status}, {json.dumps(doc)}];\n" + CALENDAR_JS
                   + "\nvar R = {};\n(async () => { try {\n(DOC_LISTENERS.DOMContentLoaded || []).forEach(f => f());\nawait flush();\n"
                   + body + "\n} catch (e) { OUT.error = String(e) + ' ' + e.stack; } })();\n"
@@ -357,6 +382,48 @@ class TheScript(unittest.TestCase):
         self.assertEqual((out["R"]["tally"], out["R"]["sub"], out["R"]["hidden"]),
                          ("4 events in 7 days, 1 declined", "The next 7 days of your Google calendars.", True))
         self.assertEqual((out["R"]["areas"], out["R"]["again"]), (True, "Read the calendars again"))
+
+    #: One press on the Range segment's button for a value, as the page's own listener hears it.
+    PRESS = """const press = async v => { ELS.range.listeners.click.forEach(f => f({ target: { closest: s => s === '[data-f="range"]' ? { dataset: { f: 'range', v } } : null } })); await flush(); };
+"""
+
+    def pressed(self, html):
+        return dict(re.findall(r'data-f="range" data-v="([^"]+)" aria-pressed="([^"]+)"', html))
+
+    def test_the_range_segment_reads_one_seven_or_thirty_days_and_the_address_holds_it(self):
+        """Operator 2026-12-26 (sd:15969): "give me a 1 day, 7 days and 30 days filter for the calendar view"."""
+        out = self.run_page(self.PRESS + "R.first = ELS.range.html; await press('7d'); R.same = OUT.gets.length;"
+                            " await press('30d'); R.month = [ELS.range.html, OUT.url]; await press('24h'); R.day = [ELS.range.html, OUT.url];"
+                            " window.PAGE_AGAIN.run(); await flush(); await press('7d'); R.week = [ELS.range.html, OUT.url];", search="?row=x")
+        r = out["R"]
+        self.assertIn('<div class="fseg" role="group" aria-label="Range">', r["first"])
+        self.assertEqual(re.findall(r">([^<]+)</button>", r["first"]), ["1 day", "7 days", "30 days"])
+        on = lambda v: {k: str(k == v).lower() for k in ("24h", "7d", "30d")}  # noqa: E731
+        self.assertEqual((self.pressed(r["first"]), r["same"]), (on("7d"), 1), "a press on the range that is on reads nothing")
+        self.assertEqual((self.pressed(r["month"][0]), r["month"][1]), (on("30d"), "row=x&range=30d"))
+        self.assertEqual((self.pressed(r["day"][0]), r["day"][1]), (on("24h"), "row=x&range=24h"))
+        self.assertEqual((self.pressed(r["week"][0]), r["week"][1]), (on("7d"), "row=x"), "the default is no key")
+        agenda = "/api/calendar/agenda"
+        self.assertEqual(out["gets"], [agenda, agenda + "?range=30d", agenda + "?range=24h", agenda + "?range=24h", agenda])
+
+    def test_a_link_s_range_is_read_and_a_value_the_page_does_not_know_is_seven_days(self):
+        for search, v, source in ("?range=30d", "30d", "?range=30d"), ("?range=24h", "24h", "?range=24h"), ("?range=soon", "7d", ""), ("?range=constructor", "7d", ""):
+            with self.subTest(search=search):
+                out = self.run_page("R.range = ELS.range.html;", search=search)
+                self.assertEqual(self.pressed(out["R"]["range"])[v], "true")
+                self.assertEqual(out["gets"], ["/api/calendar/agenda" + source])
+
+    def test_one_day_is_today_in_the_page_s_words(self):
+        doc = {"read": "2026-01-05T15:00:00Z", "state": "read", "reason": "", "unread": [], "days": 1, "rows": ROWS[:1]}
+        body = "R.said = [ELS.tally.html, ELS.sub.textContent, ELS.rows.html];"
+        said = self.run_page(body, doc, search="?range=24h")["R"]["said"]
+        self.assertEqual(said[:2], ["1 event in 1 day, 1 declined", "Today in your Google calendars."])
+        self.assertIn("No event today.", self.run_page(body, {**doc, "rows": []}, search="?range=24h")["R"]["said"][2])
+        self.assertIn("No event in these days.", self.run_page(body, {**doc, "days": 30, "rows": []})["R"]["said"][2])
+
+    def test_the_range_has_a_place_under_the_agenda_s_title(self):
+        html = (ROOT / "calendar" / "pages" / "calendar.html").read_text(encoding="utf-8")
+        self.assertRegex(html, r'id="tally"></p></div>\s*<div class="filters toolbar-2" id="range"></div>\s*<table class="ledger agenda"')
 
     def test_a_row_whose_time_does_not_read_is_drawn_with_its_title_and_the_others_as_before(self):
         """Review of sd:15830: one start that is no date threw a RangeError in the formatter and blanked the agenda."""
@@ -437,7 +504,7 @@ class TheScript(unittest.TestCase):
 
     def test_a_cut_week_draws_its_rows_and_the_readers_line_names_the_cut(self):
         """What the page draws for the partial read of a week that filled the limit: the rows, and the reader's line."""
-        reason = "Not everything was read: work: only the first 50 events were read."
+        reason = "Not everything was read: work: only the first 250 events were read."
         out = self.run_page("R.rows = ELS.rows.html; R.said = OUT.states.at(-1);",
                             {"read": "2026-01-05T15:00:00Z", "state": "partial", "reason": reason, "unread": [], "days": 7, "rows": ROWS})
         self.assertEqual(len(re.findall(r"<tr data-id=", out["R"]["rows"])), len(ROWS))

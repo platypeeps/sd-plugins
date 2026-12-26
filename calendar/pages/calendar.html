@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- Calendar (sd:15772), at /calendar: the next seven days of the operator's Google calendars, one row per event, by day.
-     calendar.js reads /api/calendar/agenda through the shell's reader. Nothing here writes. -->
+<!-- Calendar (sd:15772), at /calendar: the operator's Google calendars for today, 7 days or 30, one row per event, by
+     day. calendar.js reads /api/calendar/agenda through the shell's reader. Nothing here writes. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -24,6 +24,7 @@
   <div id="state" hidden></div>
   <section aria-labelledby="agenda-h">
     <div class="sec-head"><h2 id="agenda-h">Agenda</h2><p class="tally" id="tally"></p></div>
+    <div class="filters toolbar-2" id="range"></div>
     <table class="ledger agenda" aria-labelledby="agenda-h" data-tfilter="page" data-toolbar="toolbar">
       <thead><tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Area</th><th scope="col"><span class="sr">Links</span></th></tr></thead>
       <tbody id="rows"></tbody>

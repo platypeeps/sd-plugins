@@ -1,4 +1,6 @@
-"""Calendar, at /calendar: the next seven days of the operator's Google calendars as one agenda (pack sd:15772).
+"""Calendar, at /calendar: the operator's Google calendars as one agenda (pack sd:15772), for today, the next 7 days or
+the next 30 (`?range=24h|7d|30d`, pack sd:15969). A range starts at today's midnight; with none, or one it does not
+know, the agenda is 7 days, which is what Today's day chart reads.
 
 One read per account through workspace-mcp's `get_events`, as Import to Slides reaches that server (`notes_screen.workspace`
 and the mail-intake client). The accounts are the realms' own, `google.accounts.<realm>.email`, which the mail sweeps read
@@ -14,9 +16,11 @@ import re
 
 from sd_dashboard.v2.pages import Api, Area, Page
 
-#: How far ahead the agenda reads, and the most events it takes from one account.
-DAYS = 7
-EVENTS = 50
+#: How many days the agenda reads, by the pack's own words for a range (Activity, Briefs), and with no range it knows.
+RANGES = {"24h": 1, "7d": 7, "30d": 30}
+DAYS = RANGES["7d"]
+#: The most events it takes from one account: one page of Google's own default size, so a busy 30 days fit.
+EVENTS = 250
 TIMEOUT = 20
 #: The realms whose Google account the agenda reads, each the area of its events.
 REALMS = ("personal", "work")
@@ -84,16 +88,16 @@ def answers(text: str, account: str) -> dict[str, str]:
     return {ident: own for ident, own in found.items() if ident not in twice}
 
 
-def _when(value: str, zone) -> datetime.datetime:
+def _when(value: str) -> datetime.datetime:
     """An event's start as an aware time, for the order: a whole-day event starts at its day's midnight here."""
     try:
         moment = datetime.datetime.fromisoformat(value)
     except ValueError:
         return datetime.datetime.max.replace(tzinfo=datetime.timezone.utc)
-    return moment if moment.tzinfo else moment.replace(tzinfo=zone)
+    return moment if moment.tzinfo else moment.astimezone()
 
 
-def _events(realm: str, start: datetime.datetime) -> tuple[list[dict] | None, str]:
+def _events(realm: str, start: datetime.datetime, days: int = DAYS) -> tuple[list[dict] | None, str]:
     """One realm's events from its Google account, or None and why they were not read."""
     from sd_dashboard import notes_screen, realm_sweep
 
@@ -101,8 +105,10 @@ def _events(realm: str, start: datetime.datetime) -> tuple[list[dict] | None, st
     account, why = ("", why) if why else realm_sweep.account(realm, rows)
     if why or not account:
         return None, f"{realm}: {why or 'no Google account is set'}"
+    # The last day ends at its own midnight here: across a clock change that is not a whole number of 24 hours away.
+    end = (start.replace(tzinfo=None) + datetime.timedelta(days=days)).astimezone()
     window = {"user_google_email": account, "time_min": start.isoformat(),
-              "time_max": (start + datetime.timedelta(days=DAYS)).isoformat(), "max_results": EVENTS}
+              "time_max": end.isoformat(), "max_results": EVENTS}
     own, notes, url, client = {}, [], "", None
     try:
         url, _, _ = notes_screen.workspace()
@@ -120,7 +126,7 @@ def _events(realm: str, start: datetime.datetime) -> tuple[list[dict] | None, st
         held = max(int(head[1]) if head else 0, sum(line.strip().startswith('- "') for line in said.splitlines()))
         if held > len(events):
             notes.append(f"{held - len(events)} of {held} events did not read")
-        if held >= EVENTS:  # the answer fills the limit the read asked with: what follows was cut, so this is no whole week
+        if held >= EVENTS:  # the answer fills the limit the read asked with: what follows was cut, so this is no whole range
             notes.append(f"only the first {EVENTS} events were read")
         try:
             detailed = client.call("get_events", {**window, "detailed": True})
@@ -142,25 +148,26 @@ def _events(realm: str, start: datetime.datetime) -> tuple[list[dict] | None, st
 
 
 def _read(read):
+    days = RANGES.get((read.parameters.get("range") or [""])[0], DAYS)
     now = datetime.datetime.fromisoformat(read.now.replace("Z", "+00:00")).astimezone()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     rows, problems, unread = [], [], []
     for realm in REALMS:
-        found, why = _events(realm, start)
+        found, why = _events(realm, start, days)
         if found is None:
             unread.append(realm)
         else:
             rows += found
         if why:
             problems.append(why)
-    rows.sort(key=lambda row: _when(row["start"], now.tzinfo))
+    rows.sort(key=lambda row: _when(row["start"]))
     # The core's read state (its docs/plugins.md, Read state), which the page's reader draws. `unread` names each realm
     # with no rows here because it was not read: an empty agenda is a free week only for a calendar that was (sd:15830).
     none = len(unread) == len(REALMS)
     lead = "No calendar was read" if none else "Not every calendar was read" if unread else "Not everything was read"
     return {"read": read.now, "state": "down" if none else "partial" if problems else "read",
-            "reason": f"{lead}: {'; '.join(problems)}." if problems else "", "unread": unread, "days": DAYS, "rows": rows}
+            "reason": f"{lead}: {'; '.join(problems)}." if problems else "", "unread": unread, "days": days, "rows": rows}
 
 
 PAGE = Page(section="Calendar", routes=("/calendar",), html="calendar.html", item="sd:15772",
-            api=(Api("/api/calendar/agenda", _read),), area=Area("calendar", under="Today"))
+            api=(Api("/api/calendar/agenda", _read, query=True),), area=Area("calendar", under="Today"))
