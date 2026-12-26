@@ -268,6 +268,25 @@ class TheOperatorsAnswer(unittest.TestCase):
         self.assertEqual((doc["state"], doc["reason"], doc["unread"], len(doc["rows"])),
                          ("partial", "Not everything was read: work: 1 of 3 events did not read.", [], 2))
 
+    def test_an_answer_that_fills_the_limit_is_a_part_of_the_week_and_says_so(self):
+        """The branch review: the read asks for 50 events, so a week of 51 answered 50 and read as a whole week."""
+        def answer(count, detailed=False):
+            more = "\n  Attendee Details: me@example.test: accepted\n " if detailed else ""
+            return f"Successfully retrieved {count} events from calendar 'primary' for me@example.test:\n" + "".join(
+                f'- "Event {n}" (Starts: 2026-01-05T10:00:00-07:00 [America/Denver], Ends: 2026-01-05T10:30:00-07:00 '
+                f"[America/Denver]){more} ID: ev{n} | Link: https://www.google.com/calendar/event?eid={n}\n" for n in range(count))
+
+        server = Server(detailed=answer(page.EVENTS, True), plain=answer(page.EVENTS))
+        rows, why = self.events(server)
+        self.assertEqual((len(rows), why), (page.EVENTS, "work: only the first 50 events were read"))
+        with mock.patch.object(page, "_events", side_effect=lambda realm, start: (rows, why) if realm == "work" else ([], "")):
+            doc = page._read(SimpleNamespace(connection=None, now="2026-01-05T15:00:00Z"))
+        self.assertEqual((doc["state"], doc["reason"], doc["unread"], len(doc["rows"])),
+                         ("partial", "Not everything was read: work: only the first 50 events were read.", [], page.EVENTS))
+        # One event under the limit is a whole read.
+        rows, why = self.events(Server(detailed=answer(page.EVENTS - 1, True), plain=answer(page.EVENTS - 1)))
+        self.assertEqual((len(rows), why), (page.EVENTS - 1, ""))
+
     def test_a_detailed_answer_that_holds_no_event_says_the_answers_were_not_read(self):
         """The same review: an error the server words as text gave no answer for any event, and each row's answer was
         cleared with no reason. An event the detailed answer does not hold is said to be unread."""
@@ -415,6 +434,15 @@ class TheScript(unittest.TestCase):
         self.assertEqual(out["R"]["personal"], "2 events in 7 days")
         self.assertEqual((out["R"]["one"][0].count("data-id="), out["R"]["one"][1]), (1, "1 event in 7 days; Mezmo not read"))
         self.assertIn('<tr class="empty"><td colspan="4">No event in the calendars that were read.</td></tr>', out["R"]["none"])
+
+    def test_a_cut_week_draws_its_rows_and_the_readers_line_names_the_cut(self):
+        """What the page draws for the partial read of a week that filled the limit: the rows, and the reader's line."""
+        reason = "Not everything was read: work: only the first 50 events were read."
+        out = self.run_page("R.rows = ELS.rows.html; R.said = OUT.states.at(-1);",
+                            {"read": "2026-01-05T15:00:00Z", "state": "partial", "reason": reason, "unread": [], "days": 7, "rows": ROWS})
+        self.assertEqual(len(re.findall(r"<tr data-id=", out["R"]["rows"])), len(ROWS))
+        self.assertEqual(out["R"]["said"] and (out["R"]["said"]["kind"], out["R"]["said"]["title"], out["R"]["said"]["text"]),
+                         ("partial", "Partly read", reason))
 
     def test_calendars_that_were_not_read_say_so_and_show_no_free_week_and_no_tally(self):
         """sd:15830: an empty agenda is "No event" only when a calendar was read; a document without that state is not one."""

@@ -120,6 +120,8 @@ def _events(realm: str, start: datetime.datetime) -> tuple[list[dict] | None, st
         held = max(int(head[1]) if head else 0, sum(line.strip().startswith('- "') for line in said.splitlines()))
         if held > len(events):
             notes.append(f"{held - len(events)} of {held} events did not read")
+        if held >= EVENTS:  # the answer fills the limit the read asked with: what follows was cut, so this is no whole week
+            notes.append(f"only the first {EVENTS} events were read")
         try:
             detailed = client.call("get_events", {**window, "detailed": True})
             own = answers(detailed, account)
