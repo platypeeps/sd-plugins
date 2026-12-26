@@ -1,7 +1,7 @@
 {
   "prefix": "calendar",
   "name": "Calendar",
-  "description": "Adds the Calendar page: the next seven days of your Google calendars as one agenda, with the link to join each meeting. For the operator whose Google accounts the mail sweeps already read.",
+  "description": "Adds the Calendar page: your Google calendars as one agenda, for 1, 7 or 30 days, with the link to join each meeting. For the operator whose Google accounts the mail sweeps already read.",
   "dashboard": {
     "pages": "pages"
   }

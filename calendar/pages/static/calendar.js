@@ -4,13 +4,18 @@
 // 2026-12-24); one you answered maybe says Maybe. Every value is escaped through markup.js's html`…`; a link is the server's
 // own https one. The document names the calendars that were not read (`unread`, with the core's `state` and `reason`,
 // which the reader draws): an empty agenda says "No event" only for a calendar that was read, a picked area whose
-// calendar was not read says so and shows no tally, and All areas' tally names what is missing (sd:15830). Nothing here writes.
+// calendar was not read says so and shows no tally, and All areas' tally names what is missing (sd:15830). The Range segment
+// reads 1 day (today), 7 days or 30; the address holds it as ?range=, and 7 days is no key (sd:15969). Nothing here writes.
 window.PAGE_AREAS = true;
 window.PAGE_FILTER = { '': 'events' };
 (() => {
   const { html, put } = window.markup;
   const $ = id => document.getElementById(id);
   let DOC = null, ROWS = [], Q = '';
+  const RANGES = { '24h': 1, '7d': 7, '30d': 30 }, DEFAULT = '7d'; // calendar.py's
+  let range = DEFAULT;
+  const inDays = n => n === 1 ? '1 day' : `${n} days`;
+  const drawRange = () => put($('range'), window.shell.list.fseg('range', 'Range', Object.keys(RANGES).map(v => ({ v, label: inDays(RANGES[v]), pressed: v === range }))));
   const areaName = id => window.shell.view.areas().find(a => a.id === id)?.label || id;
   const dayOf = r => new Date(r.all_day ? `${r.start}T00:00:00` : r.start);
   const ok = d => !Number.isNaN(d.getTime()); // a value that is no date throws in a formatter: such a row says so (sd:15830)
@@ -29,9 +34,9 @@ window.PAGE_FILTER = { '': 'events' };
         <td class="when">${!ok(d) || (!r.all_day && !ok(end)) ? 'time not read' : r.all_day ? 'all day' : `${TIME.format(d)} to ${TIME.format(end)}`}</td>
         <td class="what"><span class="title">${r.title}</span>${no ? html` <span class="answer">Declined</span>` : r.response === 'tentative' ? html` <span class="answer">Maybe</span>` : ''}</td><td class="repo">${areaName(r.area)}</td>
         <td class="links">${r.meet ? html`<a class="ext" href="${r.meet}" target="_blank" rel="noopener noreferrer">Join</a> ` : ''}${r.link ? html`<a class="ext" href="${r.link}" target="_blank" rel="noopener noreferrer">Open</a>` : ''}</td></tr>`; })}`
-      : html`<tr class="empty"><td colspan="4">${read ? (missing.length ? 'No event in the calendars that were read.' : 'No event in these days.') : lost ? `The ${areaName(pick)} calendar was not read.` : DOC ? 'The calendars were not read.' : 'Not read.'}</td></tr>`);
+      : html`<tr class="empty"><td colspan="4">${read ? (missing.length ? 'No event in the calendars that were read.' : DOC.days === 1 ? 'No event today.' : 'No event in these days.') : lost ? `The ${areaName(pick)} calendar was not read.` : DOC ? 'The calendars were not read.' : 'Not read.'}</td></tr>`);
     const declined = list.filter(r => r.response === 'declined').length;
-    put($('tally'), html`${read ? `${list.length} ${list.length === 1 ? 'event' : 'events'} in ${DOC.days} days${declined ? `, ${declined} declined` : ''}${missing.length ? `; ${missing.join(' and ')} not read` : ''}` : ''}`);
+    put($('tally'), html`${read ? `${list.length} ${list.length === 1 ? 'event' : 'events'} in ${inDays(DOC.days)}${declined ? `, ${declined} declined` : ''}${missing.length ? `; ${missing.join(' and ')} not read` : ''}` : ''}`);
     // An area whose calendar was not read carries no count, and All areas none while any is unread: the shell draws a
     // null as the name alone; 0 would say a free week. A document with no state was not read, as the agenda says.
     const none = DOC?.state !== 'read' && DOC?.state !== 'partial';
@@ -43,9 +48,19 @@ window.PAGE_FILTER = { '': 'events' };
   document.addEventListener('shell:area', () => { if (DOC) draw(); });
   document.addEventListener('shell:filter', e => { Q = (e.detail.q || '').toLowerCase(); if (DOC) draw(); });
   document.addEventListener('DOMContentLoaded', () => {
-    reader = window.shell.read({ source: '/api/calendar/agenda', what: 'the calendars',
+    const asked = new URLSearchParams(location.search).get('range');
+    range = Object.hasOwn(RANGES, asked) ? asked : DEFAULT;
+    drawRange();
+    $('range').addEventListener('click', e => {
+      const v = e.target.closest('[data-f="range"]')?.dataset.v; if (!v || v === range) return;
+      range = v; drawRange(); $('range').querySelector('[aria-pressed="true"]')?.focus();
+      const p = new URLSearchParams(location.search);
+      if (range === DEFAULT) p.delete('range'); else p.set('range', range);
+      window.shell.url(p); reader.load();
+    });
+    reader = window.shell.read({ source: () => `/api/calendar/agenda${range === DEFAULT ? '' : `?range=${range}`}`, what: 'the calendars',
       adopt: doc => { DOC = doc; ROWS = doc.rows || []; document.body.dataset.observed = doc.read;
-        $('sub').textContent = `The next ${doc.days} days of your Google calendars.`;
+        $('sub').textContent = doc.days === 1 ? 'Today in your Google calendars.' : `The next ${doc.days} days of your Google calendars.`;
         return { objects: [] }; },  // no state of its own: the reader draws the document's
       clear: () => { DOC = null; ROWS = []; draw(); }, draw, current: () => null, first: () => null, select() {}, unselect() {} });
     reader.load();

@@ -67,8 +67,11 @@ from `sd_dashboard`.
   delete the old keys.
 
 - `calendar/`: the Calendar page, `/calendar`, listed under Today: the
-  next seven days of the operator's Google calendars as one agenda,
-  with each meeting's link and the operator's own answer. It reads
+  operator's Google calendars as one agenda, for today, the next 7 days
+  or the next 30, with each meeting's link and the operator's own
+  answer. The address holds the range as `?range=24h` or `?range=30d`;
+  7 days is the default. An account with more than 250 events in the
+  range is cut there, and the page says so. It reads
   one account per realm through workspace-mcp's `get_events`:
   `google.accounts.personal.email` and `google.accounts.work.email`,
   the keys the mail sweeps read. It has no key of its own, and names
