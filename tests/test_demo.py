@@ -53,6 +53,15 @@ class TheRead(unittest.TestCase):
                 self.assertEqual(self.read()["greeting"], value)
 
 
+class TheIssuesHook(unittest.TestCase):
+    """Pack sd:15772: a plugin adds the issues of its own tracker to Tickets through its page's `issues`."""
+
+    def test_the_page_adds_one_synthetic_issue_in_the_shape_tickets_draws(self):
+        rows = page().PAGE.issues(Read(connection=None))
+        self.assertEqual(rows, [{"key": "demo:1", "tracker": "Demo", "ref": "#1", "title": "An issue the demo plugin adds",
+                                 "state": "open", "reason": "filed"}])
+
+
 class TheManifest(unittest.TestCase):
     def test_it_declares_one_page_folder_and_one_key(self):
         self.assertEqual(MANIFEST["prefix"], "demo")

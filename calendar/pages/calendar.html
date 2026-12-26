@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Calendar (sd:15772), at /calendar: the next seven days of the operator's Google calendars, one row per event, by day.
+     calendar.js reads /api/calendar/agenda through the shell's reader. Nothing here writes. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Calendar · system</title>
+<link rel="stylesheet" href="/ui/fonts.css">
+<link rel="stylesheet" href="/ui/tokens.css">
+<script src="/ui/theme.js"></script>
+<script src="/ui/markup.js"></script>
+<link rel="stylesheet" href="/ui/shell.css">
+<link rel="stylesheet" href="/ui/calendar/calendar.css">
+</head>
+<body data-page="Calendar">
+<script src="/ui/icons.js"></script>
+<div class="shell"><main id="main">
+  <header class="head"><div>
+    <h1>Calendar</h1>
+    <p id="sub">Reading the calendars…</p>
+  </div></header>
+  <div class="toolbar" id="toolbar" data-shift></div>
+  <div id="state" hidden></div>
+  <section aria-labelledby="agenda-h">
+    <div class="sec-head"><h2 id="agenda-h">Agenda</h2><p class="tally" id="tally"></p></div>
+    <table class="ledger agenda" aria-labelledby="agenda-h" data-tfilter="page" data-toolbar="toolbar">
+      <thead><tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Area</th><th scope="col"><span class="sr">Links</span></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+</main></div>
+<script src="/ui/sections.js"></script>
+<script src="/ui/read.js"></script>
+<script src="/ui/commands.js"></script>
+<script src="/ui/calendar/calendar.js"></script>
+<script src="/ui/shell.js"></script>
+</body>
+</html>

@@ -18,4 +18,9 @@ def _read(read):
             "change": CHANGE}
 
 
-PAGE = Page(section="Demo", routes=("/demo",), html="demo.html", item="sd:15419", api=(Api("/api/demo/page", _read),))
+def _issues(read):
+    """One row on Issues' Your issues, to show the hook (pack sd:15772): a plugin adds the issues of its own tracker."""
+    return [{"key": "demo:1", "tracker": "Demo", "ref": "#1", "title": "An issue the demo plugin adds", "state": "open", "reason": "filed"}]
+
+
+PAGE = Page(section="Demo", routes=("/demo",), html="demo.html", item="sd:15419", api=(Api("/api/demo/page", _read),), issues=_issues)

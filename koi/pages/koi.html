@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- Koi (pack sd:8054; a plugin of its own, sd:15772), at /koi, listed under Home. koi.js reads /api/koi/pond and posts
+     /api/koi/water and /api/koi/test. Fish and care post the Home plugin's /api/home/asset, /api/home/asset/delete and
+     /api/home/care, a fish's Drive folder shows through Home's home-attach.js, and the forms are Home's (home.css):
+     this page needs the Home plugin. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Koi · system</title>
+<link rel="stylesheet" href="/ui/fonts.css">
+<link rel="stylesheet" href="/ui/tokens.css">
+<script src="/ui/theme.js"></script>
+<script src="/ui/markup.js"></script>
+<link rel="stylesheet" href="/ui/shell.css">
+<link rel="stylesheet" href="/ui/places.css">
+<link rel="stylesheet" href="/ui/home/home.css">
+<link rel="stylesheet" href="/ui/koi/koi.css">
+</head>
+<body data-page="Koi">
+<script src="/ui/icons.js"></script>
+<div class="shell"><main id="main">
+  <header class="head"><div>
+    <h1>Koi</h1>
+    <p id="sub">The fish, the pond's care and water tests, and its water changes from Home Assistant.</p>
+  </div></header>
+  <div id="koi-note"></div>
+  <section class="pond-band" aria-labelledby="koi-pond-h">
+    <div class="sec-head"><h2 id="koi-pond-h">Pond</h2><p class="tally" id="koi-pond-sum"></p></div>
+    <div id="koi-pond"></div>
+  </section>
+  <section aria-labelledby="koi-water-h">
+    <div class="sec-head"><h2 id="koi-water-h">Water changes</h2></div>
+    <div id="koi-water"></div>
+  </section>
+  <section aria-labelledby="koi-fish-h">
+    <div class="sec-head"><h2 id="koi-fish-h">Fish</h2></div>
+    <div id="koi-fish"></div>
+    <div id="koi-form"></div>
+  </section>
+  <section aria-labelledby="koi-care-h">
+    <div class="sec-head"><h2 id="koi-care-h">Pond care</h2></div>
+    <div id="koi-care"></div>
+  </section>
+</main></div>
+<script src="/ui/sections.js"></script>
+<script src="/ui/read.js"></script>
+<script src="/ui/commands.js"></script>
+<script src="/ui/home/home-attach.js"></script>
+<script src="/ui/koi/koi.js"></script>
+<script src="/ui/shell.js"></script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- World Simulator (sd:15772), at /mws: the simulator studio's runs, jobs and experiments, read through /api/mws/studio,
+     and the studio's Start and Stop from its Overview tile. mws.js draws both. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>World Simulator · system</title>
+<link rel="stylesheet" href="/ui/fonts.css">
+<link rel="stylesheet" href="/ui/tokens.css">
+<script src="/ui/theme.js"></script>
+<script src="/ui/markup.js"></script>
+<link rel="stylesheet" href="/ui/shell.css">
+<link rel="stylesheet" href="/ui/mws/mws.css">
+</head>
+<body data-page="World Simulator">
+<script src="/ui/icons.js"></script>
+<div class="shell"><main id="main">
+  <header class="head"><div>
+    <h1>World Simulator</h1>
+    <p id="sub">Reading the studio…</p>
+  </div></header>
+  <div class="toolbar" id="toolbar" data-shift></div>
+  <div id="state" hidden></div>
+
+  <section id="view-studio" aria-labelledby="studio-h">
+    <div class="sec-head"><h2 id="studio-h">Studio</h2><p class="tally" id="studio-tally"></p></div>
+    <div class="studio" id="studio"></div>
+    <p class="why">The studio listens on this machine alone. Open the studio works on the machine that runs the dashboard; this page shows its lists on any device.</p>
+  </section>
+  <section id="view-runs" aria-labelledby="runs-h" hidden>
+    <div class="sec-head"><h2 id="runs-h">Runs</h2><p class="tally" id="runs-tally"></p></div>
+    <table class="ledger" aria-labelledby="runs-h" data-toolbar="toolbar">
+      <thead><tr><th scope="col" class="g"><span class="sr">State</span></th><th scope="col">Run</th><th scope="col">Endpoint</th><th scope="col">Note</th></tr></thead>
+      <tbody id="runs"></tbody>
+    </table>
+  </section>
+  <section id="view-jobs" aria-labelledby="jobs-h" hidden>
+    <div class="sec-head"><h2 id="jobs-h">Jobs</h2><p class="tally" id="jobs-tally"></p></div>
+    <table class="ledger" aria-labelledby="jobs-h" data-toolbar="toolbar">
+      <thead><tr><th scope="col" class="g"><span class="sr">State</span></th><th scope="col">Job</th><th scope="col">Kind</th><th scope="col">Run</th><th scope="col">State</th><th scope="col">Created</th></tr></thead>
+      <tbody id="jobs"></tbody>
+    </table>
+  </section>
+  <section id="view-experiments" aria-labelledby="experiments-h" hidden>
+    <div class="sec-head"><h2 id="experiments-h">Experiments</h2><p class="tally" id="experiments-tally"></p></div>
+    <table class="ledger" aria-labelledby="experiments-h" data-toolbar="toolbar">
+      <thead><tr><th scope="col">Experiment</th><th scope="col">Title</th><th scope="col">Kind</th><th scope="col">Steps</th></tr></thead>
+      <tbody id="experiments"></tbody>
+    </table>
+  </section>
+</main></div>
+<script src="/ui/sections.js"></script>
+<script src="/ui/read.js"></script>
+<script src="/ui/commands.js"></script>
+<script src="/ui/mws/mws.js"></script>
+<script src="/ui/shell.js"></script>
+</body>
+</html>

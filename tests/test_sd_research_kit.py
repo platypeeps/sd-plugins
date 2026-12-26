@@ -733,13 +733,15 @@ class TemplateDriftTests(unittest.TestCase):
         change is not vendored, which the long copy predates; that drift is a
         signal too. `## Publishing` says the vault copy is opt-in per document
         (sd:10629), where the long copy promised one for every document.
+        `## Style` allows a local file link only in a document that stays on
+        the machine (sd:15830), where the long copy asked for one everywhere.
         """
 
         found = self.findings(LONG_TEMPLATE.read_text(encoding="utf-8"))
         self.assertTrue(found)
         self.assertEqual({where for where, _, _ in found},
                          {"`## Layout`", "`## Parallel work`", "`## Adversarial review before publishing`",
-                          "`## Publishing — local by default, mirrors on request`"}, found)
+                          "`## Publishing — local by default, mirrors on request`", "`## Style`"}, found)
         review = [text for where, kind, text in found if "Adversarial" in where]
         self.assertEqual(len(review), 1, review)
         self.assertIn("sd-review --lens research-brief", review[0])
@@ -950,8 +952,8 @@ class LocalOverrideTests(unittest.TestCase):
         # A real replacement, in the shape the research repositories use:
         # the section is still there, one of its blocks says something else.
         self.replaced = self.template.replace(
-            "- Absolute paths when pointing at a local file: `file:///Users/...`, "
-            "not a bare path.",
+            "- A local file link (`file:///Users/...`, not a bare path) only in a document that "
+            "stays on this machine; a document for a team page takes none.",
             "- Local notes may use absolute paths; published pages must not.",
         )
         self.assertNotEqual(self.replaced, self.template, "the Style bullet moved")

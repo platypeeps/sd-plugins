@@ -1,0 +1,18 @@
+{
+  "prefix": "mws",
+  "name": "World Simulator",
+  "description": "Adds the World Simulator page: the simulator studio's runs, jobs and experiments, and the buttons that start and stop the studio. For the operator who runs the Mezmo world simulator on this machine.",
+  "dashboard": {
+    "pages": "pages"
+  },
+  "config": {
+    "studio": {
+      "description": "Where the simulator studio listens on this machine; unset is http://127.0.0.1:8740",
+      "pattern": "http://(?:127\\.0\\.0\\.1|localhost):[0-9]{2,5}"
+    },
+    "tile": {
+      "description": "The Overview tile that starts and stops the studio, as <area>/<tile id>; unset is work/simulator",
+      "pattern": "[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*"
+    }
+  }
+}

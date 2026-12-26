@@ -136,7 +136,7 @@ def _model(text: str) -> str:
 
 def _save(url: str, account: str, subject: str, body: str) -> str:
     """The draft id; `ConnectionError` when nothing was saved, `LookupError` when whether a draft exists is not known."""
-    mi = notes_screen._mail_intake()
+    mi = notes_screen.mail_intake()
     client = mi.Mcp(url, timeout=GMAIL_TIMEOUT)
     try:
         try:
@@ -260,9 +260,9 @@ def _swept_by(row) -> str | None:
 
 
 def _others_owe(row) -> bool:
-    from sd_dashboard.tasks_screen import _owed_by
+    from sd_dashboard.tasks_screen import owed_by
 
-    return _owed_by(row) is not None
+    return owed_by(row) is not None
 
 
 def request(number: int, values: dict, revision: str):

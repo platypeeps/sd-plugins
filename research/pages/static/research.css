@@ -159,21 +159,5 @@
 #view-sources[data-drop] .intake .hint { color: var(--color-accent-ink); font-weight: 600; }
 @media (max-width: 480px) { .intake-list li { grid-template-columns: minmax(0, 1fr) auto; } .intake-list .k { display: none; } .intake-list .w { grid-column: 1; } }
 @media (pointer: coarse) { .intake-bar select, .intake-bar .btn { min-height: var(--row-touch); } }
-
-
-/* Experiments (pack sd:5525): one row per status brief, its Build deck the row's action. */
-.xp .line { display: block; margin-top: var(--space-3xs); color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.4; }
-.xp .asks { list-style: none; margin: 0; padding: 0; font-size: var(--text-xs); line-height: 1.4; color: var(--color-ink-2); }
-.xp .asks li + li { margin-top: var(--space-3xs); }
-.xp .asks b { font-weight: 500; color: var(--color-ink); }
-.xp .lnk { min-width: 11rem; }
-.xp .links { display: flex; flex-direction: column; gap: var(--space-3xs); font-size: var(--text-xs); }
-.xp .links .ext { overflow-wrap: anywhere; }
-.xp .stale { display: block; color: var(--color-ink-2); font-size: var(--text-2xs); }
-.xp td { vertical-align: top; padding-top: var(--space-xs); padding-bottom: var(--space-xs); }
-@media (max-width: 899px) {
-  .ledger.xp tbody tr { grid-template-columns: 1.75rem minmax(0, 1fr) auto; grid-template-areas: "g what acts" ". upd upd" ". asks asks" ". links links"; }
-  .ledger.xp .upd { grid-area: upd; } .ledger.xp .ask { grid-area: asks; } .ledger.xp .lnk { grid-area: links; }
-}
 /* Last review (sd:5655): the kit's report, folded; long lines wrap, a long report scrolls inside the pane. */
 .report pre { max-height: 24rem; overflow: auto; margin: var(--space-2xs) 0 0; padding: var(--space-xs); background: var(--color-well); font: 400 var(--text-xs)/1.4 var(--font-data); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -528,5 +528,33 @@ class TheReadStateAction(Plugged):
         self.assertNotIn("curl -H \"Authorization", script, "a copied line holds the token in curl's arguments")
 
 
+class TheServiceCall(Plugged):
+    """A tile's Act posts `/api/home/service` (sd:4966) and is one record in the command journal."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub = Stub(lambda path, method="GET": (200, [] if method == "POST" else entity("light.example_lamp", "on"), {}))
+        self.addCleanup(self.stub.close)
+        self.enterContext(mock.patch.dict("os.environ", {"HA_TOKEN": HA_TOKEN, "HA_MCP_URL": f"{self.stub.url}/mcp_server/sse"}))
+        writes.set_setting(self.connection, home_screen.KEY, "tile|Lamp|light.example_lamp|Lamp\n")
+
+    def test_the_record_goes_on_the_dashboards_holder_item_on_any_database(self):
+        """Audit 2026-12-25: the note went on item 2117, the Home page's item in one operator's database and a row
+        id in no other. A database with no such item refused every call; one whose 2117 is another item put the
+        records there. The record goes on the item the command journal keeps for a command with none of its own."""
+        from sd_dashboard import command_journal
+        from sd_db import reads
+
+        self.assertIsNone(self.connection.execute("SELECT 1 FROM item WHERE id = 2117").fetchone())
+        before = home_screen._digest(*home_screen._current(self.connection, home_screen.CONFIG))
+        status, _, body = self.post("/api/home/service", {"entity_id": "light.example_lamp", "service": "turn_on", "before": before})
+        self.assertEqual((status, body.get("sent"), body.get("journal")), (200, "light.turn_on", ""), body)
+        self.assertEqual(self.stub.calls[0], ("POST /api/services/light/turn_on", f"Bearer {HA_TOKEN}", {"entity_id": "light.example_lamp"}))
+        holder = writes.item_by_external(self.connection, *command_journal.HOLDER)
+        (note,) = [row for row in reads.item_notes(self.connection, holder["id"]) if row["id"] == body["note"]]
+        self.assertEqual((note["kind"], note["exit_code"], json.loads(note["body"])["item"]), ("exec", 0, holder["id"]))
+        self.assertFalse(hasattr(home_screen, "JOURNAL_ITEM"), "no row id of one database is in the code")
+
+
 if __name__ == "__main__":
     unittest.main()

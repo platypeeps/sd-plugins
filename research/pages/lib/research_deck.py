@@ -31,7 +31,7 @@ import sys
 import threading
 from pathlib import Path
 
-from sd_dashboard.publish_drain import _alive, _iso, _write
+from sd_dashboard.publish_drain import alive, iso, write_json
 from sd_dashboard.sweep import DASHBOARD
 
 __all__ = ["DECK_SECONDS", "STARTUP", "built", "latest", "request", "run", "start", "status"]
@@ -70,7 +70,6 @@ def built(key: str, root: Path | None = None) -> Path | None:
 def start(key: str, root: Path, *, verb: str = "deck", now: datetime.datetime | None = None, spawn=subprocess.Popen):
     """Steps 1 to 4 above: `(202, run)`, or `(409, {"error"})` while a build holds the lock. `verb` is deck, render or review."""
     from . import research_screen
-    from .research_experiments import RUN
 
     now = now or datetime.datetime.now(datetime.timezone.utc)
     state = state_dir()
@@ -98,9 +97,9 @@ def start(key: str, root: Path, *, verb: str = "deck", now: datetime.datetime | 
         # A render writes many files, so its outcome is the exit alone (out None).
         out = str(repo / research_screen.BUILT) if verb == "deck" else None
         document = {"id": run_id, "verb": verb, "state": "queued", "reason": None, "repo": key, "out": out,
-                    "argv": argv, "cwd": str(repo), "timeout": DECK_SECONDS, "started": _iso(now), "finished": None,
+                    "argv": argv, "cwd": str(repo), "timeout": DECK_SECONDS, "started": iso(now), "finished": None,
                     "pid": None}
-        _write(record, document)
+        write_json(record, document)
         handle.seek(0)
         handle.truncate()
         handle.write(run_id)
@@ -108,15 +107,15 @@ def start(key: str, root: Path, *, verb: str = "deck", now: datetime.datetime | 
         try:
             from sd_dashboard import pack_bin, runner_environment
 
-            runner = spawn([sys.executable, "-c", RUN, str(DASHBOARD), str(Path(__file__).resolve()), "run", str(record),
+            runner = spawn([sys.executable, "-c", research_screen.RUN, str(DASHBOARD), str(Path(__file__).resolve()), "run", str(record),
                             str(handle.fileno())],
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            pass_fds=(handle.fileno(),), start_new_session=True, cwd=str(state),
                            # The kit finds the core's sd_lib through SD_PACK: the server's PATH may hold no sd.
                            env=runner_environment() | {"SD_PACK": str(pack_bin().parent)})
         except OSError as problem:
-            _write(record, {**document, "state": "failed", "reason": f"the runner did not start: {problem}",
-                            "finished": _iso(datetime.datetime.now(datetime.timezone.utc))})
+            write_json(record, {**document, "state": "failed", "reason": f"the runner did not start: {problem}",
+                            "finished": iso(datetime.datetime.now(datetime.timezone.utc))})
             raise
         # Reaped here when it ends, so a long-lived server keeps no zombie.
         threading.Thread(target=runner.wait, name=f"research deck {run_id}", daemon=True).start()
@@ -152,7 +151,7 @@ def status(run_id: str, *, now: datetime.datetime | None = None):
     except (OSError, ValueError) as problem:
         return 503, {"error": f"The state of run {run_id} could not be read: {problem}"}
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    if document["state"] == "running" and not _alive(document.get("pid")):
+    if document["state"] == "running" and not alive(document.get("pid")):
         document.update(state="failed", reason=f"the runner (pid {document.get('pid')}) stopped without recording an outcome")
     elif document["state"] == "queued":
         started = datetime.datetime.fromisoformat(document["started"].replace("Z", "+00:00"))
@@ -186,7 +185,7 @@ def run(record: Path, lock: int | None = None) -> int:
     """The runner: the kit's deck, then the outcome from its exit and the file; 0 when the deck was written."""
     document = json.loads(record.read_text(encoding="utf-8"))
     document.update(state="running", pid=os.getpid())
-    _write(record, document)
+    write_json(record, document)
     log = record.with_suffix(".log")
     # A deck left by an earlier build is not this run's: the file must be written after this point, in whole seconds, as
     # some file systems keep them.
@@ -224,10 +223,10 @@ def run(record: Path, lock: int | None = None) -> int:
         # The kit indents each line under its checkout's heading (sd:7273), so the page saw none until they were stripped.
         document["mirrors"] = [line.strip() for line in said if line.strip().startswith("mirror: ")][:50]
     document.update(state="failed" if reason else "done", reason=reason,
-                    finished=_iso(datetime.datetime.now(datetime.timezone.utc)))
+                    finished=iso(datetime.datetime.now(datetime.timezone.utc)))
     if lock is not None:
         os.close(lock)
-    _write(record, document)
+    write_json(record, document)
     return 1 if reason else 0
 
 

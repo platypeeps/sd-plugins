@@ -87,7 +87,7 @@ except ModuleNotFoundError:  # run by hand: the pack's lib/ is not on the path y
     from sd_db.workflow import SWEEP_WAIT_QUESTION
 
 from sd_dashboard.claude_env import SHELL_ENV
-from sd_dashboard.sweep import DASHBOARD, _held, state_dir
+from sd_dashboard.sweep import DASHBOARD, lock_held, state_dir
 
 REALMS = ("work", "personal")
 SERIES = {"work": "Work sweep", "personal": "Personal sweep"}
@@ -430,8 +430,9 @@ def waiter(realm: str, followups: str) -> str:
     """The realm's add for a reply the operator waits on (sd:11218): a followup marked `--owed-by others`. Its prefix is
     `adder`'s, so the allowlist's one add rule covers it. A nudge about it drafts in the account of the sweep its
     `<realm>-sweep:` ref names (`sd_mail_email_draft._swept_by`), never one inferred from where it was filed. `--area` goes
-    only with a built-in area (`workflow.AREAS`): any other needs a `dashboard.realms` line the sweep does not require,
-    and `sd task add` refused the whole add without one (review of build/sd-3481)."""
+    only with a built-in area (`workflow.AREAS`): `sd task add` once refused any other without a `dashboard.realms`
+    line (review of build/sd-3481). It takes any area id since sd:15785; the limit stays, as another realm's add
+    without `--area` is what the sweep files today."""
     from sd_db.workflow import AREAS
 
     add = adder(realm, followups)
@@ -567,7 +568,7 @@ def status(realm: str) -> dict:
     if record is None:
         return {"running": False, "state": "never", "reason": f"no {realm} sweep has run here"}
     if record.get("state") == "running" and not alive(record.get("pid")):
-        if _held(state_dir(realm), "sweep.lock"):
+        if lock_held(state_dir(realm), "sweep.lock"):
             record["reason"] = ("its runner stopped, and its model run still holds the lock; nothing starts until "
                                 "that ends")
         else:

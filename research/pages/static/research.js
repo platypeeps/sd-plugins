@@ -23,8 +23,9 @@ function attention() {
 }
 // The page's views (sd:5064), drawn by the shell's view switch: the board, then the selected project's ledger and claim map.
 // The selection carries across them; a claim opens Sources with its sources lit, and a source's ◆ count opens Claim map.
-window.PAGE_VIEWS = [{ id: 'projects', label: 'Projects' }, { id: 'sources', label: 'Sources' }, { id: 'claims', label: 'Claim map' },
-  { id: 'experiments', label: 'Experiments' }];
+// sd:15772: the rail's Area pick narrows the board and the two project pickers; a project's `area` is its checkout's.
+window.PAGE_AREAS = true;
+window.PAGE_VIEWS = [{ id: 'projects', label: 'Projects' }, { id: 'sources', label: 'Sources' }, { id: 'claims', label: 'Claim map' }];
 // With no project selected, Sources and Claim map send the viewer back to the board.
 const PICK = () => html`<p class="why">No project is selected. <button class="linkbtn" type="button" data-view="projects">Pick one in Projects</button>.</p>`;
 // The tally filters the board by state; the URL carries it (?state=), and the tally's Clear or a second tap removes it.
@@ -65,11 +66,12 @@ const COLS = [['s', html`<span class="sr">State</span>`, 'g'], ['what', 'Project
   ['last', 'Last commit', 'last'], [null, html`<span class="sr">Actions</span>`, 'acts']];
 const order = (a, b) => { const x = BY[L.sort](a), y = BY[L.sort](b); return (x < y ? -1 : x > y ? 1 : 0) * L.dir; };
 function visible() {
-  return PROJECTS.filter(p => (!filterText || `${p.label} ${p.key} ${p.path}`.toLowerCase().includes(filterText)) && (!stateFilter || p.s === stateFilter)).sort(order);
+  return PROJECTS.filter(p => shell.view.inArea(p) && (!filterText || `${p.label} ${p.key} ${p.path}`.toLowerCase().includes(filterText)) && (!stateFilter || p.s === stateFilter)).sort(order);
 }
 function renderBoard() {
   const list = visible();
   put(document.getElementById('rows-head'), shell.list.sortHead(COLS, L));
+  shell.view.areaCounts(PROJECTS, 'projects');
   // A state band starts only while the board is in state order.
   put(tbody, html`${list.map((p, i) => html`<tr data-id="${p.key}"${i && L.sort === 's' && list[i - 1].s !== p.s ? html` class="band-start"` : ''} aria-selected="${String(p.key === selected)}"${picked.includes(p.key) ? html` data-picked` : ''}>
       <td class="g g-${p.s}" title="${p.s}: ${STATE_WORDS[p.s]}"><span aria-hidden="true">${GLYPH[p.s]}</span><span class="sr">${p.s}: ${STATE_WORDS[p.s]}</span></td>
@@ -80,12 +82,12 @@ function renderBoard() {
       <td class="last"><span class="d">${p.git?.last_iso ? html`<time class="rel" datetime="${p.git.last_iso}"></time>` : 'no commit read'}<span class="sub">${gitSub(p.git)}</span></span></td>
       <td class="acts">${shell.commands.rowActions(p.key)}</td></tr>`)}`);
   document.getElementById('empty').hidden = !!list.length || !PROJECTS.length;
-  renderExperiments();
   const n = s => PROJECTS.filter(p => p.s === s).length;
   const states = ['caution', 'unknown', 'ok'];
   put(document.getElementById('tally'), html`${states.map(s => html`<button class="chip" type="button" data-state="${s}" aria-pressed="${String(stateFilter === s)}"${n(s) || stateFilter === s ? '' : html` disabled`} aria-label="${stateFilter === s ? 'Showing' : 'Show'} ${n(s)} ${STATE_WORDS[s]}"><span class="g-${s}" aria-hidden="true">${GLYPH[s]}</span> ${n(s)} ${STATE_WORDS[s]}</button>`)}${
     stateFilter ? html`<button class="linkbtn" type="button" data-clear-state>Clear</button>` : ''}`);
 }
+document.addEventListener('shell:area', () => { if (!LOADED) return; renderBoard(); reconcile(); drawPickers(); });
 function setState(s) {
   stateFilter = s && Object.hasOwn(STATE_WORDS, s) ? s : null;
   renderBoard(); reconcile();
@@ -116,114 +118,8 @@ document.getElementById('tally').addEventListener('click', e => {
   document.querySelector(`#tally button[data-state="${s}"]`)?.focus();
 });
 
-// ---------- Experiments (pack sd:5525) ----------
-// Each checkout's status brief (research_screen.experiment), read with the board: its State word, Updated day, line, Asks and
-// links. Over 7 days since Updated is stale (research_screen.stale). Each row's Build deck posts /api/research/deck, which runs
-// sd-research-kit deck in that checkout (research_deck.py), reads the run every 5 s until it settles, then reads the board
-// again, so the row links the deck it wrote: /research/deck/<key> downloads docs/dashboard/deck.pptx. Import to Slides
-// (#25693, option A) posts /api/research/slides, which imports that deck through workspace-mcp on the work account
-// (research_slides.py); the row then links the Slides file. /api/research/slides/status says whether it can.
-const xpBody = document.getElementById('xp-rows');
-const XP_WORDS = { ok: 'running, decided or done', caution: 'waiting', warning: 'blocked', unknown: 'state not in the standard' };
 const DECK_POLL = 5000;
-let BUILD = null, BUILD_UNREAD = '', buildTimer = 0;
-let SLIDES = null, IMPORTING = '';
-// The page's filter field reaches this ledger too, by the same words as the board.
-const briefs = () => PROJECTS.filter(p => p.experiment && (!filterText || `${p.label} ${p.key} ${p.path}`.toLowerCase().includes(filterText)));
-// A brief's row acts on its research project, as Details do (sd:5747): one object, so the row's icons and Details match.
-const deckHref = key => `/research/deck/${key.split('/').map(encodeURIComponent).join('/')}`;
-function updatedCell(x) {
-  if (!x.updated) return html`<span class="d"><span class="g-unknown">▨</span> no Updated day</span>`;
-  return html`<span class="d">${x.updated}${x.stale ? html`<span class="stale"><span class="g-caution" aria-hidden="true">▲</span> stale: over 7 days</span>` : ''}</span>`;
-}
-function asksCell(x) {
-  if (!x.asks.length) return html`<span class="d">none</span>`;
-  return html`<ul class="asks">${x.asks.slice(0, 2).map(a => html`<li><b>${a.who}</b>: ${a.what}</li>`)}${x.asks_total > 2 ? html`<li>${x.asks_total - 2} more in the brief</li>` : ''}</ul>`;
-}
-// The deck: the one built (a download), else whether a deck.json waits, and this row's run while it builds or once it failed.
-function deckLine(p) {
-  const x = p.experiment, r = BUILD?.repo === p.key ? BUILD : null;
-  if (r && !settled(r)) return html`<span class="d"><span class="g-queued" aria-hidden="true">◌</span> Building: run ${r.id} is ${r.state}${r.unread ? `; its state was not read: ${r.unread}` : ''}</span>`;
-  const failed = r?.state === 'failed' ? html`<span class="d"><span class="g-warning" aria-hidden="true">■</span> Last build failed: ${r.reason || 'no reason recorded'}</span>` : '';
-  if (x.built) return html`${failed}<a href="${deckHref(p.key)}" download>deck.pptx</a><span class="d">built <time class="rel" datetime="${x.built}"></time></span>`;
-  return html`${failed}<span class="d">${x.deck ? 'deck.json ●, no deck built yet' : 'no deck.json: Build deck is off'}</span>`;
-}
-const ext = (url, text) => html`<a class="ext" href="${url}" target="_blank" rel="noopener">${text} ${I('arrow-up-right')}</a>`;
-// The Slides file the deck was imported as, and whether the deck changed since.
-function slidesLine(p) {
-  if (IMPORTING === p.key) return html`<span class="d"><span class="g-queued" aria-hidden="true">◌</span> Importing to Slides</span>`;
-  const s = SLIDES?.imports?.[p.key];
-  if (!s) return '';
-  return html`${ext(s.link, 'Slides')}<span class="d">${s.built === p.experiment.built ? 'current deck' : 'an older deck: import again'}</span>`;
-}
-function linksCell(p) {
-  const x = p.experiment;
-  return html`<span class="links">${x.links.map(l => ext(l.url, l.text))}${x.deck_url ? ext(x.deck_url, 'Deck') : ''}${runLine(p)}${deckLine(p)}${slidesLine(p)}</span>`;
-}
-// The selected experiment's Details carry its deck line and Act bar (sd:5747), so they redraw with the row.
-function renderExperiments() {
-  if (shownProject && shownProject === selected && PROJECTS.find(p => p.key === shownProject)?.experiment) showProject(shownProject, false);
-  const list = briefs();
-  put(xpBody, html`${list.map(p => { const x = p.experiment;
-    if (x.error) return html`<tr data-id="${p.key}" aria-selected="${String(p.key === selected)}"><td class="g g-unknown"><span aria-hidden="true">▨</span><span class="sr">unknown</span></td>
-      <td class="what" colspan="3"><button type="button">${p.label}</button><span class="line">The status brief was not read: ${x.error.replace(/\.$/, '')}.</span></td>
-      <td class="lnk" data-l="Links"><span class="links">${runLine(p)}${deckLine(p)}</span></td><td class="acts">${shell.commands.rowActions(p.key, { icons: true })}</td></tr>`;
-    return html`<tr data-id="${p.key}" aria-selected="${String(p.key === selected)}">
-      <td class="g g-${x.tone}" title="${XP_WORDS[x.tone]}"><span aria-hidden="true">${GLYPH[x.tone]}</span><span class="sr">${XP_WORDS[x.tone]}</span></td>
-      <td class="what"><button type="button">${p.label}</button><span class="path">${x.state || 'no State row'}</span><span class="line">${x.line}</span></td>
-      <td class="upd" data-l="Updated">${updatedCell(x)}</td>
-      <td class="ask" data-l="Asks">${asksCell(x)}</td>
-      <td class="lnk" data-l="Links">${linksCell(p)}</td>
-      <td class="acts">${shell.commands.rowActions(p.key, { icons: true })}</td></tr>`; })}`);
-  const stale = list.filter(p => p.experiment.stale).length, asks = list.reduce((n, p) => n + (p.experiment.asks_total || 0), 0);
-  put(document.getElementById('xp-tally'), list.length ? html`<span>${plural(list.length, 'brief')}</span><span>${stale} stale</span><span>${plural(asks, 'ask')}</span>${BUILD_UNREAD ? html`<span>last deck build not read: ${BUILD_UNREAD}</span>` : ''}` : html``);
-  const empty = document.getElementById('xp-empty');
-  empty.hidden = !!list.length || !LOADED;
-  put(empty, html`${PROJECTS.some(p => p.experiment) ? 'No brief matches. Clear the filter or type another word.' : 'No checkout keeps a status brief: 30-brief/BRIEF-status.md, in the research standard\'s six sections.'}`);
-  shell.view.count('experiments', LOADED ? list.length : null);
-}
 const settled = r => !r || r.state === 'done' || r.state === 'failed';
-function followBuild(run, told) {
-  BUILD = run; BUILD_UNREAD = ''; clearTimeout(buildTimer);
-  if (settled(run)) {
-    if (told && run) shell.toast(run.state === 'done' ? `Deck built · ${run.repo}` : `Build deck failed: ${run.reason || 'no reason recorded'}`);
-    // A finished build changed the checkout's deck.pptx: the board reads it again, and the row links the new file.
-    if (told && run?.state === 'done') load(); else renderExperiments();
-    return;
-  }
-  renderExperiments();
-  // A failed read is not known, not settled: the row says so and the next poll tries again.
-  buildTimer = setTimeout(() => window.shell.getJSON(`/api/research/deck/${encodeURIComponent(run.id)}`).then(next => followBuild(next, told),
-    e => followBuild({ ...run, unread: e.message }, told)), DECK_POLL);
-}
-const NO_BRIEF = 'this project keeps no status brief (30-brief/BRIEF-status.md)';
-function deckCommand() {
-  return { id: 'research.deck', on: 'research project', label: 'Build deck', icon: 'file-text', risk: 'safe', executes: true,
-    does: 'Builds this experiment\'s status slides. Uploads nothing.',
-    when: o => (!o.experiment ? NO_BRIEF : !o.experiment.deck ? 'this checkout keeps no 30-brief/deck.json' : !settled(BUILD) ? `run ${BUILD.id} is building ${BUILD.repo}'s deck` : true),
-    cli: o => `cd ${shPath(o.path)} && sd-research-kit deck`,
-    sends: o => `POST /api/research/deck {"repo": "${o.key}"}`,
-    run: o => window.shell.post('/api/research/deck', { repo: o.key }).then(run => { followBuild(run, true); return `Building ${o.label}'s deck · run ${run.id}`; }, refused) };
-}
-function readSlides() {
-  return window.shell.getJSON('/api/research/slides/status').then(d => { SLIDES = d; },
-    e => { SLIDES = { ready: false, why: `the Slides state was not read: ${e.message}`, imports: SLIDES?.imports || {} }; }).then(renderExperiments);
-}
-function slidesCommand() {
-  return { id: 'research.slides', on: 'research project', label: 'Import to Slides', icon: 'send', risk: 'safe', askFirst: true, executes: true,
-    does: 'Imports the built deck into Google Slides on the work account; shares nothing.',
-    when: o => (!o.experiment ? NO_BRIEF : !o.experiment.built ? 'no deck is built: press Build deck first' : IMPORTING ? `${IMPORTING}'s deck is importing now`
-      : !SLIDES ? 'whether workspace-mcp answers is not read yet' : SLIDES.why || true),
-    cli: () => 'no sd verb: the dashboard imports the deck through workspace-mcp',
-    sends: o => `POST /api/research/slides {"repo": "${o.key}"}`,
-    consequence: o => `${o.label}'s deck.pptx goes to Google Slides on the work account. An unchanged deck reuses its Slides file; a changed one replaces that file's content, keeping its link and sharing. Nothing new is shared.`,
-    run: o => { IMPORTING = o.key; renderExperiments();
-      return window.shell.post('/api/research/slides', { repo: o.key }).then(d => {
-        IMPORTING = ''; SLIDES = { ...SLIDES, imports: { ...SLIDES?.imports, [o.key]: d.slides } }; renderExperiments();
-        return d.reused ? `Slides unchanged · ${o.label}: this deck is already imported` : d.updated ? `Updated in Slides · ${o.label}: same file and link` : `Imported to Slides · ${o.label}${d.replaces ? '; the earlier Slides file stays in Drive' : ''}`;
-      }, err => { IMPORTING = ''; renderExperiments(); return refused(err); }); } };
-}
-xpBody.addEventListener('click', e => { if (e.target.closest('a, .acts')) return; const tr = e.target.closest('tr[data-id]'); if (tr) select(tr.dataset.id, true); });
 
 // ---------- Data (build) ----------
 // The board reads through shell.read (the Start block); the ledger is read here, per project.
@@ -475,8 +371,7 @@ function architecture(p) {
   const render = ['not built', 'stale'].includes(s.state) ? html` <button class="btn quiet sm" type="button" data-cmd="research.render" data-obj="${p.key}">Render</button>` : '';
   return s.href ? html`<a href="${s.href}">${s.title}</a>${s.state === 'stale' ? ' · stale since its source changed' : ''}${render}` : html`${s.why}${render}`;
 }
-// read: false redraws from the experiment read already held, so the Act bar follows it without a second read.
-function showProject(key, read = true) {
+function showProject(key) {
   const p = PROJECTS.find(x => x.key === key); if (!p) return;
   shownProject = key;
   const notFresh = p.docs.filter(d => d.state !== 'fresh');
@@ -492,112 +387,20 @@ function showProject(key, read = true) {
     ${p.conf ? html`<p class="unknown"><span class="g-unknown">▨</span>The dashboard could not read research.conf.py: “${p.conf}”. Per-document freshness stays unknown until it is read.</p>` : ''}
     ${notFresh.length ? html`<h3>Not fresh</h3><ul class="claims">${notFresh.map(d => html`<li class="claim"><span class="g g-caution" aria-hidden="true">▲</span><span>${d.title} · ${d.state} · ${d.src}</span></li>`)}</ul>` : ''}
     <h3>Act</h3>${shell.commands.bar(p.key)}
-    ${p.experiment ? html`<h3>Deck</h3><p class="links">${deckLine(p)}${slidesLine(p)}</p>` : ''}
     ${REVIEWS[p.key] ? html`<h3>Last review</h3><p class="why">${REVIEWS[p.key].state === 'done' ? 'Every check passed' : REVIEWS[p.key].reason || 'failed'} · <time class="rel" datetime="${REVIEWS[p.key].finished || ''}"></time></p>
       <details class="report"><summary>Report</summary><pre>${REVIEWS[p.key].output || 'It printed nothing.'}</pre></details>` : ''}
     ${RENDERS[p.key] ? html`<h3>Last render</h3><p class="why">${RENDERS[p.key].state === 'done' ? 'Rendered' : RENDERS[p.key].reason || 'failed'} · <time class="rel" datetime="${RENDERS[p.key].finished || ''}"></time></p>
       ${(RENDERS[p.key].mirrors || []).length ? html`<ul>${RENDERS[p.key].mirrors.map(line => html`<li>${line}</li>`)}</ul>` : html`<p class="why">It queued no Notion mirror.</p>`}` : ''}
-    <p class="why">Render, Review and Build deck run one at a time. The kit runs research.conf.py only after you run sd-research-kit render once by hand in this checkout.</p>
-    <section aria-live="polite">${experimentSection(p)}</section>`);
+    ${p.experiment ? html`<p class="why"><a href="/mezmo?row=${encodeURIComponent(p.key)}#view=experiments">Its experiment, deck and Slides</a> are on Mezmo.</p>` : ''}
+    <p class="why">Render, Review and Build deck run one at a time. The kit runs research.conf.py only after you run sd-research-kit render once by hand in this checkout.</p>`);
   shell.commands.select(p.key);
-  if (read) loadExperiment(p.key);
   // build: the reference's suggestions named one project's open questions; these name the selected project only.
   shell.suggest([`What is ${p.label} waiting on?`, 'Which sources are graded C or U?', 'Summarise the START HERE document']);
   swap();
 }
-// ---------- Experiment (sd:5296) ----------
-// The project's row in the team's experiments database (research_experiments.py), read for the selected project. Every Notion
-// write is two runs: a draft that reads only, then Apply, which asks first and shows that draft; the POST carries the
-// draft's SHA-256, so the server refuses an apply of anything but what was shown. Refresh and the drafts write nothing outward.
-let EXP = null, expPolling = 0, shownProject = null;
-const EXP_POLL = 5000;
-const expPath = key => `/api/research/experiments?project=${encodeURIComponent(key)}`;
-function loadExperiment(key) {
-  return window.shell.getJSON(expPath(key)).catch(err => ({ error: err.message })).then(d => {
-    if (selected !== key) return; // a newer selection owns the section
-    EXP = { ...d, key };
-    if (shownProject === key) showProject(key, false); // a source's or claim's Details keep the pane
-    if (EXP.running && !expPolling) expPolling = setTimeout(() => { expPolling = 0; loadExperiment(selected); }, EXP_POLL);
-  });
-}
-const mine = key => (EXP?.runs || []).filter(r => r.project === key);
-// The newest finished draft of this project with no apply running or done; `unknown` when its last apply found no trace.
-function pending(key) {
-  const runs = EXP?.runs || [];
-  for (const r of mine(key)) {
-    if (r.verb !== 'draft' || r.state !== 'done' || !r.draft || !ACTION_WORD[r.action]) continue; // an older deck draft has no Apply
-    const applies = runs.filter(a => a.verb === 'apply' && a.draft === r.run);
-    if (applies.some(a => a.state === 'running' || a.state === 'done')) continue;
-    return { ...r, unknown: applies[0]?.state === 'unknown' };
-  }
-  return null;
-}
-const ACTION_WORD = { create: 'new experiment', status: 'status update' };
-const stampTime = s => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)} ${s.slice(9, 11)}:${s.slice(11, 13)} UTC`;
-const listed = page => (EXP?.cache?.rows || []).find(r => r.page === page);
-function experimentSection(p) {
-  if (!EXP || EXP.key !== p.key) return html`<h3>Experiment</h3><p class="why">Reading the experiment link…</p>`;
-  if (EXP.error) return html`<h3>Experiment</h3><p class="unknown"><span class="g-unknown">▨</span>Not read: ${EXP.error.replace(/\.$/, '')}.${retry(EXP.error)}</p>`;
-  const link = EXP.link, row = link && listed(link.page), c = EXP.cache, last = (EXP.runs || []).find(r => r.project === p.key || r.verb === 'list');
-  const draft = pending(p.key);
-  const problems = Object.entries(EXP.problems || {}).filter(([, why]) => why);
-  return html`<h3>Experiment</h3>${EXP.link_error ? html`<p class="unknown"><span class="g-unknown">▨</span>The link was not read: ${EXP.link_error.replace(/\.$/, '')}.</p>`
-    : link ? html`<dl><dt>Linked</dt><dd>${link.url ? html`<a class="ext" href="${link.url}" target="_blank" rel="noopener">${link.title || link.page} ${I('arrow-up-right')}</a>` : link.title || link.page}</dd>${
-      row ? html`<dt>Stage</dt><dd>${row.stage || 'none'} · Status ${row.status || 'none'}</dd>` : ''}</dl>`
-    : html`<p class="why">Not linked. Attach one, or use Draft experiment on the Experiments tab.</p>`}
-    <p class="why">${c ? html`List: ${plural(c.rows.length, 'experiment')}, read <time class="rel" datetime="${c.read}"></time>${c.current ? '' : ' from another data source: refresh it before you attach'}.` : 'List: never read. Refresh experiments, in the toolbar, reads it.'}${EXP.cache_error ? ` The list did not read: ${EXP.cache_error}.` : ''}</p>
-    ${problems.map(([, why]) => html`<p class="unknown"><span class="g-unknown">▨</span>${why.replace(/\.$/, '')}.</p>`)}
-    ${draft ? html`<p class="why">Waiting for Apply: the ${ACTION_WORD[draft.action]} drafted ${stampTime(draft.run)}${draft.unknown ? ', whose last apply found no trace of its write' : ''}. Apply shows it first.</p>` : ''}
-    ${EXP.running ? html`<p class="why">A run is going, started ${EXP.running}. This reads again until it ends.</p>`
-      : last ? html`<p class="why">Last run: ${last.verb} ${last.action || 'experiments'} · ${last.state}${last.reason ? ` · ${last.reason}` : ''} · log ${last.log}</p>` : ''}`;
-}
-// What Apply writes, from the draft the server holds: the confirm shows all of it before anything leaves the machine,
-// and Apply posts the draft the confirm showed (`shownDraft`), never one a later read found.
-let shownDraft = null;
-function applyText(o) {
-  const d = pending(o.key); shownDraft = d && { key: o.key, run: d.run, fingerprint: d.fingerprint, unknown: d.unknown };
-  if (!d) return '';
-  const dup = d.unknown ? 'An earlier apply found no trace of its write, so this one may make a duplicate. ' : '';
-  const x = d.draft, title = EXP.link?.title || 'the linked experiment';
-  if (d.action === 'create') return `${dup}Creates one row in the experiments database, “${x.title}”, Stage Idea, Problem “${x.problem}”, its body “${x.body}”, and links ${o.label} to it. Nothing else is written.`;
-  return `${dup}Writes the status section of ${title}. Now: “${x.before.section}”. After: “${x.after.section}”. Status ${x.before.status || 'none'} becomes ${x.after.status}. If either changed since the draft, nothing is written.`;
-}
+let shownProject = null;
 // The answer to a start, as a toast: a refusal names its reason; no answer means the outcome is not known.
-const started = (what, key) => out => (key ? loadExperiment(key) : Promise.resolve()).then(() => (out.linked ? `Linked to ${out.linked.title || out.linked.page}` : `${what} started · this reads again until it ends`));
 const refused = err => { if ([400, 409].includes(err.status)) return err.message; throw err.status ? err : new Error(`no answer (${err.message}), so whether it started is not known`); };
-const expPost = (body, what, key) => window.shell.post('/api/research/experiments/act', body).then(started(what, key), refused);
-const expOff = o => (EXP?.key !== o.key ? 'the experiment link is not read yet' : EXP.error ? `not read: ${EXP.error}` : EXP.running ? 'a run is going now' : EXP.problems?.source || true);
-function experimentCommands() {
-  const on = 'research project', post = (o, body, what) => expPost({ ...body, project: o.key }, what, o.key);
-  const linkedOff = o => { const w = expOff(o); return w !== true ? w : EXP.link_error ? `the link was not read: ${EXP.link_error}` : true; };
-  return [
-    { id: 'experiment.attach', on, label: 'Attach experiment', does: 'Links this project to a listed experiment, in the workflow database only.', risk: 'safe', executes: true,
-      when: o => { const w = linkedOff(o); return w !== true ? w : !EXP.cache?.current ? 'refresh the experiments list first' : !EXP.cache.rows.length ? 'the list holds no experiments' : true; },
-      fields: () => [{ name: 'page', label: 'Experiment', options: (EXP?.cache?.rows || []).map(r => ({ value: r.page, label: `${r.title} · ${r.stage || 'no stage'}` })) }],
-      consequence: o => `Links ${o.label} to the chosen experiment in the workflow database${EXP?.link ? `, in place of ${EXP.link.title || EXP.link.page}` : ''}. Notion is not written.`,
-      sends: () => 'POST /api/research/experiments/act {"verb":"attach"}',
-      run: (o, v) => post(o, { verb: 'attach', page: v.page, replaces: EXP?.link?.page ?? null }, 'Attach') },
-    { id: 'experiment.status', on, label: 'Draft status update', does: 'Drafts a dated status entry; Apply writes it after you read it.', risk: 'safe', executes: true,
-      when: o => { const w = linkedOff(o); return w !== true ? w : !EXP.link ? 'not linked: attach or create an experiment first' : true; },
-      sends: () => 'POST /api/research/experiments/act {"verb":"draft","action":"status"}',
-      run: o => post(o, { verb: 'draft', action: 'status' }, 'Draft') },
-    // Make experiment (sd:5662): this project as a new experiment, from its row or its Details. A project with a status
-    // brief is one already. The link is read only for the project shown, so another row offers it too; the server
-    // refuses a project already linked (409).
-    { id: 'experiment.make', on, label: 'Make experiment', does: 'Drafts a new experiment for this project; Apply writes it after you read it.', icon: 'flask-conical', risk: 'safe', executes: true,
-      when: o => (o.experiment ? 'already an experiment: it has a status brief' : EXP?.key !== o.key ? true : EXP.link ? 'already linked to an experiment' : EXP.running ? 'a run is going now' : EXP.problems?.source || true),
-      fields: () => [{ name: 'description', label: 'What the experiment tests', required: true, placeholder: 'One or two sentences' }],
-      sends: () => 'POST /api/research/experiments/act {"verb":"draft","action":"create"}',
-      run: (o, v) => post(o, { verb: 'draft', action: 'create', description: v.description }, 'Draft') },
-    { id: 'experiment.apply', on, label: 'Apply draft', does: o => { const d = EXP?.key === o.key && pending(o.key); return d ? `Writes the ${ACTION_WORD[d.action]} drafted ${stampTime(d.run)}, after you read it.` : 'Writes a finished draft, after you read it.'; },
-      risk: 'safe', askFirst: true, executes: true,
-      when: o => { const w = expOff(o); return w !== true ? w : pending(o.key) ? true : 'no finished draft waits for Apply'; },
-      consequence: applyText, sends: () => 'POST /api/research/experiments/act {"verb":"apply"}',
-      run: o => { const d = shownDraft?.key === o.key ? shownDraft : null; shownDraft = null;
-        if (!d) return 'Apply writes only a draft its confirm showed: choose Apply draft again';
-        return expPost({ verb: 'apply', run: d.run, fingerprint: d.fingerprint, recreate: d.unknown }, 'Apply', o.key); } },
-  ];
-}
 function showSource(i) {
   const s = SOURCES.get(selected)?.rows?.[i]; if (!s) return;
   shownProject = null;
@@ -631,7 +434,7 @@ function showClaim(s, x) {
 function drawPickers() {
   for (const id of ['reader-pick', 'claims-pick']) {
     const el = document.getElementById(id);
-    put(el, html`${selected ? '' : html`<option value="" selected>Pick a project</option>`}${PROJECTS.map(p => html`<option value="${p.key}"${p.key === selected ? html` selected` : ''}>${p.label}</option>`)}`);
+    put(el, html`${selected ? '' : html`<option value="" selected>Pick a project</option>`}${PROJECTS.filter(p => shell.view.inArea(p)).map(p => html`<option value="${p.key}"${p.key === selected ? html` selected` : ''}>${p.label}</option>`)}`);
     el.value = selected || '';
   }
 }
@@ -643,7 +446,7 @@ function drawPickers() {
 function select(key, open) {
   if (!PROJECTS.some(p => p.key === key)) return;
   selected = key; curSource = null; resetClaims(); drawPickers();
-  [tbody, xpBody].forEach(b => b.querySelectorAll('tr').forEach(tr => tr.setAttribute('aria-selected', tr.dataset.id === key)));
+  tbody.querySelectorAll('tr').forEach(tr => tr.setAttribute('aria-selected', tr.dataset.id === key));
   readerFor(key); renderClaims(key); showProject(key);
   writeURL();
   // Only a project the viewer opens becomes the Add source target: the board selects its first row by itself (sd:5112).
@@ -676,8 +479,8 @@ function runLine(p) {
   return '';
 }
 function redrawRun(key) {
-  renderBoard(); // the board's rows, then the Experiments rows, and an experiment's Details with them
-  if (shownProject === key) showProject(key, false);
+  renderBoard();
+  if (shownProject === key) showProject(key);
 }
 const verbOf = run => (/^review-/.test(run?.id || '') ? 'review' : 'render');
 function followRun(run, key, verb) {
@@ -702,20 +505,6 @@ function followRun(run, key, verb) {
   redrawRun(key);
   load();
 }
-// Draft experiment is a page action (the Experiments tab's header, sd:5631): it names its project, the one shown first. The server refuses a linked one (409).
-const PAGE = { id: 'research:page', type: 'research page', label: 'Research' };
-const CREATE = { id: 'experiment.create', on: 'research page', label: 'Draft experiment', does: 'Drafts a new experiment from a description; Apply writes it after you read it.', risk: 'safe', executes: true,
-  when: () => PROJECTS.length ? true : 'no research project to draft for',
-  fields: () => [{ name: 'project', label: 'Project', options: [...PROJECTS].sort((a, b) => (b.key === selected) - (a.key === selected)).map(p => ({ value: p.key, label: p.label })) },
-    { name: 'description', label: 'What the experiment tests', required: true, placeholder: 'One or two sentences' }],
-  sends: () => 'POST /api/research/experiments/act {"verb":"draft","action":"create"}',
-  run: (o, v) => { select(v.project, true); return expPost({ verb: 'draft', action: 'create', description: v.description, project: v.project }, 'Draft', v.project); } };
-document.getElementById('draft-exp').addEventListener('click', () => shell.commands.run(CREATE, PAGE));
-// Refresh experiments reads the one team list every project shares (sd:5656): a page action, so it needs no selection.
-const REFRESH = { id: 'experiment.refresh', on: 'research page', label: 'Refresh experiments', does: 'Reads the team\'s experiments list from Notion; writes nothing there.', risk: 'safe', executes: true,
-  when: () => (EXP?.running ? 'a run is going now' : EXP?.problems?.source || true), sends: () => 'POST /api/research/experiments/act {"verb":"list"}',
-  run: () => expPost({ verb: 'list' }, 'Refresh', selected) };
-document.getElementById('refresh-exp').addEventListener('click', () => shell.commands.run(REFRESH, PAGE));
 const DRAFT = { id: 'draft:research', type: 'research request', label: 'new research', q: '', cmd: '' };
 // sd:5887: Run files the task the line names through /api/items, as Capture does; Undo closes it, as sd task cancel does.
 // sd:5958: the item belongs to the project's checkout (`path`), as the line's --belongs-to says; a new: project has none.
@@ -728,7 +517,7 @@ const START = { id: 'research.start', on: 'research request', label: 'Run', does
   undo: (o, v) => window.shell.post(`/api/items/${v.item}/cancel-task`, { reason: 'withdrawn on Research right after filing', revision: v.revision }) };
 function registerCommands() {
   const C = shell.commands;
-  C.put(DRAFT); C.put(PAGE);
+  C.put(DRAFT);
   C.register(
     { id: 'research.render', on: 'research project', label: 'Render', does: 'Renders in its checkout and queues the Notion mirror; a session writes it later.', key: 'r', icon: 'rotate-ccw', risk: 'safe', executes: true, primary: o => o.s === 'caution',
       cli: o => `cd ${shPath(o.path)} && sd-research-kit render`, sends: o => `POST /api/research/render {"repo": "${o.key}"}`,
@@ -737,11 +526,6 @@ function registerCommands() {
       cli: o => `cd ${shPath(o.path)} && sd-research-kit review`, sends: o => `POST /api/research/review {"repo": "${o.key}"}`,
       run: o => window.shell.post('/api/research/review', { repo: o.key }).then(run => { followRun(run, o.key, 'review'); return `Reviewing ${o.label} · run ${run.id}`; }, refused) },
     START,
-    CREATE,
-    REFRESH,
-    ...experimentCommands(),
-    deckCommand(),
-    slidesCommand(),
     // sd:5101: codex checks the source's grade and the claims citing it against the source as the runner fetches it.
     window.commands.adversarialReview('research source', { id: 'source.adversarial-review',
       does: 'Starts a background check of the claims that cite this source; you pick fixes.',
@@ -890,11 +674,11 @@ function unselect() {
 }
 // Only the newest of overlapping loads draws; nothing on this page writes, so it never rereads.
 const load = () => board.load();
-// Read again (sd:5638): the shell's head button reads the board, the cached ledgers behind Sources and Claim map, and the
-// shown project's experiment link again.
-window.PAGE_AGAIN = { title: "Read the checkouts, the selected project's ledgers and its experiment link again", run: () => {
+// Read again (sd:5638): the shell's head button reads the board and the cached ledgers behind Sources and
+// Claim map again.
+window.PAGE_AGAIN = { title: "Read the checkouts, the selected project's ledgers again", run: () => {
   SOURCES.clear(); load();
-  if (selected) { loadExperiment(selected); readerFor(selected); renderClaims(selected); }
+  if (selected) { readerFor(selected); renderClaims(selected); }
 } };
 document.addEventListener('DOMContentLoaded', () => {
   put(document.getElementById('rows-head'), shell.list.sortHead(COLS, L)); // drawn before the read, so a failed one keeps the columns
@@ -909,13 +693,10 @@ document.addEventListener('DOMContentLoaded', () => {
     unselect,
   });
   load();
-  // A build already running when the page opens is followed too.
-  // sd:7273: so is a render or review: its rows say so, and its end reads the board again. One that ended before the
+  // sd:7273: a render or review already running when the page opens is followed: its rows say so, and its end reads the board again. One that ended before the
   // page opened is not shown: a render by hand since then is not in the deck runner's record.
   window.shell.getJSON('/api/research/deck/status').then(d => {
     const run = d.run, other = /^(render|review)-/.test(run?.id || '');
     if (other && !settled(run) && run.repo) followRun(run, run.repo, verbOf(run));
-    followBuild(other ? null : run, false);
-  }, e => { BUILD_UNREAD = e.message; renderExperiments(); });
-  readSlides();
+  }, () => {});
 });

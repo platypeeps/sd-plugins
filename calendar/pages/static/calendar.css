@@ -1,0 +1,8 @@
+/* Calendar (sd:15772): the agenda is the shell's ledger; a day's first row carries the day, and a past event is muted. */
+.agenda tr.day td { padding-top: var(--space-md); font: 600 var(--text-xs)/1.2 var(--font-ui); color: var(--color-ink-2); }
+.agenda .when { white-space: nowrap; font: 400 var(--text-xs)/1.4 var(--font-data); color: var(--color-ink-2); }
+.agenda tr.past td { color: var(--color-muted); }
+.agenda .links { text-align: right; white-space: nowrap; }
+/* An event the operator declined: the word says so, and the title is struck through and muted. */
+.agenda tr.declined .title { color: var(--color-muted); text-decoration: line-through; }
+.agenda .answer { margin-left: var(--space-xs); font: 400 var(--text-xs)/1.4 var(--font-ui); color: var(--color-ink-2); }

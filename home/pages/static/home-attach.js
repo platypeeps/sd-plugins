@@ -1,5 +1,5 @@
 // Home's attachments (pack sd:8112, sd:8147): an asset's Drive folder (hoa_attach.HOME), shown in the Map's asset
-// details and the Koi view's fish form; one copy for both. GET /api/home/attachments lists it: pictures as thumbnails
+// details and the Koi page's fish form; one copy for both. GET /api/home/attachments lists it: pictures as thumbnails
 // through /api/home/attachments/picture, the rest as links (a Reference .url links its target). Upload stages at
 // /api/home/attach/file, then it and Reference post /api/home/attach, on the operator's press only.
 (() => {

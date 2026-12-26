@@ -1,0 +1,5 @@
+{
+  "prefix": "ponytail",
+  "description": "Adds the Ponytail area: the board the Ponytail coding plugin keeps of its sessions. For an operator who runs Ponytail.",
+  "dashboard": {"pages": "pages"}
+}

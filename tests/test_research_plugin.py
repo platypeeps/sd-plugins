@@ -31,14 +31,12 @@ ENGINE = ("sd_research_checklinks", "sd_research_deck", "sd_research_fonts", "sd
           "sd_research_publish_text", "sd_research_render", "sd_research_review", "sd_research_tokens")
 #: The core's Research screens, which sd:13594 deletes: no plugin file or test may call one.
 CORE_RESEARCH = frozenset({"research_screen", "research_deck", "research_slides", "research_experiments"})
-#: Each use left until its own item lands: the HOA and Home attachments call workspace-mcp through the core's
-#: `research_slides._call`, which sd:13594 must keep in the core (as a general workspace-mcp call) before it deletes
-#: the rest; this repository then repoints both.
-DEFERRED = {(f"{prefix}/pages/lib/{prefix}_attach.py", module, name): "sd:13594"
-            for prefix in ("hoa", "home")
-            for module, name in (("sd_dashboard", "research_slides"), ("sd_dashboard.research_slides", "_call"),
+#: Each use left until its own item lands, named on the file that makes the call: the attachment engine HOA and Home
+#: share calls workspace-mcp through the core's `research_slides.call`, which sd:13594 must keep in the core (as a
+#: general workspace-mcp call) before it deletes the rest; this repository then repoints it.
+DEFERRED = {("shared/drive_attach.py", module, name): "sd:13594"
+            for module, name in (("sd_dashboard", "research_slides"), ("sd_dashboard.research_slides", "call"),
                                  ("sd_dashboard.research_slides", "SLIDES_TIMEOUT"))}
-
 
 class TheEngine(unittest.TestCase):
     def test_every_module_the_core_lists_ships_in_the_plugins_lib(self):
@@ -96,22 +94,15 @@ class TheEngine(unittest.TestCase):
 
 
 class TheRunners(unittest.TestCase):
-    """The core ran its own files (`-m sd_dashboard.research_experiments`, `research_deck.py`); the plugin runs its."""
-
-    def test_the_experiments_runner_is_the_plugins_file_and_imports_as_a_runner(self):
-        runner = screens.research_experiments.RUNNER
-        self.assertEqual(runner[-1], str(Path(screens.research_experiments.__file__).resolve()))
-        done = subprocess.run([*runner, "help"], capture_output=True, text=True, timeout=60, check=False,
-                              env={**os.environ, "PYTHONPATH": str(PACK / "lib")})
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertTrue(done.stdout.strip(), "the runner printed its help")
+    """The core ran its own file (`research_deck.py`); the plugin runs its. The experiments runner is the Mezmo plugin's
+    since sd:15772 (tests/test_mezmo_experiments.py)."""
 
     def test_the_deck_runner_imports_as_a_runner(self):
         """Its usage line, not an ImportError: the file ran as `__main__` with `sd_dashboard` on the path."""
         from sd_dashboard.sweep import DASHBOARD
 
         deck = Path(screens.research_deck.__file__).resolve()
-        done = subprocess.run([sys.executable, "-c", screens.research_experiments.RUN, str(DASHBOARD), str(deck)],
+        done = subprocess.run([sys.executable, "-c", screens.research_screen.RUN, str(DASHBOARD), str(deck)],
                               capture_output=True, text=True, timeout=60, check=False,
                               env={**os.environ, "PYTHONPATH": str(PACK / "lib")})
         self.assertEqual((done.returncode, done.stderr.strip()),
@@ -123,8 +114,8 @@ class TheRunners(unittest.TestCase):
 
 
 class TheJournalReaders(unittest.TestCase):
-    """The page's own `Settle` readers (`DECK`, `EXPERIMENT`): the core's `COMMANDS` answer these routes first until
-    sd:13594 drops them, so nothing else runs these readers before the cutover."""
+    """The page's own `Settle` reader (`DECK`): the core's `COMMANDS` answer these routes first until sd:13594 drops
+    them, so nothing else runs this reader before the cutover. `EXPERIMENT` is the Mezmo page's since sd:15772."""
 
     def setUp(self):
         state = self.enterContext(tempfile.TemporaryDirectory())
@@ -152,23 +143,6 @@ class TheJournalReaders(unittest.TestCase):
         ended, text = self.page.DECK.look({"id": "deck-20261023T120000Z"})
         self.assertEqual((ended, "state file is gone" in text), (UNKNOWN, True))
 
-    def test_an_experiment_run_reads_running_done_and_failed(self):
-        state = screens.research_experiments.state_dir()
-        self.assertEqual(self.page.EXPERIMENT.handle({"run": "r1"}, {}), {"run": "r1"})
-        self.assertIsNone(self.page.EXPERIMENT.handle({"run": 7}, {}))
-        for name, record, code in (("done", {"state": "done"}, 0), ("failed", {"state": "failed", "reason": "no model"}, 1),
-                                   ("running", {"state": "running", "pid": os.getpid()}, None)):
-            folder = state / "runs" / name
-            folder.mkdir(parents=True)
-            (folder / "request.json").write_text(json.dumps({"verb": "list"}))
-            (folder / "record.json").write_text(json.dumps(record))
-            found = self.page.EXPERIMENT.look({"run": name})
-            if code is None:
-                self.assertIsNone(found)
-            else:
-                self.assertEqual((found[0], found[1].splitlines()[0]),
-                                 (code, f"run {name} {record['state']}" + (": no model" if code else "")))
-
 
 class TheManifest(unittest.TestCase):
     def test_sd_plugin_list_names_the_skills_agents_and_command(self):
@@ -186,9 +160,15 @@ class TheManifest(unittest.TestCase):
 
 
 class TheCutover(unittest.TestCase):
+    #: Every plugin's pages and `lib/` code, the code the plugins share and the tests: `shared/` is where two plugins'
+    #: calls now live.
+    FILES = sorted([*ROOT.glob("*/pages/**/*.py"), *ROOT.glob("*/lib/**/*.py"), *(ROOT / "shared").glob("**/*.py"),
+                    *(ROOT / "tests").glob("*.py")])
+
     def test_no_plugin_file_or_test_calls_the_cores_research_screens(self):
-        files = sorted([*ROOT.glob("*/pages/**/*.py"), *(ROOT / "tests").glob("*.py")])
-        for path in files:
+        for read in ("shared/drive_attach.py", "research/lib/sd_research_publish_queue.py", "mail/lib/sd_mail_email_draft.py"):
+            self.assertIn(ROOT / read, self.FILES)
+        for path in self.FILES:
             for module, name in sorted(core_uses(path)):
                 if (str(path.relative_to(ROOT)), module, name) in DEFERRED:
                     continue
@@ -196,6 +176,11 @@ class TheCutover(unittest.TestCase):
                     self.assertFalse(module.removeprefix("sd_dashboard.") in CORE_RESEARCH
                                      or (module == "sd_dashboard" and name in CORE_RESEARCH))
 
+    def test_each_deferred_use_is_made_by_the_file_that_names_it(self):
+        """Closing review of sd:15830: the exceptions named two wrappers after the calls moved to the shared engine,
+        which no glob read. An exception for a call its file no longer makes hides the file that does."""
+        made = {(str(path.relative_to(ROOT)), module, name) for path in self.FILES for module, name in core_uses(path)}
+        self.assertEqual(sorted(set(DEFERRED) - made), [])
 
 if __name__ == "__main__":
     unittest.main()

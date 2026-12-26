@@ -18,8 +18,8 @@ as a plugin's routes sit under /api/hoa/. Its screens are `lib/`; the core's sha
 
 from __future__ import annotations
 
-from sd_dashboard.command_journal import UNKNOWN, Command, Settle, _key, _moment, _tail
-from sd_dashboard.v2.pages import Api, Page, Setting, Upload, place_views
+from sd_dashboard.command_journal import UNKNOWN, Command, Settle, key, moment, tail
+from sd_dashboard.v2.pages import Api, Area, Page, Setting, Upload, place_views
 
 from .lib.hoa_attach import SUFFIXES, UPLOAD_BYTES
 
@@ -137,26 +137,26 @@ def _download_end(handle):
         raise OSError(out["error"])
     if out["running"]:
         return None
-    if _moment(out["started"]) != _moment(handle["started"]):
+    if moment(out["started"]) != moment(handle["started"]):
         return UNKNOWN, (f"the {handle['source']} download's last record is not the run started at "
-                         f"{handle['started']}\n" + _tail(out["log"]))
+                         f"{handle['started']}\n" + tail(out["log"]))
     reason = f": {out['reason']}" if out["reason"] else ""
     code = {"done": 0, "unavailable": 3}.get(out["state"], 1)
-    return code, f"{handle['source']} download {out['state']}{reason}\n" + _tail(out["log"])
+    return code, f"{handle['source']} download {out['state']}{reason}\n" + tail(out["log"])
 
 
 def _sweep_end(handle):
     """A sweep (sd:5095): its record's end once its lock is free; one a later sweep followed is unknown (sd:15164)."""
     from pathlib import Path
 
-    from sd_dashboard.sweep import _held, state_dir
+    from sd_dashboard.sweep import lock_held, state_dir
 
     from .lib import hoa_sweep
 
     state = state_dir(hoa_sweep.REALM)
     if (state / "lock").read_text(encoding="utf-8").strip() != handle["started"]:
         return UNKNOWN, f"another hoa sweep has started since the run started at {handle['started']}, so how it ended is not known"
-    if _held(state):  # looked at before the record, so the record read below is a finished run's
+    if lock_held(state):  # looked at before the record, so the record read below is a finished run's
         return None
     out = hoa_sweep.status(Path(handle["repo"]))
     if out["error"]:
@@ -166,7 +166,7 @@ def _sweep_end(handle):
     last = out["last"]
     reason = f": {last['reason']}" if last.get("reason") else ""
     code = 0 if last.get("state") == "done" else last["exit"] if type(last.get("exit")) is int and last["exit"] else 1
-    return code, f"hoa sweep {last.get('state')}{reason}\n" + _tail(out["start_log"])
+    return code, f"hoa sweep {last.get('state')}{reason}\n" + tail(out["start_log"])
 
 
 SWEEP = Settle(lambda answer, record: {"started": answer["started"], "repo": answer["repo"]}
@@ -184,6 +184,7 @@ def _thresholds(text):
 PAGE = Page(
     section="HOA",
     routes=("/hoa",),
+    area=Area("droplets", key="h", realm="hoa"),
     html="hoa.html",
     item="sd:2116",
     # HOA's Tasks view is /api/hoa's items (hoa.js draws it), so it has no read of its own.
@@ -198,10 +199,10 @@ PAGE = Page(
     count="/api/hoa/page",
     # What the core does for the page beyond its routes (pack sd:13737): the journal, the upload staging, Settings.
     commands=(Command(r"/api/hoa/sweep", "Run sweep", lambda match, payload: "hoa", run=SWEEP),
-              Command(r"/api/hoa/download", "Download", _key("source"), run=DOWNLOAD),
+              Command(r"/api/hoa/download", "Download", key("source"), run=DOWNLOAD),
               Command(r"/api/hoa/phone/plan", "Plan phone line redeploy"),
               Command(r"/api/hoa/phone/redeploy", "Redeploy phone line"),
-              Command(r"/api/hoa/attach", "Attach", _key("asset", "name"))),
+              Command(r"/api/hoa/attach", "Attach", key("asset", "name"))),
     uploads=(Upload("/api/hoa/attach/file", SUFFIXES, UPLOAD_BYTES),),
     settings=(Setting("dashboard.hoa_thresholds", "The problem lines on HOA's trend charts. One "
                       "<series>|below|<number> or <series>|above|<number> line each; series is tank, runtime "

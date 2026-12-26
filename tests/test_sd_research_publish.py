@@ -706,6 +706,29 @@ class EnqueueTests(Fixture):
         self.assertEqual(sorted(p.name for p in PUBLISH.QUEUE.iterdir()),
                          ["my-research.a.notion.json"])
 
+    def test_a_queue_write_that_failed_exits_1_by_hand_and_0_from_the_hook(self) -> None:
+        """Closing review of sd:15830: a publish by hand printed the failed
+        write and exited 0, as a run that queued every document. The line
+        names the document, and the run exits 1; the hook's render stays 0."""
+        docs = [dict(src="10-x/a.md", out="a", title="A", notion=dict()),
+                dict(src="10-x/a.md", out="b", title="B", notion=dict())]
+        real = PUBLISH.write_request
+
+        def denied(path: Path, request: dict, digest: str) -> None:
+            if ".a." in path.name:
+                raise PermissionError(13, "Permission denied")
+            real(path, request, digest)
+
+        with patch_family(PUBLISH, "write_request", denied):
+            reports = [line for line in PUBLISH.enqueue(self.repo, docs) if line.startswith("mirror: ")]
+        self.assertEqual([line.split(" -> ")[0] for line in reports],
+                         ["mirror: a: the request was not written: Permission denied; not queued", "mirror: queued b"])
+        clean = {k: v for k, v in os.environ.items() if k not in ("SD_RESEARCH_TRIGGER", "GIT_EXEC_PATH")}
+        with unittest.mock.patch.dict(os.environ, clean, clear=True):
+            self.assertEqual((PUBLISH.exit_status(reports), PUBLISH.exit_status(reports[1:])), (1, 0))
+        with unittest.mock.patch.dict(os.environ, dict(clean, SD_RESEARCH_TRIGGER="post-commit"), clear=True):
+            self.assertEqual(PUBLISH.exit_status(reports), 0, "the commit is made: the hook's render stays 0")
+
     def test_a_re_render_replaces_rather_than_queues_twice(self) -> None:
         PUBLISH.enqueue(self.repo, self.docs())
         PUBLISH.enqueue(self.repo, self.docs())
@@ -2076,6 +2099,128 @@ class SourceUrlTests(Fixture):
         private = self.queued([dict(src="10-x/a.md", out="a", title="A", notion=dict())])
         self.assertEqual(private["source"], str(self.repo / "10-x" / "a.md"))
 
+    TEAM = [dict(src="10-x/a.md", out="a", title="A", notion=dict(team=True))]
+    REFUSED = ("mirror: a: not queued: 10-x/a.md line %d holds %s, which a team page shows to readers who "
+               "have no such folder. Name the file by its path in the repository")
+
+    def said(self, docs: list[dict]) -> list[str]:
+        with unittest.mock.patch.dict(PUBLISH.ENVIRON, SD_MIRROR_REQUEUE="1"):
+            return [line for line in PUBLISH.enqueue(self.repo, docs) if line.startswith("mirror: ")]
+
+    def test_a_team_page_takes_no_file_link_and_no_home_folder_path(self) -> None:
+        """Audit 2026-12-25: pack sd:15813 took the checkout's path out of a
+        team page's pointer line, and the body still went out as written. A
+        `file:///` link or a path under a home folder shows a team page's
+        readers a folder they do not have, and a user name with it. Such a
+        request is refused, by the source's own line; a private page keeps
+        both, as its only reader has the folder."""
+        cases = (("# A\n\nIntro.\n\nSee [the notes](file:///Users/example/repos/x/notes.md).\n", 5, "a `file://` link"),
+                 # Review of sd:15830: a link in capitals or with a host is the same local file.
+                 ("# A\n\nSee [the notes](FILE:///srv/example/notes.md).\n", 3, "a `file://` link"),
+                 ("# A\n\nSee <file://localhost/srv/example/notes.md>.\n", 3, "a `file://` link"),
+                 ("# A\n\n```sh\ncat /home/example/repos/x/run.log\n```\n", 4, "a home-folder path"),
+                 ("# A\n\nFirst line of a paragraph\nthat wraps, then `/Users/example/bin/tool`.\n", 4, "a home-folder path"))
+        for text, line, kind in cases:
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(text, encoding="utf-8")
+                self.assertEqual(self.said(self.TEAM), [self.REFUSED % (line, kind)])
+                self.assertFalse((PUBLISH.QUEUE / self.NAME).exists(), "nothing is queued for the team page")
+                self.assertIn("example", self.queued()["content"])
+                (PUBLISH.QUEUE / self.NAME).unlink()
+
+    def test_a_team_page_takes_no_file_address_with_one_slash_or_none(self) -> None:
+        """Closing review of sd:15830: `file:/srv/example/runbook.md` passed, as the check asked for two slashes, and
+        a URL parser opens the same local file for it. Any `file:` address is refused, whatever follows the colon;
+        `file:` inside a longer word or path is no address."""
+        for text, line in (("# A\n\nSee [the runbook](file:/srv/example/runbook.md).\n", 3),
+                           ("# A\n\nIntro.\n\nSee <file:runbook.md>.\n", 5),
+                           ("# A\n\nSee [the notes](FILE:example/notes.md).\n", 3)):
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(text, encoding="utf-8")
+                self.assertEqual(self.said(self.TEAM), [self.REFUSED % (line, "a `file:` address")])
+                self.assertFalse((PUBLISH.QUEUE / self.NAME).exists(), "nothing is queued for the team page")
+        (self.repo / "10-x" / "a.md").write_text("# A\n\nThe logfile:rotate key, `src/file:12` and a file: three.\n", encoding="utf-8")
+        self.assertEqual([line.split(" -> ")[0] for line in self.said(self.TEAM)], ["mirror: queued a"])
+
+    def test_a_web_address_hides_no_local_path_that_follows_it_with_no_space(self) -> None:
+        """Second pass over the fixes: a web address was matched to the next space, so a table cell, a link or a
+        diagram label right after one was part of it, and its `file:` address or home-folder path passed."""
+        svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>%s</text></svg>'
+        for text, what in (("|https://example.test/doc|file:/srv/example/runbook.md|", "a `file:` address"),
+                           ("|https://example.test/doc|/Users/example/notes.md|", "a home-folder path"),
+                           ("[a](https://example.test/a)[b](file:/srv/example/r.md)", "a `file:` address"),
+                           (svg % "/home/example/run.log", "a home-folder path"),
+                           (svg % "file:/srv/example/runbook.md", "a `file:` address")):
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(f"# A\n\n{text}\n", encoding="utf-8")
+                self.assertEqual(self.said(self.TEAM), [self.REFUSED % (3, what)])
+                self.assertFalse((PUBLISH.QUEUE / self.NAME).exists(), "nothing is queued for the team page")
+        for text in ("See https://example.test/home/page and <https://example.test/home/b>.", "|https://example.test/home/c|d|"):
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(f"# A\n\n{text}\n", encoding="utf-8")
+                self.assertEqual([line.split(" -> ")[0] for line in self.said(self.TEAM)], ["mirror: queued a"])
+
+    def test_a_path_hides_no_local_path_that_follows_it_with_no_space(self) -> None:
+        """The branch review: a path was matched to the next space, so a second table cell, or the far side of a `:`,
+        was part of the first path, and its home-folder path or `file:` address passed."""
+        for text, what in (("|/var/log/app|/Users/example/notes.md|", "a home-folder path"),
+                           ("|plugins/home/pages|file:///srv/example/x|", "a `file://` link"),
+                           ("|/opt/tool|file:/srv/example/runbook.md|", "a `file:` address"),
+                           ("Mount it: -v /srv/data:/home/example/data", "a home-folder path")):
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(f"# A\n\n{text}\n", encoding="utf-8")
+                self.assertEqual(self.said(self.TEAM), [self.REFUSED % (3, what)])
+                self.assertFalse((PUBLISH.QUEUE / self.NAME).exists(), "nothing is queued for the team page")
+        # A path inside a longer one is still relative, and a cell that holds no such value still passes.
+        for text in ("|/var/log/app|/opt/tool|plugins/home/pages|", "See /var/backup/home/x and /srv/logfile:rotate."):
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(f"# A\n\n{text}\n", encoding="utf-8")
+                self.assertEqual([line.split(" -> ")[0] for line in self.said(self.TEAM)], ["mirror: queued a"])
+
+    def test_a_refused_team_page_exits_1_by_hand_and_0_from_the_hook(self) -> None:
+        """Review of sd:15830: a render by hand that queued no team page exited 0, as a run that did its work."""
+        (self.repo / "10-x" / "a.md").write_text("# A\n\nRan /Users/example/bin/tool.\n", encoding="utf-8")
+        refused, queued = self.said(self.TEAM), ["mirror: queued a -> a private page"]
+        self.assertEqual(refused, [self.REFUSED % (3, "a home-folder path")])
+        clean = {k: v for k, v in os.environ.items() if k not in ("SD_RESEARCH_TRIGGER", "GIT_EXEC_PATH")}
+        with unittest.mock.patch.dict(os.environ, clean, clear=True):
+            self.assertEqual((PUBLISH.exit_status(refused), PUBLISH.exit_status(queued)), (1, 0))
+        with unittest.mock.patch.dict(os.environ, dict(clean, SD_RESEARCH_TRIGGER="post-commit"), clear=True):
+            self.assertEqual(PUBLISH.exit_status(refused), 0, "the commit is made: the hook's render stays 0")
+
+    def test_a_team_brief_with_a_home_folder_path_is_refused_by_its_item(self) -> None:
+        """A routine brief is a row, not a file: the refusal names its item."""
+        brief = dict(out="b", title="B", item=7, content="# B\n\nRan /Users/example/bin/tool.\n")
+        self.assertEqual(self.said([dict(brief, notion=dict(team=True))]),
+                         [(self.REFUSED % (3, "a home-folder path")).replace("a: not queued: 10-x/a.md", "b: not queued: sd:7")])
+        self.assertEqual([line.split(" -> ")[0] for line in self.said([dict(brief, notion=dict())])], ["mirror: queued b"])
+
+    def test_a_team_page_keeps_a_web_link_a_relative_path_and_a_system_path(self) -> None:
+        """Only a folder a reader cannot have is refused: a web address with
+        `/home/` in it, a path inside the repository and a system path stay."""
+        text = ("# A\n\nRead https://example.test/home/guide and https://example.test/Users/list,\n"
+                "`plugins/home/pages/a.py`, `~/repos/x`, `/opt/tools/bin/x` and `/var/log/x.log`.\n")
+        (self.repo / "10-x" / "a.md").write_text(text, encoding="utf-8")
+        self.assertEqual([line.split(" -> ")[0] for line in self.said(self.TEAM)], ["mirror: queued a"])
+        self.assertIn("/opt/tools/bin/x", json.loads((PUBLISH.QUEUE / self.NAME).read_text())["content"])
+
+    def test_a_refused_team_page_names_a_pending_request_that_holds_one_too(self) -> None:
+        """A request queued before the refusal existed still holds the path,
+        and the next drain would publish it. It is named and stays, as a
+        request for a channel the repo left stays: a deletion could race a
+        drain. A pending private request is not named."""
+        (self.repo / "10-x" / "a.md").write_text("# A\n\nSee /Users/example/x.\n", encoding="utf-8")
+        pending = PUBLISH.QUEUE / self.NAME
+        pending.parent.mkdir(parents=True, exist_ok=True)
+        for scope, named in (("team", True), ("private", False)):
+            with self.subTest(scope=scope):
+                pending.write_text(json.dumps({"repo": str(self.repo), "scope": scope, "destination": "notion",
+                                               "content": "See /Users/example/x."}), encoding="utf-8")
+                also = ("mirror: a: the pending request %s holds one too, and a drain would publish it. "
+                        "Delete it by hand with no drain running" % pending)
+                self.assertEqual(self.said(self.TEAM), [self.REFUSED % (3, "a home-folder path")] + [also] * named)
+                self.assertTrue(pending.exists())
+
     def test_the_path_is_repo_relative_and_quoted(self) -> None:
         (self.repo / "10-x" / "a b.md").write_text("# B\n", encoding="utf-8")
         self.origin("git@github.com:example-org/research-repo.git")
@@ -3421,6 +3566,63 @@ class ArchifyImageTests(ReceiptFixture):
     def request(self, name: str = NAME) -> dict:
         return json.loads((PUBLISH.QUEUE / name).read_text())
 
+    def test_a_team_page_takes_no_home_folder_path_in_its_diagram(self) -> None:
+        """Review of sd:15830: the refusal read `content`, which the diagram
+        has left by then. Its title is the image's caption and its labels
+        are drawn in the image, so a team page showed both."""
+        team = [dict(src="10-x/a.md", out="a", title="A", notion=dict(team=True))]
+        refused = ("mirror: a: not queued: 10-x/a.md line 6 holds a home-folder path, which a team page shows to "
+                   "readers who have no such folder. Name the file by its path in the repository")
+        for text in (ARCHIFY.replace("Gateway &amp; worker", "Runs from /Users/example/bin/gateway"),
+                     ARCHIFY.replace('<rect width="40" height="20"/>', "<text>/home/example/run.log</text>")):
+            with self.subTest(text=text):
+                self.source(text)
+                said = [line for line in PUBLISH.enqueue(self.repo, team) if line.startswith("mirror: ")]
+                self.assertEqual(said, [refused])
+                self.assertFalse((PUBLISH.QUEUE / self.NAME).exists())
+        self.source(ARCHIFY)
+        titled = [dict(team[0], title="Notes in /Users/example/notes")]
+        self.assertEqual([line for line in PUBLISH.enqueue(self.repo, titled) if line.startswith("mirror: ")],
+                         [refused.replace("10-x/a.md line 6", "the title or the diagram of 10-x/a.md")])
+        # A private page's only reader has the folder, and a diagram with no such path goes to the team page.
+        self.source(ARCHIFY.replace("Gateway &amp; worker", "Runs from /Users/example/bin/gateway"))
+        PUBLISH.enqueue(self.repo, self.doc())
+        self.assertEqual(self.request()["image"]["caption"], "Runs from /Users/example/bin/gateway")
+        (PUBLISH.QUEUE / self.NAME).unlink()
+        self.source(ARCHIFY)
+        PUBLISH.enqueue(self.repo, team)
+        self.assertEqual(self.request()["scope"], "team")
+
+    def test_a_refused_diagram_names_the_pending_request_that_holds_its_image(self) -> None:
+        """Closing review of sd:15830: a request queued before the check keeps
+        the image and its caption, and not the labels drawn in the image. A
+        path in a label refused the source and missed the pending copy, which
+        a drain would still publish. The same image is named as holding one
+        too; an earlier image, whose labels nothing reads, is named as not
+        read; a pending request with no image is not named."""
+        team = [dict(src="10-x/a.md", out="a", title="A", notion=dict(team=True))]
+        labelled = ARCHIFY.replace('<rect width="40" height="20"/>', "<text>/home/example/run.log</text>")
+        refused = ("mirror: a: not queued: 10-x/a.md line 6 holds a home-folder path, which a team page shows to "
+                   "readers who have no such folder. Name the file by its path in the repository")
+        pending = PUBLISH.QUEUE / self.NAME
+        # Queued as the version before the check queued it: through a private page, then marked as the team's.
+        self.source(labelled)
+        PUBLISH.enqueue(self.repo, self.doc())
+        legacy = self.request()
+        self.assertNotIn("svg", legacy["image"])
+        self.assertNotIn("/home/example", json.dumps(legacy))
+        cases = ((legacy["image"], "holds one too, and a drain would publish it"),
+                 (dict(legacy["image"], sha256="0" * 64), "holds an earlier diagram whose labels were not read, and a drain would publish it"),
+                 (None, ""))
+        for image, also in cases:
+            with self.subTest(also=also):
+                held = dict(legacy, scope="team", image=image) if image else {k: v for k, v in legacy.items() if k != "image"} | {"scope": "team"}
+                pending.write_text(json.dumps(held), encoding="utf-8")
+                said = [line for line in PUBLISH.enqueue(self.repo, team) if line.startswith("mirror: ")]
+                named = ["mirror: a: the pending request %s %s. Delete it by hand with no drain running" % (pending, also)] if also else []
+                self.assertEqual(said, [refused] + named)
+                self.assertEqual(json.loads(pending.read_text()), held, "the pending request stays as it was")
+
     def test_a_notion_request_carries_the_image_in_place_of_both_diagrams(self) -> None:
         self.source(ARCHIFY)
         PUBLISH.enqueue(self.repo, self.doc())
@@ -3618,22 +3820,69 @@ class UploadTests(ArchifyImageTests):
                 self.assertEqual(status, 1, said)
                 self.assertNotIn("file-upload://", said)
 
-    def test_the_verb_prints_the_line_and_refuses_bad_usage(self) -> None:
+    def test_the_verb_reads_the_authorization_from_stdin_and_prints_the_line(self) -> None:
+        """Audit 2026-12-25: the authorization was the third argument, so a
+        process listing showed it for as long as the send took. The verb
+        reads it from stdin; the line a heredoc ends it with is no part of it."""
         self.queued()
-        _, urlopen = self.opener(self.uploaded())
+        sent, urlopen = self.opener(self.uploaded())
         out = io.StringIO()
         with unittest.mock.patch.object(PUBLISH.urllib.request, "urlopen", urlopen), \
-                contextlib.redirect_stdout(out):
-            self.assertEqual(PUBLISH.upload_main([self.NAME, self.URL, "Bearer t0k"]), 0)
+                unittest.mock.patch.object(sys, "stdin", io.StringIO("Bearer t0k\n")), contextlib.redirect_stdout(out):
+            self.assertEqual(PUBLISH.upload_main([self.NAME, self.URL]), 0)
         self.assertIn("file-upload://", out.getvalue())
-        with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(PUBLISH.upload_main([self.NAME, self.URL]), 2)
+        self.assertEqual(sent[0].get_header("Authorization"), "Bearer t0k")
+
+    PIPE = ("upload: %s. Pipe the authorization value that notion-create-file-upload returned, on one line: "
+            "sd-research-kit upload <request file name> <upload_url> <<'EOF'\n")
+
+    def test_the_verb_reads_one_line_and_refuses_an_empty_stdin_and_a_terminal(self) -> None:
+        """A hand run with nothing piped must not wait on the terminal, and the refusal names what to pipe."""
+        self.queued()
+        sent, urlopen = self.opener(self.uploaded())
+
+        def unread(*_):
+            raise AssertionError("a terminal was read")
+
+        terminal = types.SimpleNamespace(isatty=lambda: True, read=unread, readline=unread)
+        for stdin, why in ((terminal, "stdin is a terminal"), (io.StringIO(""), "stdin is empty"), (io.StringIO(" \n"), "stdin is empty")):
+            with self.subTest(why=why):
+                said = io.StringIO()
+                with unittest.mock.patch.object(PUBLISH.urllib.request, "urlopen", urlopen), \
+                        unittest.mock.patch.object(sys, "stdin", stdin), contextlib.redirect_stderr(said):
+                    self.assertEqual(PUBLISH.upload_main([self.NAME, self.URL]), 2)
+                self.assertEqual(said.getvalue(), self.PIPE % why)
+                self.assertEqual(sent, [])
+        with unittest.mock.patch.object(PUBLISH.urllib.request, "urlopen", urlopen), contextlib.redirect_stdout(io.StringIO()), \
+                unittest.mock.patch.object(sys, "stdin", io.StringIO("Bearer t0k\r\nEOF typed twice\n")):
+            self.assertEqual(PUBLISH.upload_main([self.NAME, self.URL]), 0)
+        self.assertEqual(sent[0].get_header("Authorization"), "Bearer t0k", "one line, its newline stripped")
+
+    def test_the_verb_refuses_an_authorization_given_as_an_argument(self) -> None:
+        """The old three-argument form sends nothing, names stdin and does not print the value back."""
+        self.queued()
+        sent, urlopen = self.opener(self.uploaded())
+        for argv in ([self.NAME, self.URL, "Bearer t0k"], [self.NAME], [self.NAME, ""]):
+            with self.subTest(argv=argv):
+                said = io.StringIO()
+                with unittest.mock.patch.object(PUBLISH.urllib.request, "urlopen", urlopen), \
+                        unittest.mock.patch.object(sys, "stdin", io.StringIO("Bearer t0k\n")), \
+                        contextlib.redirect_stderr(said), contextlib.redirect_stdout(said):
+                    self.assertEqual(PUBLISH.upload_main(argv), 2)
+                self.assertEqual(said.getvalue(), "usage: sd-research-kit upload <request file name> <upload_url>, with "
+                                 "the authorization on stdin and never as an argument: a process listing shows every argument\n")
+                self.assertEqual(sent, [])
 
     def test_the_kit_routes_the_verb(self) -> None:
-        said = subprocess.run([sys.executable, str(BIN / "sd-research-kit"), "upload", self.NAME],
-                              capture_output=True, text=True, check=False, env=clean_environment())
+        said = subprocess.run([sys.executable, str(BIN / "sd-research-kit"), "upload", self.NAME, self.URL, "Bearer t0k"],
+                              capture_output=True, text=True, check=False, env=clean_environment(), stdin=subprocess.DEVNULL)
         self.assertEqual(said.returncode, 2, said.stderr)
-        self.assertIn("usage: sd-research-kit upload", said.stderr)
+        self.assertIn("with the authorization on stdin", said.stderr)
+        self.assertNotIn("t0k", said.stderr + said.stdout)
+        usage = subprocess.run([sys.executable, str(BIN / "sd-research-kit"), "help"],
+                               capture_output=True, text=True, check=False, env=clean_environment())
+        self.assertIn("upload <request> <upload_url>   (authorization on stdin)", usage.stdout + usage.stderr)
+        self.assertNotIn("<authorization>", usage.stdout + usage.stderr)
 
 
 class RenderPngTests(unittest.TestCase):

@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+  Checkouts, at /github/checkouts (pack sd:15784; Health's Checkouts view until then): this machine's worktrees, merged
+  branches and missing checkouts, with their cleanups. The document is Health's with the one panel: /ui/health.js draws
+  the views whose panel a document holds, and reads /api/health/checkouts and /api/health/summary.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Checkouts · system</title>
+<link rel="stylesheet" href="/ui/fonts.css">
+<link rel="stylesheet" href="/ui/tokens.css">
+<script src="/ui/theme.js"></script>
+<script src="/ui/markup.js"></script>
+<script src="/ui/annunciator-strip.js"></script>
+<link rel="stylesheet" href="/ui/shell.css">
+<link rel="stylesheet" href="/ui/annunciator-strip.css">
+<link rel="stylesheet" href="/ui/health.css">
+</head>
+<body data-page="Checkouts" data-scope="fleet">
+<script src="/ui/icons.js"></script>
+<div class="shell">
+  <main>
+    <header class="head">
+      <div>
+        <h1>Checkouts</h1>
+        <p id="subhead">Reading the checkouts…</p>
+      </div>
+    </header>
+
+    <div id="state" hidden></div>
+    <h2 class="sr">Areas</h2>
+    <annunciator-strip><ul class="annunciator" id="annunciator"></ul></annunciator-strip>
+    <!-- The toolbar standard (sd:5281): row 1, the shell's Shapeshift bar (sd:5539); the views and their counts sit in the rail (pack sd:7084). -->
+    <div class="toolbar" id="toolbar" data-shift></div>
+    <section id="view-checkouts" aria-label="Checkouts"><div id="state-checkouts" hidden></div><div id="body-checkouts"></div></section>
+    <div id="snoozed"></div>
+  </main>
+  <div class="details" id="details"><p class="why">Reading the fleet…</p></div>
+</div>
+<script src="/ui/sections.js"></script>
+<script src="/ui/read.js"></script>
+<script src="/ui/snooze.js"></script>
+<script src="/ui/commands.js"></script>
+<script src="/ui/report-details.js"></script>
+<script src="/ui/health.js"></script>
+<script src="/ui/shell.js"></script>
+</body>
+</html>

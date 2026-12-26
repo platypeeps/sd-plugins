@@ -18,7 +18,7 @@ from sd_research_publish_base import (
     repo_home,
     repo_key,
 )
-from sd_research_publish_requests import enqueue
+from sd_research_publish_requests import NOT_WRITTEN, TEAM_REFUSED, enqueue
 from sd_research_publish_targets import existing_database, ignore_dashboard
 
 
@@ -252,12 +252,13 @@ HELD = "channels: held"
 
 
 def exit_status(reports: list[str]) -> int:
-    """1 for a held render run by hand, else 0.
+    """1 for a render run by hand that was held, that refused a team page or
+    that did not write a document's request, else 0.
 
     The git hook's render exits 0: the commit is made, and the hook reports
     a failed render as a stale dashboard, which this is not.
     """
-    held = any(line.startswith(HELD) for line in reports)
+    held = any(line.startswith(HELD) or TEAM_REFUSED in line or NOT_WRITTEN in line for line in reports)
     return 1 if held and automatic_render() is None else 0
 
 

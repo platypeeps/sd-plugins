@@ -82,7 +82,7 @@ acts on the files it names. There is no repo argument.
   conventions     print the path of the research repo standard
   deck            lay out 30-brief/deck.json as docs/dashboard/deck.pptx
   delivered <request> <fingerprint> [--url <url>]           (queue)
-  upload <request> <upload_url> <authorization>             (queue)
+  upload <request> <upload_url>   (authorization on stdin)  (queue)
   project [--plan <request> --live <file>|--missing] [--writing <request>]
                                                             (queue)
   highlight --previous <baseline.md> [--since <time>] [--skip-header]

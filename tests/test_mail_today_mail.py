@@ -198,7 +198,7 @@ class TheUnknowns(MailCase):
                          f"{self.state / 'mail-arrivals.csv'} has a row it cannot read (thread t2): fix or remove that line")
 
     def test_a_mail_intake_module_that_cannot_load_is_said(self):
-        with mock.patch("sd_dashboard.notes_screen._mail_intake", side_effect=PermissionError("cannot read mail_intake.py")):
+        with mock.patch("sd_dashboard.notes_screen.mail_intake", side_effect=PermissionError("cannot read mail_intake.py")):
             document = self.read()
         self.assertEqual(self.unread(document)["anvil"], "cannot load local-mail-intake: cannot read mail_intake.py")
 

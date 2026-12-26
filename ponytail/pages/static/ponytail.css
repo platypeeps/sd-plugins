@@ -1,0 +1,2 @@
+/* Ponytail (sd:15772): the board's frame fills the page, as Today's pinned view did (today.css, sd:14637). */
+.frame iframe { display: block; width: 100%; height: calc(100dvh - 9rem); min-height: 24rem; background: var(--color-paper); border: 1px solid var(--color-rule); }

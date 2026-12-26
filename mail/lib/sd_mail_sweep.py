@@ -2,7 +2,7 @@
 
 The core's `sweep` ran three realms; these are the two that read mail, moved into the mail plugin (sd:15142), as the hoa
 plugin's `hoa_sweep` is the third. The lock, the detached start and the judging of a run that left no record are the
-core's realm-free parts (`sweep.spawn`, `state_dir`, `_judged`), unchanged. `start` answers 202 at once:
+core's realm-free parts (`sweep.spawn`, `state_dir`, `judged`), unchanged. `start` answers 202 at once:
 
 1. The realm's lock, `<state>/lock`, taken without waiting: a second start of that realm while a run holds it is a 409
    naming when it started. Each realm has its own state folder, so the two sweeps may run together.
@@ -19,7 +19,7 @@ from __future__ import annotations
 import shlex
 
 import sd_mail_realm_sweep as realm_sweep
-from sd_dashboard.sweep import DASHBOARD, _judged, spawn, state_dir
+from sd_dashboard.sweep import DASHBOARD, judged, spawn, state_dir
 
 __all__ = ["REALMS", "command", "request", "start", "status"]
 
@@ -53,4 +53,4 @@ def status(realm: str) -> dict:
         record = realm_sweep.status(realm)
     except (OSError, ValueError) as error:
         record, out["error"] = None, f"{state / 'last.json'} did not read: {error}"
-    return _judged(out, state, record)
+    return judged(out, state, record)
