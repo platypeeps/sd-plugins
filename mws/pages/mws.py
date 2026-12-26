@@ -63,7 +63,8 @@ def _read(read):
                 for name, path, got, why in lists if why or not isinstance(got, list)}
     # The shape before the count: an entry that is no record did not read. A list with no record in it was not read,
     # and is no "none yet"; a list with some keeps its rows, the reason counts the entries left out, and `short` names
-    # the list: the page draws its rows and no count of them.
+    # the list: the page draws its rows and no count of them. A list longer than the page's limit is cut below, and is
+    # short the same way: its rows are a part, so no count of them and no "none live" is a fact.
     notes, short = [], []
     for name, path, got, _ in lists:
         if name in problems:
@@ -71,8 +72,12 @@ def _read(read):
         lost = sum(not isinstance(entry, dict) for entry in got)
         if lost == len(got) and lost:
             problems[name] = f"{path}: none of its {lost} entries is a record"
-        elif lost:
+            continue
+        if lost:
             notes.append(f"{path}: {lost} of {len(got)} entries did not read")
+        if len(got) - lost > ROWS:
+            notes.append(f"{path}: only {ROWS} of its {len(got) - lost} records are listed")
+        if lost or len(got) - lost > ROWS:
             short.append(name)
     if problems or notes:  # the core's read state (docs/plugins.md, "Read state"), which the reader draws
         lead = "Not every list was read" if problems else "Not everything was read"

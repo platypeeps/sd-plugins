@@ -110,6 +110,27 @@ class TheStudio(unittest.TestCase):
         self.assertEqual(out["short"], ["runs"], "a list that left an entry out is named: its rows are no whole count")
         self.assertEqual([(e["id"], e["steps"]) for e in out["experiments"]], [("p1", 3), ("p2", 0)])
 
+    def test_a_list_longer_than_the_limit_is_short_and_never_a_whole_count(self):
+        """The branch review: 201 runs with only the last one live read as a whole list of 200 with none live. The
+        jobs and the experiments were cut the same way."""
+        runs = [{"run_id": f"run-{n}", "live": n == page.ROWS} for n in range(page.ROWS + 1)]
+        out = self.read(other={"/api/runs": runs})
+        self.assertEqual((out["state"], out["short"], out["unread"], len(out["runs"]), sum(run["live"] for run in out["runs"])),
+                         ("partial", ["runs"], [], page.ROWS, 0))
+        self.assertEqual(out["reason"], "Not everything was read: /api/runs: only 200 of its 201 records are listed.")
+        jobs = [{"id": f"job-{n}", "created": f"2026-01-01T00:{n // 60:02}:{n % 60:02}Z"} for n in range(page.ROWS + 2)]
+        found = {"profiles": [{"id": f"p{n}"} for n in range(page.ROWS + 1)]}
+        out = self.read(other={"/api/runs": [*runs, "starting"], "/api/jobs": jobs, "/api/experiments": found})
+        self.assertEqual((out["short"], [len(out[name]) for name in ("runs", "jobs", "experiments")]),
+                         (["runs", "jobs", "experiments"], [page.ROWS] * 3))
+        self.assertEqual(out["reason"], "Not everything was read: /api/runs: 1 of 202 entries did not read; /api/runs: only 200 of its 201 "
+                                        "records are listed; /api/jobs: only 200 of its 202 records are listed; "
+                                        "/api/experiments: only 200 of its 201 records are listed.")
+        # A list that fits the limit is whole: it keeps its count.
+        whole = self.read(other={"/api/runs": runs[1:]})
+        self.assertEqual((whole["state"], whole["short"], len(whole["runs"]), sum(run["live"] for run in whole["runs"])),
+                         ("read", [], page.ROWS, 1))
+
     def test_the_jobs_list_newest_first_with_a_whole_number_exit_or_none(self):
         jobs = self.read()["jobs"]
         self.assertEqual([(j["id"], j["exit"]) for j in jobs], [("new", None), ("old", 0)])
