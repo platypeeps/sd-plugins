@@ -43,10 +43,6 @@ def _read(read):
     base, tile = _settings(read.connection)
     out = {"read": read.now, "base": base, "tile": tile, "state": "read", "reason": "", "unread": [], "short": [], "runs": [], "jobs": [],
            "experiments": []}
-    try:
-        runs = _get(base, "/api/runs")
-    except Exception as error:  # noqa: BLE001 - a studio that is down is the page's one state, with its reason
-        return {**out, "state": "down", "reason": f"The studio does not answer at {base} ({type(error).__name__}). Start it below."}
 
     def part(path: str):
         try:
@@ -54,11 +50,15 @@ def _read(read):
         except Exception as error:  # noqa: BLE001 - one list that did not read is named; the others still show
             return None, f"{path}: {type(error).__name__}"
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        (jobs, why_jobs), (found, why_found) = pool.map(part, ("/api/jobs", "/api/experiments"))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        (runs, why_runs), (jobs, why_jobs), (found, why_found) = pool.map(part, ("/api/runs", "/api/jobs", "/api/experiments"))
+    # The runs are one list like the others: the studio is down only when no list answered. One that failed is named
+    # below, and the others still show.
+    if why_runs and why_jobs and why_found:
+        return {**out, "state": "down", "reason": f"The studio does not answer at {base} ({why_runs.rsplit(': ', 1)[1]}). Start it below."}
     profiles = found.get("profiles") if isinstance(found, dict) else None
     # A list that failed, or answered another shape, is named in `unread`: the page says "not read", never "none yet".
-    lists = (("runs", "/api/runs", runs, ""), ("jobs", "/api/jobs", jobs, why_jobs), ("experiments", "/api/experiments", profiles, why_found))
+    lists = (("runs", "/api/runs", runs, why_runs), ("jobs", "/api/jobs", jobs, why_jobs), ("experiments", "/api/experiments", profiles, why_found))
     problems = {name: why or f"{path}: no list of {'profiles' if name == 'experiments' else name}"
                 for name, path, got, why in lists if why or not isinstance(got, list)}
     # The shape before the count: an entry that is no record did not read. A list with no record in it was not read,

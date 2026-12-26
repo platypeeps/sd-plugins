@@ -141,6 +141,18 @@ class TheStudio(unittest.TestCase):
         self.assertNotIn("not-kept", json.dumps(out))
         self.assertEqual(set(out["jobs"][0]), {"id", "kind", "run", "state", "exit", "created", "result", "problem"})
 
+    def test_runs_that_do_not_read_are_one_list_not_read_and_no_studio_that_is_down(self):
+        """The branch review: HTTP 500 from /api/runs with the jobs and the experiments answering read as `down` with
+        no job, and the page offered Start for a studio that runs."""
+        out = self.read(fail={"/api/runs"})
+        self.assertEqual((out["state"], out["unread"], out["runs"]), ("partial", ["runs"], []))
+        self.assertEqual(out["reason"], "Not every list was read: /api/runs: HTTPError.")
+        self.assertEqual(([job["id"] for job in out["jobs"]], [e["id"] for e in out["experiments"]]), (["new", "old"], ["p1", "p2"]))
+        # Down is a studio no list of which answered.
+        none = self.read(fail={"/api/runs", "/api/jobs", "/api/experiments"})
+        self.assertEqual((none["state"], none["unread"], none["jobs"]), ("down", [], []))
+        self.assertEqual(none["reason"], f"The studio does not answer at {self.base} (HTTPError). Start it below.")
+
     def test_one_list_that_does_not_read_is_named_and_the_others_still_show(self):
         """Review of sd:15830: the document kept `state: "read"` and an empty list, so the page said "No job yet."."""
         out = self.read(fail={"/api/jobs"})
