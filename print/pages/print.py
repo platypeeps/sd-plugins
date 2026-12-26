@@ -83,7 +83,8 @@ def _kept(row, names) -> dict:
 
 def _side(base: str, path: str, key: str, failed: dict[str, str]):
     """A read beside the status: its answer, or None with the address and why in `failed`. HTTP 204 is the printer's
-    "no job", an answer: only a read that failed is one the page may not draw as "none"."""
+    "no job", an answer: only a read that failed is one the page may not draw as "none". An HTTP 200 whose body is no
+    object is such a read: it says nothing of a job."""
     try:
         code, body = _ask(base, path, key)
     except Exception as error:  # noqa: BLE001 - the status was read: this part alone stays empty, and the page says so
@@ -91,6 +92,9 @@ def _side(base: str, path: str, key: str, failed: dict[str, str]):
         return None
     if code not in (200, 204):
         failed[path] = f"HTTP {code}"
+    elif code == 200 and not isinstance(body, dict):
+        failed[path] = "its answer is no object"
+        return None
     return body
 
 

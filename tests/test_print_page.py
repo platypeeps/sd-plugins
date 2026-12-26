@@ -207,6 +207,23 @@ class PrinterCase(unittest.TestCase):
         self.assertEqual((doc["state"], doc["reason"], doc["job"], doc["unread"]), ("read", "", {}, []), "no job is an answer")
         self.assertEqual(self.read()["unread"], [])
 
+    def test_a_side_read_that_answers_another_shape_is_unread_and_never_no_job(self):
+        """The branch review: HTTP 200 with `[]` for the job and the info read as `job: {}`, `unread: []`, so the page
+        said "No job on the printer." under PRINTING and stopped refreshing."""
+        real = page._ask
+        for body in ([], "busy", None, 7):
+            with self.subTest(body=body), mock.patch.object(
+                    page, "_ask", lambda base, asked, key, body=body: real(base, asked, key) if asked.endswith("status") else (200, body)):
+                doc = self.read()
+                self.assertEqual((doc["state"], doc["printer"]["state"], doc["job"], doc["info"], doc["unread"]),
+                                 ("read", "PRINTING", {}, {}, ["job", "info"]))
+                self.assertEqual(doc["reason"], "Not read from the printer: /api/v1/job (its answer is no object), "
+                                                "/api/v1/info (its answer is no object).")
+        out = drawn(doc)
+        self.assertNotIn("No job on the printer.", out["printer"])
+        self.assertIn("<dt>Progress</dt><dd>Not read</dd>", out["printer"])
+        self.assertEqual(out["timers"], [30000], "a printer that prints is read again")
+
     def test_a_status_read_that_fails_is_still_down(self):
         doc = self.read_but("/api/v1/status", TimeoutError("timed out"))
         self.assertEqual((doc["state"], doc["printer"], doc["job"], doc["info"], doc["unread"]), ("down", {}, {}, {}, []))
