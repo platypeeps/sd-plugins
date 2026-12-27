@@ -5,7 +5,7 @@
 // printer's state and its job's percent (visuals design, slice 6a): it draws that same read and does not move. A model's Open in
 // PrusaSlicer posts the Run action print.slice with the row's path; the server opens only a catalogued model's files, on the
 // machine that runs the dashboard. Nothing here writes.
-window.PAGE_VIEWS = [{ id: 'printer', label: 'Printer' }, { id: 'models', label: 'Models' }];
+window.PAGE_VIEWS = [{ id: 'printer', label: 'Overview' }, { id: 'models', label: 'Models' }];
 window.PAGE_FILTER = { models: 'models' };
 (() => {
   const { html, put } = window.markup;

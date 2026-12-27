@@ -77,7 +77,7 @@ PRINT_JS = (ROOT / "print" / "pages" / "static" / "print.js").read_text(encoding
 
 
 def drawn(doc) -> dict:
-    """print.js under JavaScriptCore, against the stand-in page and shell the core's page tests use: the Printer view
+    """print.js under JavaScriptCore, against the stand-in page and shell the core's page tests use: the Overview view
     drawn from `doc`, and the delay of each refresh the script set (the stand-in's own timer would run it at once)."""
     script = (STAND_IN + "\nvar TIMERS = []; setTimeout = (f, ms) => { TIMERS.push(ms); return 1; }; var clearTimeout = () => {};\n"
               + MARKUP_JS + "\nconst mk = window.markup.html;\n" + SHELL
