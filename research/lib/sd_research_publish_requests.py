@@ -294,13 +294,16 @@ def enqueue(repo: Path, docs: list[dict[str, Any]],
     with queue_locked():
         for cfg, target in wanted:
             out = str(cfg.get("out", "")).strip()
+            name = "%s.%s.%s.json" % (key, out or "doc", target["destination"])
+            path = QUEUE / name
+            # Every way out of this turn that queues no new request, and finds no unchanged one, ends at `hold_pending`.
+            request, lines = {}, []
             try:
-                request = mirror_request(repo, home, cfg, target, rev, pages)
-                name = "%s.%s.%s.json" % (key, out or "doc", target["destination"])
-                path = QUEUE / name
-                refused = team_refusal(repo, cfg, request, path)
-                if refused:
-                    reports += ["mirror: %s: %s" % (out, line) for line in refused]
+                if "target" in target:  # else `wanted_targets` has said why the page has none
+                    request = mirror_request(repo, home, cfg, target, rev, pages)
+                    lines = team_refusal(repo, cfg, request)
+                if lines or not request:
+                    reports += ["mirror: %s: %s" % (out, line) for line in lines + hold_pending(request, path)]
                     continue
                 what = BY_NAME[target["destination"]].what
                 identity = mirror_identity(request, target, what)
@@ -325,16 +328,18 @@ def enqueue(repo: Path, docs: list[dict[str, Any]],
                     continue
                 failed = drawn(request)
                 if failed:
-                    reports.append("mirror: %s: %s: %s; not queued" % (out, NOT_WRITTEN, failed))
-                    reports += ["mirror: %s: %s" % (out, line) for line in hold_pending(request, path)]
-                    continue
+                    raise OSError(failed)
                 write_request(path, request, digest)
                 reports += record_queued(name, dict(
                     queued=digest, revision=rev, repo=str(home), document=out,
                     destination=target["destination"], identity=identity if isinstance(cfg.get("content"), str) else None))
                 reports.append(queued_report(out, target["target"], what, carried, reverted))
-            except OSError as problem:  # one file's request held, named; the rest still queue (pack sd:7243 review)
+            except Exception as problem:  # one file's request held, named; the rest still queue (pack sd:7243 review)
+                held_back = hold_pending(request, path)
+                if not isinstance(problem, OSError):  # a defect here, and not a file's: it still stops the render
+                    raise
                 reports.append("mirror: %s: %s: %s; not queued" % (out, NOT_WRITTEN, problem.strerror or problem))
+                reports += ["mirror: %s: %s" % (out, line) for line in held_back]
         if not dry:
             prune_images()
     return reports
@@ -355,7 +360,7 @@ TEAM_REFUSED = "which a team page shows to readers who have no such folder"
 NOT_WRITTEN = "the request was not written"
 
 
-def team_refusal(repo: Path, cfg: dict[str, Any], request: dict[str, Any], pending: Path) -> list[str]:
+def team_refusal(repo: Path, cfg: dict[str, Any], request: dict[str, Any]) -> list[str]:
     """Why a team page does not get this request, as report lines; none for
     a private page, or for a text with no `file://` link and no home-folder
     path (`local_path`).
@@ -363,8 +368,7 @@ def team_refusal(repo: Path, cfg: dict[str, Any], request: dict[str, Any], pendi
     A team page's pointer line names no checkout path (pack sd:15813), and
     every text the page shows (`shown`) is held to the same rule here. Refused, not rewritten: only the
     writer knows what the reader gets in its place. The line is the source's
-    own, as the request's text has its soft wraps joined. A pending team
-    request of the document that holds one too is held (`hold_pending`).
+    own, as the request's text has its soft wraps joined.
     """
     found = local_path(shown(request)) if request.get("scope") == "team" else None
     if not found:
@@ -375,11 +379,12 @@ def team_refusal(repo: Path, cfg: dict[str, Any], request: dict[str, Any], pendi
     at = local_path(cfg["content"] if brief else source_text(repo / src))
     where = "%s line %d" % (request["source"] if brief else src, at[0]) if at else "the title or the diagram of %s" % (
         request["source"] if brief else src)
-    return ["not queued: %s holds %s, %s. Name the file by its path in the repository" % (where, (at or found)[1], TEAM_REFUSED)] + hold_pending(request, pending)
+    return ["not queued: %s holds %s, %s. Name the file by its path in the repository" % (where, (at or found)[1], TEAM_REFUSED)]
 
 
 def hold_pending(request: dict[str, Any], pending: Path) -> list[str]:
-    """Mark the pending team request that `request` was to replace and did not, and say so (sd:15891).
+    """Mark the pending team request that `request` was to replace and did not, and say so (sd:15891). `request` is
+    empty when it was never made: its source did not read, or its designation names no page.
 
     `hold` names why: it shows readers a local path, or a diagram whose labels nothing here can read. `upload` sends
     no image of a held request, so every drain leaves one with a diagram; one with text alone is safe only from a
@@ -391,7 +396,8 @@ def hold_pending(request: dict[str, Any], pending: Path) -> list[str]:
     by_hand = "Delete it by hand with no drain running"
     held = load_record(pending)
     if not held:
-        return ["the pending request %s does not read, so what a drain would publish is not known. %s" % (pending, by_hand)]
+        return ["the pending request %s does not read, so whether it shows readers a local path is not known. No drain "
+                "takes it while it does not read. It may be work that still waits: restore access, read it, then decide" % pending]
     if held.get("scope") != "team" or held.get("action") == TRASH:
         return []
     # A written request keeps its diagram's image and not the labels drawn in it (`drawn`). The same image as this
@@ -426,9 +432,13 @@ def wanted_targets(docs: list[dict[str, Any]], home: Path, channels: dict[str, d
         targets, problems = mirror_targets(cfg, home, channels)
         problems += designated_item(cfg)[1]
         reports += ["mirror: %s in %s" % (p, cfg.get("out", "?")) for p in problems]
-        for target in targets:
+        # A designated destination with no target queues nothing: `enqueue` looks at the request it leaves.
+        lost = [name for name in BY_NAME if cfg.get(name) not in (None, False) and name not in [t["destination"] for t in targets]]
+        for target in targets + [{"destination": name} for name in lost]:
             out = str(cfg.get("out", "")).strip()
             name = "%s.%s.%s.json" % (repo_key(home), out or "doc", target["destination"])
+            if "target" not in target and not (QUEUE / name).exists():
+                continue
             owner = foreign_owner(name, home)
             if owner:
                 reports.append("mirror: %s: %s belongs to %s, a repo of the same name; not queued"
@@ -446,8 +456,8 @@ def unchanged_report(state: str, out: str, target: str, rev: str) -> str:
 
 
 def drawn(request: dict[str, Any]) -> str:
-    """Take the SVG off the request's `image` and draw its PNG if it is not
-    there yet: "" when the request may be written, else why not (sd:6066).
+    """Draw the PNG of the request's `image` if it is not there yet: ""
+    when the request may be written, else why not (sd:6066).
 
     Drawn before the request is written, so no request names a PNG that is
     not there; a failed draw leaves the slot as it was.
@@ -456,15 +466,16 @@ def drawn(request: dict[str, Any]) -> str:
     if not image:
         return ""
     png = Path(image["path"])
-    failed = "" if png.is_file() else render_png(image["svg"], png)
-    if not failed:  # a failed one keeps its labels for `hold_pending`
-        del image["svg"]
-    return failed
+    return "" if png.is_file() else render_png(image["svg"], png)
 
 
 def write_request(path: Path, request: dict[str, Any], digest: str) -> None:
-    """Write `request` as the generation `digest`: what `mirror_delivered()` acknowledges."""
+    """Write `request` as the generation `digest`: what `mirror_delivered()` acknowledges.
+
+    Its image goes without the SVG, which stays on `request`: `hold_pending` reads the labels when this write fails."""
     request["fingerprint"] = digest
+    if isinstance(request.get("image"), dict):
+        request = {**request, "image": {k: v for k, v in request["image"].items() if k != "svg"}}
     # Beside it and renamed into place (sd:8825): a failed write keeps the last
     # request whole. A short dot name: no `*.json` glob reads it as a request,
     # and a request name near the 255-byte bound still fits.

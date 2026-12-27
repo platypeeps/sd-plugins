@@ -2246,8 +2246,8 @@ class SourceUrlTests(Fixture):
         pending.parent.mkdir(parents=True, exist_ok=True)
         pending.write_text("{not json", encoding="utf-8")
         self.assertEqual(self.said(self.TEAM)[1:], [
-            "mirror: a: the pending request %s does not read, so what a drain would publish is not known. "
-            "Delete it by hand with no drain running" % pending])
+            "mirror: a: the pending request %s does not read, so whether it shows readers a local path is not known. No drain "
+            "takes it while it does not read. It may be work that still waits: restore access, read it, then decide" % pending])
         self.assertEqual(pending.read_text(), "{not json")
         was = json.dumps({"repo": str(self.repo), "scope": "team", "destination": "notion", "content": "See /Users/example/x."})
         pending.write_text(was, encoding="utf-8")
@@ -3773,6 +3773,55 @@ class ArchifyImageTests(ReceiptFixture):
                 self.assertEqual(said, [no_chrome] + named)
                 self.assertEqual(self.request(), {**was, "hold": also} if also else was)
 
+    def test_every_way_a_document_ends_with_no_new_request_holds_the_older_team_one(self) -> None:
+        """Lead review of sd:15891: an error while the diagram was drawn went past the hold. Each way out of one
+        document's turn passes it: an error raised by a read, a draw or a write, and a designation that names no page."""
+        team, unread = [dict(src="10-x/a.md", out="a", title="A", notion=dict(team=True))], "holds an earlier diagram whose labels were not read"
+        self.source(ARCHIFY)
+        PUBLISH.enqueue(self.repo, team)
+        pending, old, write = PUBLISH.QUEUE / self.NAME, self.request(), PUBLISH.write_request
+        full = OSError(28, "No space left on device")
+
+        def fails_once(path, request, digest):
+            if "hold" not in request:
+                raise full
+            write(path, request, digest)
+
+        ways = {"the draw raises": ("render_png", unittest.mock.Mock(side_effect=full), team),
+                "the source does not read": ("source_text", unittest.mock.Mock(side_effect=PermissionError(13, "Permission denied")), team),
+                "the write raises": ("write_request", fails_once, team),
+                "no page is named": ("render_png", unittest.mock.Mock(side_effect=AssertionError("nothing is drawn")), [dict(team[0], notion="team")])}
+        self.source(ARCHIFY.replace('height="20"/>', 'height="10"/>'))
+        for label, (name, stand_in, docs) in ways.items():
+            with self.subTest(label), patch_family(PUBLISH, name, stand_in):
+                pending.write_text(json.dumps(old), encoding="utf-8")
+                said = [line for line in PUBLISH.enqueue(self.repo, docs) if line.startswith("mirror: ")]
+                self.assertEqual(said[1:], ["mirror: a: the pending request %s %s%s" % (pending, unread, SourceUrlTests.HELD)])
+                self.assertEqual(self.request(), {**old, "hold": unread})
+        with self.subTest("a defect"), patch_family(PUBLISH, "render_png", unittest.mock.Mock(side_effect=ValueError("a defect"))):
+            pending.write_text(json.dumps(old), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "a defect"):
+                PUBLISH.enqueue(self.repo, team)
+            self.assertEqual(self.request(), {**old, "hold": unread}, "held, and the error is still raised")
+
+    def test_a_write_that_fails_after_the_draw_still_reads_the_labels(self) -> None:
+        """The labels left the request once its diagram was drawn, so a page that turned private, whose own labels
+        nothing refuses, lost the path in the older team request's identical diagram."""
+        self.source(ARCHIFY.replace('<rect width="40" height="20"/>', "<text>/home/example/run.log</text>"))
+        PUBLISH.enqueue(self.repo, self.doc())
+        pending, write = PUBLISH.QUEUE / self.NAME, PUBLISH.write_request
+        old = dict(self.request(), scope="team")
+        pending.write_text(json.dumps(old), encoding="utf-8")
+
+        def fails_once(path, request, digest):
+            if "hold" not in request:
+                raise OSError(28, "No space left on device")
+            write(path, request, digest)
+
+        with patch_family(PUBLISH, "write_request", fails_once):
+            PUBLISH.enqueue(self.repo, self.doc())
+        self.assertEqual(self.request(), {**old, "hold": "holds a home-folder path, which a team page shows to readers"})
+
     def test_a_dry_run_renders_nothing(self) -> None:
         self.source(ARCHIFY)
         with unittest.mock.patch.dict(PUBLISH.ENVIRON, {PUBLISH.MIRROR_DRY_RUN: "1"}):
@@ -3877,6 +3926,24 @@ class UploadTests(ArchifyImageTests):
         status, said = PUBLISH.upload_image(self.NAME, self.URL, "Bearer t0k", opener=urlopen)
         self.assertEqual((status, sent), (2, []))
         self.assertEqual(said, "upload: %s is held, as it holds an earlier diagram; nothing sent" % self.NAME)
+
+    def test_a_request_that_does_not_read_is_neither_sent_nor_acknowledged(self) -> None:
+        """Lead review of sd:15891: the output says no drain takes a request nobody can read. The kit's two verbs a
+        drain runs refuse one, and it stays as it was, with its access closed or its text no object."""
+        self.queued()
+        pending, whole = PUBLISH.QUEUE / self.NAME, (PUBLISH.QUEUE / self.NAME).read_text()
+        self.addCleanup(pending.chmod, 0o600)
+        for label, text, mode in (("closed", whole, 0), ("cut", whole[:-9], 0o600), ("a list", "[%s]" % whole, 0o600), ("empty", "", 0o600)):
+            with self.subTest(label):
+                pending.chmod(0o600)
+                pending.write_text(text, encoding="utf-8")
+                pending.chmod(mode)
+                sent, urlopen = self.opener(self.uploaded())
+                self.assertEqual((PUBLISH.upload_image(self.NAME, self.URL, "Bearer t0k", opener=urlopen)[0], sent), (2, []))
+                self.assertEqual(PUBLISH.mirror_delivered(self.NAME, json.loads(whole)["fingerprint"], "https://example.test/p"),
+                                 (1, "delivered: no readable request at %s" % pending))
+                pending.chmod(0o600)
+                self.assertEqual(pending.read_text(), text)
 
     def test_upload_refuses_a_url_off_notion(self) -> None:
         self.queued()

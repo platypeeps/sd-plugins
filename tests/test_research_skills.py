@@ -136,6 +136,9 @@ class TheMirrorDrain(unittest.TestCase):
         text = " ".join(read(SKILL / "references" / "mirror-drain.md").split())
         self.assertIn("A request with a `hold` field is not drained", text)
         self.assertLess(text.find("`hold` field"), text.find("mirror the request's `content`"))
+        self.assertIn("A file that does not read, or that is not one JSON object, is not drained either: name it, and publish "
+                      "none of its text.", text)
+        self.assertLess(text.find("is not drained either"), text.find("mirror the request's `content`"))
 
 
 class TheAgents(unittest.TestCase):
