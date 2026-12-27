@@ -404,8 +404,6 @@ def hold_pending(request: dict[str, Any], pending: Path) -> list[str]:
     elif was and not same:
         why = "holds an earlier diagram whose labels were not read"
     else:
-        why = str(held.get("hold") or "")
-    if not why:
         return []
     line = "the pending request %s %s" % (pending, why)
     if ENVIRON.get(MIRROR_DRY_RUN):
