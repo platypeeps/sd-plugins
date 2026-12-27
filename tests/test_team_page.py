@@ -174,7 +174,7 @@ SD = """#!{python}
 import json, os, sys
 with open(os.environ["LOG"], "a") as log: log.write(json.dumps(sys.argv[1:]) + "\\n")
 if sys.argv[1] == "notify": sys.exit(int(os.environ.get("NOTIFY", "0")))
-found = json.loads(os.environ["DOCS"]).get(sys.argv[3].rsplit("/", 1)[1])
+found = json.loads(os.environ["DOCS"]).get(sys.argv[3].rsplit("/", 1)[1].split("?")[0])
 if found is None: sys.exit("sd: no answer")
 print(json.dumps(found))
 """
@@ -198,7 +198,7 @@ class TheCommand(unittest.TestCase):
                 "recap": document([entry("channel")], rows=[self.ROW], period="2026-W36")}
         done, calls = self.run_command("digest", docs=docs)
         self.assertEqual((done.returncode, calls), (0, [
-            ["plugin", "api", "/api/team/digest"], ["plugin", "api", "/api/team/kudos"],
+            ["plugin", "api", "/api/team/digest?job=1"], ["plugin", "api", "/api/team/kudos?job=1"],
             ["notify", "Team: what waits", "2 things wait on you, 2 messages for your press on /team.", "--key", "team:digest:2026-09-09"]]))
         done, calls = self.run_command("recap", docs=docs)
         self.assertEqual(calls[1:], [["notify", "Team: week 2026-W36", "1 pull request merged, 1 message for your press on /team.", "--key", "team:recap:2026-W36"]])

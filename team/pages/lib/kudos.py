@@ -54,11 +54,16 @@ def _moment(text) -> datetime | None:
     return found if found.tzinfo else None
 
 
+def _claimed(connection, ident: str) -> tuple[dict | None, dict | None]:
+    """The person of the deed `ident` and the value that claims it, by the settings as they are now."""
+    login, kind = ident.split(":")[0], "handoff" if ident.split(":")[1] == "handoff" else "review"
+    return (next((who for who in optin.people(connection, "kudos")[1:] if who["login"] == login), None),
+            next((value for value in recognition.values_set(connection)[0] if kind in value["for"]), None))
+
+
 def terms(connection, ident: str) -> dict | None:
     """What the settings say now of a give for the deed `ident`: read for the view, and again before each give."""
-    login, kind = ident.split(":")[0], "handoff" if ident.split(":")[1] == "handoff" else "review"
-    who = next((who for who in optin.people(connection, "kudos")[1:] if who["login"] == login), None)
-    value = next((value for value in recognition.values_set(connection)[0] if kind in value["for"]), None)
+    who, value = _claimed(connection, ident)
     service = recognition.service(connection)
     if not who or not value or not service:
         return None
@@ -67,19 +72,17 @@ def terms(connection, ident: str) -> dict | None:
 
 def destination(connection, ident: str) -> str:
     """Where a Slack draft for the deed `ident` goes now: a set value's thanks to the channel, else to the person."""
-    login, kind = ident.split(":")[0], "handoff" if ident.split(":")[1] == "handoff" else "review"
-    who = next((who for who in optin.people(connection, "kudos")[1:] if who["login"] == login), None)
-    claimed = any(kind in value["for"] for value in recognition.values_set(connection)[0])
-    return who and (optin.channel(connection) if claimed else "") or (who["slack"] if who else "")
+    who, value = _claimed(connection, ident)
+    return (value and optin.channel(connection) or who["slack"]) if who else ""
 
 
-def _entry(connection, deed, value, who, texts, way: str, amounts: list[int], channel: str) -> dict:
-    """One suggestion. `way` is `give`, or `draft` for a Slack draft to the channel, else to the person."""
+def _entry(connection, deed, value, who, texts, way: str, amounts: list[int] | None, channel: str) -> dict:
+    """One suggestion. `way` is `give`, or `draft` for a Slack draft to the channel, else to the person. `amounts` is None unasked."""
     give, points, missing, to = None, 0, "", channel or who["slack"]
     if way == "give":
-        give, points = terms(connection, deed["id"]), value["points"] or min(amounts, default=0)
+        give, points = terms(connection, deed["id"]), value["points"] or min(amounts or (), default=0)
         to = f"{give['service']}:{who['recognition']}"
-        missing = ("their roster line has no recognition name" if not who["recognition"] else "no amount is set and the service names none" if not points
+        missing = ("their roster line has no recognition name" if not who["recognition"] else "" if amounts is None else "no amount is set and the service names none" if not points
                    else f"the service does not allow {points} points" if amounts and points not in amounts else "")
     elif not to:
         missing = "team.channel is not set and their roster line has no slack id"
@@ -120,8 +123,9 @@ def _giving(connection, now, known: list[dict], left: int | None) -> dict:
             "days": calendar.monthrange(now.year, now.month)[1] - now.day}
 
 
-def build(connection, now, people, slugs, alone, texts: dict) -> dict:
-    """The view's part of the document. `texts` holds the operator's own sentences by entry id; an empty one is the built one."""
+def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict:
+    """The view's part of the document. `texts` holds the operator's own sentences by entry id; an empty one is the built one.
+    A `job` counts what waits alone: it reads no token and asks no service."""
     known, wrong = recognition.values_set(connection)
     try:
         service, bad = recognition.service(connection), ""
@@ -147,6 +151,8 @@ def build(connection, now, people, slugs, alone, texts: dict) -> dict:
     if service and people[1:]:
         if not optin.sends(connection, "kudos"):
             notes.append("team.send does not hold kudos, so a press saves a Slack draft and gives nothing")
+        elif job:
+            way, amounts = "give", None
         elif why := recognition.token(service)[1]:
             notes.append(f"{why}. A press saves a Slack draft and gives nothing")
         else:

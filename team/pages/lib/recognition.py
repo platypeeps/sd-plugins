@@ -118,8 +118,9 @@ def service(connection) -> dict | None:
     """The set service as `{name, url, secret}`, None for none. A name or address of no known shape is a `Refused`."""
     from sd_db import writes
 
-    keys = ("team.recognition", "team.recognition_url", "team.recognition_secret")
-    name, url, secret = (str(writes.read_settings(connection, list(keys)).get(key) or "") for key in keys)
+    keys = ["team.recognition", "team.recognition_url", "team.recognition_secret"]
+    found = writes.read_settings(connection, keys)
+    name, url, secret = (str(found.get(key) or "") for key in keys)
     if not name:
         return None
     url = (url or PROVIDERS.get(name, "")).rstrip("/")

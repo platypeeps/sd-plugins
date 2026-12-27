@@ -239,8 +239,8 @@ def key(document: dict) -> str:
     return hashlib.sha256(json.dumps(held, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def build(connection, feature: str, item: int | None = None, texts: dict | None = None) -> dict:
-    """One feature's document, with the operator's own `texts` for a kudos by entry id. `state` is `off`, `down` for a read that failed, `unset` and `partial` with `reason`, or `read`."""
+def build(connection, feature: str, item: int | None = None, texts: dict | None = None, job: bool = False) -> dict:
+    """One feature's document, with the operator's own `texts` for a kudos by entry id. A `job` asks no recognition service. `state` is `off`, `down` for a read that failed, `unset` and `partial` with `reason`, or `read`."""
     out = {"feature": feature, "state": "off", "reason": f"{feature} is off. Turn it on: add it to team.features.",
            "period": "", "rows": [], "entries": [], "send": False, "key": ""}
     if not optin.on(connection, feature):
@@ -264,7 +264,7 @@ def build(connection, feature: str, item: int | None = None, texts: dict | None 
         if feature == "kudos":
             from . import kudos
 
-            out.update(kudos.build(connection, now, people, slugs, alone, texts or {}))
+            out.update(kudos.build(connection, now, people, slugs, alone, texts or {}, job))
         elif feature == "handoff":
             out.update(_handoff(connection, now, people, slugs, alone, item))
         else:
