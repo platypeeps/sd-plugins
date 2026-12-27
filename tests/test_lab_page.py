@@ -185,6 +185,15 @@ class TheCollectedFiles(unittest.TestCase):
                          [(2, 10, 20, 0, 0), (2, 0, 0, 30, 5)])
         self.assertTrue(out["newest"].startswith("2026-01-0"))
 
+    def test_a_signal_is_the_whole_first_word_of_a_name(self):
+        """sd:15842: `logstash.json` counted as logs, as its name starts with the letters."""
+        for name in ("logs.jsonl", "logs-2026-01-01T00-00-00.000-size.jsonl", "logs_old.json", "logs"):
+            self.put(name, 1, 1)
+        for name in ("logstash.json", "metricsdb.json", "traces2.json", "tracesets-1.json"):
+            self.put(name, 10, 1)
+        self.assertEqual([{k: day[k] for k in ("traces", "metrics", "logs", "other")} for day in page.folder(str(self.root))["days"]],
+                         [{"traces": 0, "metrics": 0, "logs": 4, "other": 40}])
+
     def test_no_file_is_opened(self):
         """Sizes and times come from the folder's entries: a file the process cannot read still counts."""
         self.put("traces-locked.json", 7, 1).chmod(0)
