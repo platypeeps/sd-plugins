@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.team_support import TeamCase, live, pull
+from tests.team_support import TeamCase, forge_read, live, pull
 from tests.test_pages import ROOT
 from tests.test_sd_research_publish import PUBLISH, patch_family
 from sd_research_publish_text import local_path  # the engine's folder is on the path once it loaded
@@ -253,6 +253,19 @@ class ThePublish(DecisionCase):
         self.assertNotIn("/items/", shown["entries"][0]["text"])
         self.assertEqual(self.push(shown, ["wall"], "publish")[1]["lines"], ["wall: published"])
         self.assertEqual((self.drain.started, self.claude.runs), (["team-wall"], []))
+
+    def test_a_page_goes_back_to_a_text_it_held_before(self):
+        def wall(title, fails=None):
+            forge_read._KEPT.clear()
+            self.gh.rows = lambda query: [pull(3, title)] if "repo:" in query else []
+            shown, self.drain.ends = self.view("wall"), fails
+            self.assertEqual(shown["entries"][0]["state"], "open", title)
+            return self.push(shown, ["wall"], "publish")[1]["lines"][0]
+        self.assertEqual([wall("First"), wall("Second"), wall("First")], ["wall: published"] * 3)
+        self.assertEqual((len(self.drain.started), self.view("wall")["entries"][0]["state"]), (3, "published"))
+        # A request that stays queued may land later, so what the page holds is not known: no text reads as published.
+        self.assertIn("not published", wall("Third", "left in the queue"))
+        self.assertEqual(wall("First"), "wall: published")
 
     def test_the_wall_of_the_operator_alone_has_no_copy(self):
         self.set("team.areas", None)

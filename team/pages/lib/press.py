@@ -154,14 +154,16 @@ def _one(connection, asked: dict, entry: dict) -> str:
         raise _Stop("its destination changed after the press")
     if entry["id"] == "ticket":
         return _comment(connection, asked, entry)
-    claim = {"state": "publishing" if mode == "publish" else "sending", "at": _utc().isoformat()}
+    claim = {"state": "publishing" if mode == "publish" else "sending", "at": _utc().isoformat(),
+             **({"held": entry["held"]} if mode == "publish" else {})}
     _write(connection, entry, entry["was"], claim)
     if mode == "publish":
         ended, why = notion.publish(connection, feature, entry["id"], entry["to"], entry["text"])
     else:
         ended, why = slack_message.deliver(mode, entry["to"], asked["text"] or entry["text"])
     if ended == "not":
-        _write(connection, entry, claim, entry["was"])
+        # A page's request may stay queued and land later: the old mark comes back, and no longer says what the page holds.
+        _write(connection, entry, claim, {**entry["was"], "held": ""} if mode == "publish" and entry["was"] else entry["was"])
         raise _Stop(why)
     if ended == "unknown":
         _write(connection, entry, claim, {**claim, "state": "unknown", "why": why})

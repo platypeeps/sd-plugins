@@ -492,8 +492,9 @@ Nothing else in the plugin moves state in steps: each view is a read.
 | Deliver to Slack | not known | The run gives no clear end | The mark says `unknown`; the same batch refuses a second press; the operator looks in Slack | `test_an_unknown_outcome_is_not_sent_again` |
 | Deliver to a ticket | one comment | The forge gives no answer | The mark keeps the token; the next press looks for it among the comments before it posts | `test_a_handoff_with_no_answer_reads_the_ticket_before_a_second_post`, `test_a_comment_that_never_landed_is_posted_by_the_next_press` |
 | Queue (Publish) | the page's one mirror request | The queue refuses it | No drain starts and the old mark comes back: press again | `test_a_refused_request_starts_no_drain` |
-| Drain (Publish) | the Notion page and the kit's receipt; the request goes | The drain fails | The request stays queued and the old mark comes back; a later press drains it | `test_a_failed_drain_is_named_and_a_later_press_tries_again` |
+| Drain (Publish) | the Notion page and the kit's receipt; the request goes | The drain fails | The request stays queued. The old mark comes back and no longer says what the page holds; a later press drains it | `test_a_failed_drain_is_named_and_a_later_press_tries_again` |
 | Drain (Publish) | not known | No end is seen | The mark says `unknown`; the operator looks in Notion | `test_a_drain_that_never_frees_or_never_ends_is_said` |
+| Text goes back (Publish) | the page's one mark, which holds a digest of what the page has | The text is one that the page held before | The entry is open again, and a press writes it | `test_a_page_goes_back_to_a_text_it_held_before` |
 | Record | the mark: `drafted`, `sent`, `posted` or `published` | The run stops before it | The claim stays, as in Claim | `test_a_run_cut_off_before_its_record_is_not_known` |
 
 The cases of every slice, built or not:

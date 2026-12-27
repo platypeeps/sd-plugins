@@ -82,25 +82,27 @@ def mark(connection, key: str) -> dict | None:
     return body if isinstance(body, dict) else {"state": "not readable"}
 
 
-def _entry(connection, ident: str, key: str, to: str, text: str, missing: str = "") -> dict:
+def _entry(connection, ident: str, key: str, to: str, text: str, missing: str = "", held: str = "") -> dict:
     """One message as the page and the press read it. `state` is `open`, `unknown`, what a finished mark says, or
-    `none` with `why`: nothing to send, or nowhere to send it."""
+    `none` with `why`: nothing to send, or nowhere to send it. A page published with another text than `held` is open."""
     was = mark(connection, key)
     state = was.get("state") if was else "open"
     if state not in ("open", "drafted", "sent", "posted", "published"):
         state = "unknown"
+    if state == "published" and was.get("held") != held:
+        state = "open"
     if state in OPEN and missing:
         state = "none"
-    return {"id": ident, "to": to, "text": text, "mark": key, "was": was, "state": state,
+    return {"id": ident, "to": to, "text": text, "mark": key, "was": was, "held": held, "state": state,
             "why": missing if state == "none" else (was or {}).get("why", "")}
 
 
 def page_entry(connection, feature: str, ident: str, text: str) -> dict:
-    """One Notion page as a message (sd:15872). Its mark holds the text and the place, so another text is open again. No
-    address of this machine is in it: the kit refuses a team page with one."""
+    """One Notion page as a message (sd:15872). Its one mark holds what the page has, as a digest of text and place, so
+    another text is open again, and so is an earlier one. No address of this machine is in it: the kit refuses such a page."""
     text, to = LOCAL.sub(lambda found: found[1] or "(a local path)", text), optin.page(connection)
     held = hashlib.sha256(f"{to}\n{text}".encode("utf-8")).hexdigest()[:16]
-    return _entry(connection, ident, f"team:{feature}:{ident}:{held}", to, text, "" if to else "team.notion_page is not set to a Notion page")
+    return _entry(connection, ident, f"team:{feature}:{ident}", to, text, "" if to else "team.notion_page is not set to a Notion page", held)
 
 
 def pressable(feature: str, entry: dict) -> bool:
