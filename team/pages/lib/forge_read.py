@@ -29,8 +29,8 @@ class Unread(Exception):
     """A search with no whole answer, and why in one line."""
 
 
-def _page(search: str, after: str | None, count: int) -> dict:
-    argv = ["gh", "api", "graphql", "-f", f"query={QUERY}", "-f", f"q={search}", "-F", f"n={count}"]
+def _page(search: str, after: str | None) -> dict:
+    argv = ["gh", "api", "graphql", "-f", f"query={QUERY}", "-f", f"q={search}", "-F", f"n={PAGE}"]
     try:
         done = subprocess.run([*argv, *(["-f", f"after={after}"] if after else [])], stdin=subprocess.DEVNULL,  # noqa: S603
                               capture_output=True, text=True, timeout=TIMEOUT, check=False)
@@ -60,14 +60,12 @@ def _pull(node) -> dict:
     return node
 
 
-def search(query: str, first: bool = False) -> list[dict]:
-    """Every pull request `query` finds; with `first`, the first one alone."""
+def search(query: str) -> list[dict]:
+    """Every pull request `query` finds."""
     rows, after = [], None
     while True:
-        found = _page(query, after, 1 if first else PAGE)
+        found = _page(query, after)
         rows += [_pull(node) for node in found["nodes"]]
-        if first:
-            return rows[:1]
         if max(found["issueCount"], len(rows)) > MOST:
             raise Unread(f"the forge cut the answer short: {found['issueCount']} pull requests")
         after = found["pageInfo"].get("endCursor")
@@ -81,7 +79,7 @@ def search(query: str, first: bool = False) -> list[dict]:
 
 
 def read(feature: str, searches: dict) -> dict:
-    """`{name: rows}` for `searches`, `{name: (query, first)}`; `Unread` when any one has no whole answer."""
+    """`{name: rows}` for `searches`, `{name: query}`; `Unread` when any one has no whole answer."""
     from sd_db import writes
 
     asked, held = tuple(sorted(searches.items())), _KEPT.get(feature)
@@ -90,7 +88,7 @@ def read(feature: str, searches: dict) -> dict:
     _KEPT.pop(feature, None)
     moment = writes.now()
     with ThreadPoolExecutor(max_workers=4) as pool:
-        rows = dict(zip(searches, pool.map(lambda each: search(*each), searches.values())))
+        rows = dict(zip(searches, pool.map(search, searches.values())))
     _KEPT[feature] = (asked, time.monotonic(), rows, moment)
     return rows
 

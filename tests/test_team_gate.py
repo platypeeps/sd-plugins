@@ -133,7 +133,7 @@ class TheForgeRead(TeamCase):
         self.gh.run = lambda argv, **_: self.gh.argvs.append(argv) or SimpleNamespace(
             returncode=0, stderr="", stdout=json.dumps({"data": {"search": pages[len(self.gh.argvs) - 1]}}))
         for _ in range(2):
-            self.assertEqual([row["number"] for row in forge_read.read("digest", {"x": ("is:pr", False)})["x"]], [1, 2])
+            self.assertEqual([row["number"] for row in forge_read.read("digest", {"x": "is:pr"})["x"]], [1, 2])
         self.assertEqual([("after=next" in argv) for argv in self.gh.argvs], [False, True])
 
     def test_a_kept_answer_says_when_it_was_read(self):

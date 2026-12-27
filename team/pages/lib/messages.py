@@ -106,7 +106,7 @@ def _digest(connection, now, people, slugs, alone) -> dict:
     from sd_dashboard import decisions
     from sd_db import pr_attention, reads
 
-    asked = {(who["login"], why): (query.replace("@me", who["login"]) + _scope(slugs), False)
+    asked = {(who["login"], why): query.replace("@me", who["login"]) + _scope(slugs)
              for who in people for why, query in pr_attention.SEARCHES}
     # With a team area set and no repository in one, a search would be narrowed to nothing: it is not made.
     found = forge_read.read("digest", asked) if alone or slugs else {}
@@ -147,13 +147,15 @@ def week(now: datetime) -> tuple[str, datetime, datetime]:
 def _recap(connection, now, people, slugs, alone) -> dict:
     period, start, end = week(now)
     merged = f"is:pr is:merged merged:{start.isoformat()}..{(end - timedelta(seconds=1)).isoformat()}"
-    asked = {who["login"]: (f"{merged} author:{who['login']}{_scope(slugs)}", False) for who in people}
+    asked = {who["login"]: f"{merged} author:{who['login']}{_scope(slugs)}" for who in people}
     parts = [sorted(slugs)[at:at + 20] for at in range(0, len(slugs), 20)]
     for at, part in enumerate(parts):
         inside = "".join(f" repo:{each}" for each in part)
-        asked[f"all {at}"] = (merged + inside, False)
-        asked[f"waits {at}"] = (f"is:pr is:open draft:false review:required sort:created-asc{inside}", True)
+        asked[f"all {at}"] = merged + inside
+        asked[f"waits {at}"] = f"is:pr is:open draft:false review:required{inside}"
     found = forge_read.read("recap", asked) if alone or slugs else {}
+    # A search by a repository's old name answers with the one that has it now, which may be nobody's on the team.
+    found = {key: [pull for pull in each if alone or slug(pull).lower() in slugs] for key, each in found.items()}
     by = {pull["url"]: "me" if who["login"] == optin.ME else who["login"] for who in reversed(people) for pull in found.get(who["login"], ())}
     pulls = {pull["url"]: pull for key, rows in found.items() if key == optin.ME and alone or key.startswith("all ")
              for pull in rows if pull["mergedAt"]}
@@ -176,7 +178,7 @@ def _recap(connection, now, people, slugs, alone) -> dict:
 
 def _kudos(connection, now, people, slugs, alone) -> dict:
     since = (now - timedelta(days=7)).date()
-    asked = {who["login"]: (f"is:pr is:merged author:@me reviewed-by:{who['login']} merged:>={since.isoformat()}{_scope(slugs)}", False)
+    asked = {who["login"]: f"is:pr is:merged author:@me reviewed-by:{who['login']} merged:>={since.isoformat()}{_scope(slugs)}"
              for who in people[1:]}
     found = forge_read.read("kudos", asked) if asked and slugs else {}
     entries = []

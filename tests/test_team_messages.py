@@ -43,6 +43,17 @@ class TheTexts(TeamCase):
         self.assertIn("merged:2026-08-31T00:00:00", self.gh.searches[0])
         self.assertEqual(found["entries"][0]["to"], "C00000001")
 
+    def test_the_recap_holds_no_pull_request_from_outside_the_team_repositories(self):
+        """A search by a repository's old name answers with the repository that has it now."""
+        self.team()
+        self.gh.rows = lambda query: ([pull(1, "Private wait", "example/site"), pull(2, "Team wait")] if "review:required" in query
+                                      else [pull(3, "Private merge", "example/site", mergedAt="2026-09-01T18:00:00Z"),
+                                            pull(4, "Team merge", "Example/App", mergedAt="2026-09-02T18:00:00Z")])
+        found = self.view("recap")
+        self.assertNotIn("Private", json.dumps(found))
+        self.assertEqual([row["what"] for row in found["rows"]], ["Team merge (Example/App#4)"])
+        self.assertIn("1 pull request merged.\nThe oldest open review: Team wait (example/app#2)", found["entries"][0]["text"])
+
     def test_a_long_list_says_how_many_it_leaves_out(self):
         text = messages.capped("Head:", [f"- row {n} " + "x" * 100 for n in range(100)])
         self.assertLessEqual(len(text), messages.TEXT)
