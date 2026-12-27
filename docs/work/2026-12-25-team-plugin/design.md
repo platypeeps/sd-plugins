@@ -479,6 +479,25 @@ Off again: `sd config unset team.features`, one feature less in the list, or `sd
 
 ## Failure table
 
+The steps of one press, as built (`team/pages/lib/press.py`; `notion.py` holds comments, queue and drain).
+Nothing else in the plugin moves state in steps: each view is a read.
+
+| Step | State moved | Failure | Recovery | Test |
+| --- | --- | --- | --- | --- |
+| Check | none | The batch, a destination or a text changed since the page showed it | 409, and no run; the page reads again | `test_a_press_on_a_changed_batch_refuses`, `test_a_publish_after_a_changed_page_refuses` |
+| Start | none; the run is in memory | The run cannot start | No mark is held and the page is free: press again | `test_a_run_that_cannot_start_leaves_the_page_free` |
+| Comments (Decisions) | one question note and one `team:comment:` mark per new comment, in one transaction | The page's comments do not read | The page is not published; the next press reads them again, and a comment with a mark is not asked twice | `test_comments_that_do_not_read_stop_the_publish`, `test_a_comment_is_asked_once` |
+| Claim | the entry's mark: `sending`, `publishing`, or `posting` with a token | The run stops after it | The entry reads as unknown and starts unticked: the operator looks, then ticks it | `test_a_run_cut_off_before_its_record_is_not_known` |
+| Deliver to Slack | a draft or a message | The run never starts, or says "not done" | The old mark comes back: press again | `test_a_run_that_never_started_sent_nothing` |
+| Deliver to Slack | not known | The run gives no clear end | The mark says `unknown`; the same batch refuses a second press; the operator looks in Slack | `test_an_unknown_outcome_is_not_sent_again` |
+| Deliver to a ticket | one comment | The forge gives no answer | The mark keeps the token; the next press looks for it among the comments before it posts | `test_a_handoff_with_no_answer_reads_the_ticket_before_a_second_post`, `test_a_comment_that_never_landed_is_posted_by_the_next_press` |
+| Queue (Publish) | the page's one mirror request | The queue refuses it | No drain starts and the old mark comes back: press again | `test_a_refused_request_starts_no_drain` |
+| Drain (Publish) | the Notion page and the kit's receipt; the request goes | The drain fails | The request stays queued and the old mark comes back; a later press drains it | `test_a_failed_drain_is_named_and_a_later_press_tries_again` |
+| Drain (Publish) | not known | No end is seen | The mark says `unknown`; the operator looks in Notion | `test_a_drain_that_never_frees_or_never_ends_is_said` |
+| Record | the mark: `drafted`, `sent`, `posted` or `published` | The run stops before it | The claim stays, as in Claim | `test_a_run_cut_off_before_its_record_is_not_known` |
+
+The cases of every slice, built or not:
+
 | Case | Today | With this | Test |
 | --- | --- | --- | --- |
 | Everything off | No team view exists | Each page answers `off`; no forge, model or queue call; no roster read | `test_with_every_key_unset_nothing_is_read_or_sent` |
