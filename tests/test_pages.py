@@ -146,6 +146,20 @@ class ThePlugins(unittest.TestCase):
     NAMES = {"calendar": "Calendar", "github": "GitHub", "koi": "Koi", "lab": "Gen-AI lab", "ld": "Flags", "mail": "Mail",
              "mws": "World Simulator", "print": "3D-Printing", "team": "Team"}
 
+    def test_a_start_view_that_sums_up_its_page_is_named_overview(self):
+        """sd:16077: the sidebar lists Overview first; the ids stay, so a link and a kept view still open."""
+        for page, start in (("mws/pages/mws.html", "studio"), ("print/pages/print.html", "printer")):
+            with self.subTest(page=page):
+                self.assertIn({"id": start, "label": "Overview"}, plugins.page_views(ROOT / page))
+                self.assertRegex((ROOT / page).read_text(encoding="utf-8"), rf'<h2 id="{start}-h">Overview</h2>')
+
+    def test_an_area_page_calls_itself_an_area_in_what_it_shows(self):
+        """The word is area (sd-workflow sd:16081): no visible text says realm or place."""
+        for page in ("mezmo/pages/mezmo.html",):
+            text = (ROOT / page).read_text(encoding="utf-8")
+            shown = re.sub(r"<!--.*?-->|<code>.*?</code>|<[^>]*>", " ", text, flags=re.S) + " ".join(re.findall(r'data-(?:empty|label)="([^"]*)"', text))
+            self.assertNotRegex(shown, r"(?i)\b(realms?|places?)\b")
+
     def test_a_plugin_that_names_itself_is_listed_by_that_name(self):
         """Operator, 2026-12-24: print is 3D-Printing and mail is Mail. The manifest's `name` is what `sd plugin list`
         carries and Settings > Plugins shows; a plugin with none goes by its area page's name, else by its prefix."""

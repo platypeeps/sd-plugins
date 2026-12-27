@@ -6,7 +6,7 @@
 // names in `short` left an entry out: its rows are drawn, with no count of them. Where the settings name studios on other
 // machines, the Studio pick reads one; the address holds it as ?studio= (sd:16078). Such a studio shows no Start or Stop:
 // the tile's commands run on the dashboard's machine.
-window.PAGE_VIEWS = [{ id: 'studio', label: 'Studio' }, { id: 'runs', label: 'Runs' }, { id: 'jobs', label: 'Jobs' }, { id: 'experiments', label: 'Experiments', key: 'x' }];
+window.PAGE_VIEWS = [{ id: 'studio', label: 'Overview' }, { id: 'runs', label: 'Runs' }, { id: 'jobs', label: 'Jobs' }, { id: 'experiments', label: 'Experiments', key: 'x' }];
 (() => {
   const { html, put } = window.markup;
   const $ = id => document.getElementById(id);
