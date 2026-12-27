@@ -78,7 +78,8 @@ from `sd_dashboard`.
   an account that was not read.
 
 - `github/`: the GitHub page, `/github`, with Repos, `/github/repos`,
-  and Checkouts, `/github/checkouts`, listed under it: pull requests,
+  listed under it, and Checkouts, `/github/checkouts`, listed under the
+  core's Machines: pull requests,
   contributions, Dependabot alerts and branch protection; every
   registered repo and its settings; this machine's worktrees, merged
   branches and missing checkouts. The reads and writes are still the
@@ -103,7 +104,7 @@ from `sd_dashboard`.
   (`work/simulator` unset).
 
 - `ponytail/`: the Ponytail Board page, `/ponytail`, listed under
-  Activity: the board the Ponytail coding plugin writes. The page
+  Today: the board the Ponytail coding plugin writes. The page
   reads nothing of its own: the core serves the board as a pinned
   document of the root `ponytail` in the dashboard's
   `documents.conf`. It has no key.
@@ -167,7 +168,7 @@ keeps those parts in the core.
 
 The cutover is one core change (sd:11260): the core registers no
 `/hoa` or `/home` page of its own. Before it, the dashboard skips a
-plugin's page and Health names the collision. After it, both pages
+plugin's page and Machines names the collision. After it, both pages
 serve from here. `tests/test_cutover.py` runs that cutover on the
 core's own server and requests every route.
 
@@ -190,7 +191,7 @@ sd:14967 the core keeps no Home reader and no HOA sweep realm either:
 Home's `PAGE` declares the tile's Read state action
 (`home.sensor_read`) and the `/home/assistant` link, and HOA's its
 sweep's reader (sd:15164). Home needs a core that has sd:14967; an
-older one skips the plugin, and Health names why.
+older one skips the plugin, and Machines names why.
 
 A core change that drops one of these first fails
 `tests/test_cutover.py` here.
