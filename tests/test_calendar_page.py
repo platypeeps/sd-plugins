@@ -309,6 +309,8 @@ class TheOperatorsAnswer(unittest.TestCase):
                 self.events(server, start=datetime.datetime(2026, 2, 20).astimezone(), days=days)
                 # The detailed read and the plain one: a read that asked nothing would pass the loop below unseen.
                 self.assertEqual(server.call.call_count, 2)
+                # The detailed read and the plain one: a read that asked nothing would pass the loop below unseen.
+                self.assertEqual(server.call.call_count, 2)
                 for call in server.call.call_args_list:
                     asked = call.args[1]
                     self.assertEqual((asked["time_min"], asked["time_max"], asked["max_results"]), ("2026-02-20T00:00:00-07:00", end, page.EVENTS))
@@ -353,13 +355,13 @@ ROWS = [
 class TheScript(unittest.TestCase):
     """calendar.js under JavaScriptCore, against the stand-in page and shell the core's page tests use."""
 
-    def run_page(self, body, doc=None, status=200, search=""):
+    def run_page(self, body, doc=None, status=200, search="", pre=""):
         doc = {"read": "2026-01-05T15:00:00Z", "state": "read", "reason": "", "unread": [], "days": 7, "rows": ROWS} if doc is None else doc
         script = (STAND_IN + MARKUP_JS + "\nconst mk = window.markup.html;\n" + SHELL
                   + "\nglobalThis.SHELL_AREAS = [{ id: 'personal', label: 'Personal' }, { id: 'work', label: 'Mezmo' }];\n"
                   + "window.shell.row = () => null; window.shell.setContext = () => {};\n" + READ_SHELL
                   + f"\nlocation.search = {json.dumps(search)}; window.shell.url = p => {{ OUT.url = String(p); }};"
-                  + f"\nANSWER = path => [{status}, {json.dumps(doc)}];\n" + CALENDAR_JS
+                  + f"\nANSWER = path => [{status}, {json.dumps(doc)}];\n" + pre + CALENDAR_JS
                   + "\nvar R = {};\n(async () => { try {\n(DOC_LISTENERS.DOMContentLoaded || []).forEach(f => f());\nawait flush();\n"
                   + body + "\n} catch (e) { OUT.error = String(e) + ' ' + e.stack; } })();\n"
                   + "function run() { OUT.R = R; OUT.toasts = []; return JSON.stringify(OUT); }\n")
@@ -385,18 +387,41 @@ class TheScript(unittest.TestCase):
                          ("4 events in 7 days, 1 declined", "The next 7 days of your Google calendars.", True))
         self.assertEqual((out["R"]["areas"], out["R"]["again"]), (True, "Read the calendars again"))
 
-    #: One press on the Range segment's button for a value, as the page's own listener hears it.
+    #: One pick on the Range dropdown, as the page's own listener hears it; the redraw's focus lands in R.focus.
+    PICK = """const pick = async v => { ELS.range.listeners.change.forEach(f => f({ target: { type: 'select-one', dataset: { pick: 'range' }, value: v }, currentTarget: { querySelectorAll: () =>
+  [...ELS.range.html.matchAll(/<select [^>]*data-pick="(\\w+)"/g)].map(m => ({ dataset: { pick: m[1] }, focus() { R.focus = m[1]; } })) } })); await flush(); };
+"""
+    #: A core older than sd-workflow sd:15980: no shared range.
+    OLDER = "delete window.shell.list.range;\n"
+
+    #: One press on the older core's Range segment for a value, as the page's own listener hears it.
     PRESS = """const press = async v => { ELS.range.listeners.click.forEach(f => f({ target: { closest: s => s === '[data-f="range"]' ? { dataset: { f: 'range', v } } : null } })); await flush(); };
 """
 
     def pressed(self, html):
         return dict(re.findall(r'data-f="range" data-v="([^"]+)" aria-pressed="([^"]+)"', html))
 
-    def test_the_range_segment_reads_one_seven_or_thirty_days_and_the_address_holds_it(self):
+    def picked(self, html):
+        return re.findall(r'<option value="([^"]+)" selected>', html)
+
+    def test_the_range_dropdown_reads_one_seven_or_thirty_days_and_the_address_holds_it(self):
+        """sd-workflow sd:15980: the core's one range dropdown, in the core's words; the address keeps the words it had."""
+        out = self.run_page(self.PICK + "R.first = ELS.range.html; await pick('30d'); R.month = [ELS.range.html, OUT.url]; await pick('24h');"
+                            " R.day = [ELS.range.html, OUT.url]; await pick('7d'); R.week = [ELS.range.html, OUT.url];", search="?row=x")
+        r, agenda = out["R"], "/api/calendar/agenda"
+        self.assertIn('<label class="label" for="f-range">Range</label><select id="f-range" class="fsel" data-pick="range"><option value="24h">1 day</option>'
+                      '<option value="7d" selected>7 days</option><option value="30d">30 days</option></select>', r["first"])
+        self.assertEqual((self.picked(r["month"][0]), r["month"][1]), (["30d"], "row=x&range=30d"))
+        self.assertEqual((self.picked(r["day"][0]), r["day"][1]), (["24h"], "row=x&range=24h"))
+        self.assertEqual((self.picked(r["week"][0]), r["week"][1]), (["7d"], "row=x"), "the default is no key")
+        self.assertEqual(out["gets"], [agenda, agenda + "?range=30d", agenda + "?range=24h", agenda])
+        self.assertEqual(r["focus"], "range", "the redraw replaced the select, so the pick lost the keyboard")
+
+    def test_an_older_core_keeps_the_range_segment(self):
         """Operator 2026-12-26 (sd:15969): "give me a 1 day, 7 days and 30 days filter for the calendar view"."""
         out = self.run_page(self.PRESS + "R.first = ELS.range.html; await press('7d'); R.same = OUT.gets.length;"
                             " await press('30d'); R.month = [ELS.range.html, OUT.url]; await press('24h'); R.day = [ELS.range.html, OUT.url];"
-                            " window.PAGE_AGAIN.run(); await flush(); await press('7d'); R.week = [ELS.range.html, OUT.url];", search="?row=x")
+                            " window.PAGE_AGAIN.run(); await flush(); await press('7d'); R.week = [ELS.range.html, OUT.url];", search="?row=x", pre=self.OLDER)
         r = out["R"]
         self.assertIn('<div class="fseg" role="group" aria-label="Range">', r["first"])
         self.assertEqual(re.findall(r">([^<]+)</button>", r["first"]), ["1 day", "7 days", "30 days"])
@@ -412,7 +437,7 @@ class TheScript(unittest.TestCase):
         for search, v, source in ("?range=30d", "30d", "?range=30d"), ("?range=24h", "24h", "?range=24h"), ("?range=soon", "7d", ""), ("?range=constructor", "7d", ""):
             with self.subTest(search=search):
                 out = self.run_page("R.range = ELS.range.html;", search=search)
-                self.assertEqual(self.pressed(out["R"]["range"])[v], "true")
+                self.assertEqual(self.picked(out["R"]["range"]), [v])
                 self.assertEqual(out["gets"], ["/api/calendar/agenda" + source])
 
     def test_one_day_is_today_in_the_page_s_words(self):

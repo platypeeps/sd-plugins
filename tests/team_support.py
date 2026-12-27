@@ -29,7 +29,7 @@ optin, forge_read, messages, press, slack = (live("team", name) for name in ("op
 
 NOW = datetime(2026, 9, 9, 12, 0).astimezone()  # a Wednesday
 ANA, BO, CY = "ana-example", "bo-example", "cy-example"
-ALL = "digest,recap,handoff,kudos"
+ALL = "digest,recap,handoff,kudos,decisions,wall,load,wins,badges,quest"
 ROSTER = "\n".join(f"login={login} features={ALL} agreed=2026-09-01 how=said yes in chat slack=U0000000{n}"
                    for n, login in enumerate((ANA, BO, CY), 1))
 SLUG = "example/app"
@@ -43,22 +43,28 @@ def pull(number, title="A change", slug=SLUG, **over):
 
 
 class Gh:
-    """`rows(query)` answers a search; `broken` stands for an answer of another shape, or a failure to raise."""
+    """`rows(query)` answers a search, `deeds(query)` one that asks what a badge reads, and `graph(query)` any
+    other query; `broken` stands for an answer of another shape, or a failure to raise."""
 
     DEVNULL, TimeoutExpired = subprocess.DEVNULL, subprocess.TimeoutExpired
 
     def __init__(self):
         self.searches, self.argvs, self.rows, self.broken = [], [], lambda query: [], None
+        self.deeds, self.graph = lambda query: [], lambda query: {"viewer": {"login": "op-example"}}
 
     def run(self, argv, **_):
         self.argvs.append(argv)
-        query = next(each[2:] for each in argv if each.startswith("q="))
+        query = next((each[2:] for each in argv if each.startswith("q=")), None)
+        if query is None:
+            data = self.graph(next(each[6:] for each in argv if each.startswith("query=")))
+            return data if isinstance(data, SimpleNamespace) else SimpleNamespace(returncode=0, stdout=json.dumps({"data": data}), stderr="")
         self.searches.append(query)
         if isinstance(self.broken, Exception):
             raise self.broken
         if self.broken is not None:
             return self.broken
-        rows = self.rows(query)
+        shape = next(each for each in argv if each.startswith("query="))
+        rows = (self.deeds if "submittedAt" in shape or "deletions" in shape else self.rows)(query)
         found = {"issueCount": len(rows), "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": rows}
         return SimpleNamespace(returncode=0, stdout=json.dumps({"data": {"search": found}}), stderr="")
 

@@ -1,4 +1,4 @@
-"""Repos, at /github/repos (pack sd:15784): every registered repo and its settings, Management's Repos view until the
+"""Repos, at /github/repos (pack sd:15784): every registered repo and its settings, a view of the core's until the
 operator moved it under GitHub (2026-12-24). The reads and writes are still the core's (`/api/management`,
 `/api/repos/...`); they move here with the forge work."""
 

@@ -14,7 +14,7 @@ from tests.test_pages import ROOT
 
 from sd_db import create_item, upsert_repo
 
-VIEWS = ("digest", "recap", "kudos", "handoff")
+VIEWS = tuple(ALL.split(","))
 
 
 class TheGate(TeamCase):
@@ -30,7 +30,7 @@ class TheGate(TeamCase):
         self.team()
         self.set("team.areas", None)
         self.gh.rows = lambda query: [pull(1, "Mine", "someone/else")]
-        for view in ("digest", "recap", "kudos"):
+        for view in ("digest", "recap", "kudos", "wall", "load", "wins", "badges"):
             found = self.view(view)
             self.assertEqual((found["state"], found["entries"]), ("unset", []))
             self.assertIn("team.areas", found["reason"])
@@ -64,7 +64,7 @@ class TheGate(TeamCase):
         good = ROSTER.splitlines()[0]
         self.assertEqual(optin.problems(f"# who agreed\n\n{good}"), [])
         for line, said in ((f"login={ANA} features=digest how=yes", "agreed"), (f"login={ANA} features=digest agreed=2026-02-30 how=yes", "agreed"),
-                           (f"login={ANA} features=digest agreed=2026-09-01", "how"), (f"login={ANA} features=wall agreed=2026-09-01 how=yes", "features"),
+                           (f"login={ANA} features=digest agreed=2026-09-01", "how"), (f"login={ANA} features=walls agreed=2026-09-01 how=yes", "features"),
                            (f"login={ANA} features= agreed=2026-09-01 how=yes", "features"), (f"{good} slack=general", "each once"),
                            (f"login={ANA} features=digest agreed=2026-09-01 how=yes slack=general", "slack"),
                            (f"login={ANA} features=digest agreed=2026-09-01 how=yes team=x", "team"), ("ana said yes", "login="),
@@ -119,7 +119,7 @@ class TheForgeRead(TeamCase):
                              ("cut", answer(issueCount=1001)), ("short", answer(issueCount=2)),
                              ("no cursor", answer(pageInfo={"hasNextPage": True, "endCursor": None})),
                              ("errors", SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"errors": [{}], "data": {"search": whole}})))):
-            for view in ("digest", "recap", "kudos"):
+            for view in ("digest", "recap", "kudos", "wall", "load", "wins", "badges"):
                 with self.subTest(name=name, view=view):
                     self.gh.broken = broken
                     found = self.view(view)
@@ -161,8 +161,9 @@ class TheForgeRead(TeamCase):
 
     def test_the_features_named_in_the_manifest_are_the_gates(self):
         config = json.loads((ROOT / "team" / "sd-plugin.json").read_text(encoding="utf-8"))["config"]
-        for key in ("features", "send"):
-            self.assertTrue(re.fullmatch(config[key]["pattern"], ", ".join(optin.FEATURES)))
+        for key, names in (("features", optin.FEATURES), ("send", optin.SENDS)):
+            self.assertTrue(re.fullmatch(config[key]["pattern"], ", ".join(names)))
             self.assertFalse(re.fullmatch(config[key]["pattern"], "digests"))
+        self.assertFalse(re.fullmatch(config["send"]["pattern"], "wall"))
         self.assertEqual(set(ALL.split(",")), set(optin.FEATURES))
         self.assertEqual((BO, CY), tuple(who["login"] for who in optin.parse(ROSTER)[0][1:]))

@@ -36,11 +36,11 @@ How often each happens is not measured.
 
 ## Approach
 
-One plugin, `launchdarkly/`, prefix `ld`, named Flags, with one page at `/ld` and five views: Flags, Changes, Health, Trains and Incident.
+One plugin, `ld/`, prefix `ld`, named Flags, with one page at `/ld` and five views: Flags, Changes, Health, Trains and Incident.
 It is made as the other plugins are: a manifest with `config` keys, one page module that defines `PAGE`, and its code in `pages/lib/`
 (pack `docs/plugins.md`; `calendar/pages/calendar.py`; `README.md`, Layout).
 
-One command, `launchdarkly/bin/sd-ld`, has one verb, `sync` (manifest `bin`, as `research/sd-plugin.json`).
+One command, `ld/bin/sd-ld`, has one verb, `sync` (manifest `bin`, as `research/sd-plugin.json`).
 A `local-cron-jobs` job file in the hub's config folder runs it every 10 minutes. It reads; it has no verb that writes to the service.
 
 Options weighed, the recommended first:
@@ -58,7 +58,7 @@ Every fact below is from the page its label names. "Not verified" marks what no 
 | Need | Call | Facts | Page |
 | --- | --- | --- | --- |
 | The flags of a project | `GET /api/v2/flags/{projectKey}` | `env` adds one environment's settings and may repeat. `limit` and `offset` page; `_links` holds `first`, `prev`, `next` and `last`, each absent when its page is. `summary` true, the default, leaves out rules and targets. `filter` takes `state:live`, `type:temporary` and more. Answers 200, 400, 401, 403, 404 or 429. The answer holds `items` and `totalCount`. | S2 |
-| One flag's state per environment | `GET /api/v2/flags/{projectKey}/{featureFlagKey}` | All environments by default; `env` narrows. Each entry of `environments` holds `on`, `_version`, `lastModified` and `archived`. | S3 |
+| One flag's state per environment | `GET /api/v2/flags/{projectKey}/{featureFlagKey}` | All environments by default; `env` narrows. Each entry of `environments` holds `on`, `version`, `lastModified` and `archived`. | S3 |
 | Whether code still asks for a flag | `GET /api/v2/flag-statuses/{projectKey}/{environmentKey}` | Each flag has a `name` of `new`, `active`, `inactive` or `launched`, and `lastRequested`. `inactive`: created more than seven days ago and not requested for seven days. `launched`: requested, on, one variation served, no change for seven days. | S4 |
 | Flag changes in a time window | `GET /api/v2/auditlog` | `after` and `before` are Unix times in milliseconds. `limit` is 1 to 20, default 10. `spec` filters by a resource specifier; `q` searches text. An entry holds `date`, `kind`, `name`, `title`, `titleVerb`, `shortDescription`, `comment`, `accesses` (each an `action` and a `resource`), and `member`, `token` or `app` for who. Answers 200, 400, 401, 403 or 429. | S6, S12 |
 | Turn a flag on or off in one environment | `PATCH /api/v2/flags/{projectKey}/{featureFlagKey}` | A semantic patch. The header is `Content-Type: application/json; domain-model=launchdarkly.semanticpatch`; without it the body reads as a JSON patch and answers 400. The body is `{"environmentKey": "<key>", "instructions": [{"kind": "turnFlagOff"}], "comment": "<text>"}`, or `turnFlagOn`. All instructions apply or none. A flag already in the asked state is left unchanged, and the call succeeds. Answers 200, 400, 401, 404, 405, 409 or 429. | S1, S5 |
@@ -142,7 +142,7 @@ No key holds the service's address. It is the constant `https://app.launchdarkly
 
 ### Off, and the three levels of on
 
-1. **Install.** The plugin loads after `sd plugin add <checkout>/launchdarkly` and a restart. Nothing installs it by default.
+1. **Install.** The plugin loads after `sd plugin add <checkout>/ld` and a restart. Nothing installs it by default.
 2. **Read.** With `ld.projects` and `ld.environments` set and a reading token on the hub, the job reads and the views fill.
 3. **Flip.** With `ld.flip` on, a writing secret named, and the dashboard on the hub, the Flip control shows. Else the same press opens a draft.
 
@@ -154,7 +154,7 @@ Each part names what the operator sees, what is read, how often, and what is ski
 Four parts need a change outside this repository. "What needs the pack" lists them once.
 
 **On-call.**
-The Incident view takes a time: `/ld#incident?at=<ISO time>&minutes=<n>`. It lists the flag changes in the window before that time, per environment, newest first, production first.
+The Incident view takes a time: `/ld?at=<ISO time>&minutes=<n>#view=incident`. It lists the flag changes in the window before that time, per environment, newest first, production first.
 Each row holds the flag, the environment, what changed, who and when, and the minutes before the incident began. A change of `on` is marked: it is the likely cause.
 The view reads live on the hub: one audit log read for the window, 20 entries a page, 10 pages at most, with the reading token. Past 10 pages it says "partly read" and the time it reached.
 Off the hub it reads the stored changes and says how old they are. The window is 120 minutes unless the address says otherwise; the view offers 30 minutes, 2 hours and 24 hours.
@@ -205,7 +205,7 @@ The pack's Health page has no hook for a plugin's rows (pack `dashboard/sd_dashb
 Read: the stored rows. Skipped when off: no badge.
 
 **Messages.**
-Opt-in by `ld.notify`. For each new on or off change in a listed environment, the job runs `sd notify <title> <body> --key ld:change:<entry id>` once.
+Opt-in by `ld.notify`. For each new on or off change in a listed environment, the job runs `sd notify <title> <body> --key ld:change:<entry id>:<project>:<flag>` once.
 It goes through the operator's channels, and Activity lists it as a `notify` event (pack `lib/sd_pack/sd_notify.py`, `notify_operator`). The key sends it once.
 The title is "A flag changed in <environment>". The body is a link to the Changes view. It holds no flag key and no name (ruling 5).
 A row on the Messages page is not offered: a message's source is `slack` alone (pack `lib/sd_db/messages.py`, `SOURCES`).
@@ -241,24 +241,24 @@ The sequence, from press to answer:
 
 1. **Press.** The operator presses Turn off or Turn on in a row of Flags, Trains or Incident. The row shows the state as last read, and when.
 2. **Preview.** The page asks `GET /api/ld/flip/preview?project=&flag=&env=&to=`. On the hub the server reads the flag live, with the reading token.
-   It answers the confirmation and one key: a hash of the project, the flag, the environment, from, to and the environment's `_version`.
+   It answers the confirmation and one key: a hash of the project, the flag, the environment, from, to and the environment's `version`.
 3. **Confirmation.** A dialog shows the flag's key and name, the environment's key and name, **from** and **to**, the time and author of the last change, and the time of this read.
    A production environment is one that `ld.production` names. Its dialog says "production", and Confirm stays off until the operator types the flag's key.
    Any other environment asks with the same dialog and one Confirm (ruling 10).
    With no writing token, `ld.flip` off, or off the hub, the dialog is the draft: the same four facts, the link to the flag in the service, the chat line, and no Confirm.
-4. **Send.** Confirm posts `{project, flag, env, to, key, nonce}`. The nonce is new for each dialog.
+4. **Send.** Confirm posts `{project, flag, env, to, key, nonce, typed}`. The server makes the nonce, new for each dialog. `typed` is the flag's key as the operator typed it, which production needs.
 5. **Refusals before any state.** The server refuses with a 400 or 409 and calls nothing when: the machine is not the hub; `ld.flip` is not `on`; the project or environment is not in the settings; `to` is not `on` or `off`;
    the environment is production and the typed key is missing; or a flip of the same flag and environment is in flight.
-6. **Intent.** One row, `ld:flip:<nonce>`, state `sending`, with the subject, from, to, the version and the journal's note id. It is written before any call.
+6. **Intent.** One row, `ld:flip:<nonce>`, state `sending`, with the subject, the time and who pressed. It is written before any call.
    A row with this nonce already there answers with that row's outcome: a second press of one dialog sends nothing.
 7. **Reread.** The server reads the flag again with the reading token.
-   If the environment's `_version` or `on` differs from the confirmed ones, the flip refuses with a 409: "changed since you read it". The row ends `refused`, and the page shows the new state.
+   If the environment's `version` or `on` differs from the confirmed ones, the flip refuses with a 409: "changed since you read it". The row ends `refused`, and the page shows the new state.
    If `on` already equals `to`, nothing is sent and the row ends `done`: "already off".
 8. **Token.** `_writing_token` reads the writing token. With none, the row ends `refused`, and the answer names the variable and the key.
-9. **Call.** One PATCH, with the semantic patch header, `environmentKey`, one instruction, and the comment "sd dashboard flip, journal note <id>". No `ignoreConflicts`. One attempt, 15 seconds, no retry.
-10. **Answer.** A 200 whose `environments.<env>.on` equals `to` ends the row `done`, with the new `_version`, and updates the stored flag row.
+9. **Call.** One PATCH, with the semantic patch header, `environmentKey`, one instruction, and the comment "sd dashboard flip <nonce>". No `ignoreConflicts`. One attempt, 15 seconds, no retry.
+10. **Answer.** A 200 whose `environments.<env>.on` equals `to` ends the row `done`, with the new `version`, and updates the stored flag row.
     The journal row ends with exit 0 and "<flag> in <environment>: on to off, version 41 to 42".
-11. **Later.** The next job run finds the audit entry with that comment and marks the change as this journal row's.
+11. **Later.** The next job run finds the audit entry with that comment and marks the change as this page's, and settles a press whose end was not recorded.
 
 What the journal records: the principal, the start and end times, the label "Flip flag" with the flag, the environment and `to`, the exit code, and the service's answer as status, `code` and `message`. It records no header and no token.
 
@@ -272,7 +272,7 @@ The other ways a flip ends:
 | A second press of the same dialog | The same nonce: step 6 answers with the first press's outcome. One call at most. |
 | A second press while the first is in flight | Step 5 refuses with a 409. |
 | A press after an unknown outcome | A new dialog, so a new preview and a live read. If the flag is already in the asked state, nothing is sent. Else the operator confirms again; the instruction names the end state, so an earlier call that lands late does no harm. |
-| The dashboard stops between the intent and the answer | The row stays `sending`. A read that finds one older than 60 seconds shows it as `unknown`, and the path above applies. |
+| The dashboard stops between the intent and the answer | The row stays `sending`. A read that finds one older than 90 seconds shows it as `unknown`, and the path above applies. |
 | A 200 whose body shows another state | The row ends `unknown`, never `done`. |
 
 ## Data kept
@@ -281,10 +281,12 @@ All rows are `state` rows of kind `watermark` in the workflow database, one row 
 
 | Key | Body | Written by | Kept |
 | --- | --- | --- | --- |
-| `ld:flag:<project>:<flag>` | Name, kind, temporary, archived, tags, creation date, the link; per read environment `on`, `_version`, `lastModified`, the status name and `lastRequested` | The job; the flip's step 10 | Until a complete read no longer lists the flag |
-| `ld:change:<entry id>` | The entry's date, project, environment, flag, action, short description, comment, who, and the journal note of an own flip | The job | 30 days |
-| `ld:read:<project>` | When the last read ended, its state (`read`, `partial`, `down`) and reason, the newest entry date read, the limit headers of the last answer | The job | One row per project |
-| `ld:flip:<nonce>` | The subject, from, to, the version, the state, the journal note id | The flip | 30 days |
+| `ld:flag:<project>:<flag>` | Name, kind, temporary, archived, tags, creation date, the link; per read environment `on`, `version`, `lastModified`, the status name and `lastRequested` | The job; the flip's step 10 | Until a complete read no longer lists the flag |
+| `ld:change:<entry id>:<project>:<flag>` | The entry's date, project, environments, flag, actions, short description, comment, who, and the nonce of an own flip | The job | 30 days |
+| `ld:changes` | The windows of time still to read, since when each project and environment is read, and the last read's end, state and reason. The history is the account's, so one row serves every project | The job | One row |
+| `ld:limit` | When the service's limit resets | The job | One row |
+| `ld:read:<project>` | When the last read ended, its state (`read`, `partial`, `down`, `unset`) and reason | The job | One row per project |
+| `ld:flip:<nonce>` | The subject, to, when, who pressed, the state and what was said | The flip | 30 days |
 
 "Who" is the member's name as the service gives it, or the token's name. The member's mail address is never stored. The operator ruled it so (ruling 2).
 The job deletes a flag's row only after a read whose count matched `totalCount`. A partial read deletes nothing.
@@ -316,13 +318,17 @@ Tests are written by the slice that builds each step. None exists yet.
 | Step | State moved | Failure | Recovery | Test |
 | --- | --- | --- | --- | --- |
 | Any read | none | The plugin is off, or a key is unset | The document says `unset` and the key; no call | `test_with_no_project_set_nothing_is_called_or_stored` |
+| Job | none | `ld.projects` and `ld.environments` are set, and another setting stops every read | Nothing is called, the run names the setting and exits 1 | `test_a_ticket_pattern_that_does_not_read_is_named_and_nothing_is_called` |
 | Any read | none | No reading token resolves | `unset`, naming the variable and the setting; the reason never holds a value | `test_a_missing_reading_token_names_the_variable_and_no_value` |
-| Job: read the flags | `ld:flag:` rows | A page fails, or the count differs from `totalCount` | The rows read are written, none is deleted, `ld:read:` says `partial` and why; the views say "partly read" | `test_a_partial_flag_read_deletes_no_row` |
+| Job: read the flags | `ld:flag:` rows | A page fails, or the count differs from `totalCount` | The rows read are written, none is deleted, `ld:read:` says `partial` and why; the views say "partly read"; the run exits 1 | `test_a_partial_flag_read_deletes_no_row` |
+| Job: read the flags | `ld:flag:` rows | The use of an environment's flags does not read, or a flag does not read in full | As above: `partial`, and exit 1 | `test_a_flag_read_that_failed_fails_the_run_whatever_comes_after_it` |
 | Job: read the flags | `ld:flag:` rows | The job stops between two pages | Each row is whole; the next run reads again from the first page | `test_a_run_stopped_between_pages_leaves_whole_rows` |
 | Job: read the flags | `ld:flag:` rows | A 401 or 403 | No row changes; `ld:read:` says `down` and "the token was refused"; never "no flags" | `test_a_refused_reading_token_is_down_not_empty` |
-| Job: read the flags | none | A 429 | The run stops at once, records the reset time, and exits 0 with `partial`; the next run starts after the reset | `test_a_rate_limit_stops_the_run_and_is_not_retried_in_it` |
+| Job: read the flags | none | A 429 | The run stops at once, records the reset time, and exits 1 with `partial`. A run before the reset reads nothing and exits 1; the next one after it reads | `test_a_limit_at_any_read_fails_the_run`, `test_a_rate_limit_stops_the_run_and_is_not_retried_in_it` |
 | Job: read the changes | `ld:change:` rows, the newest date in `ld:read:` | The job stops after some rows and before the date moves | The next run reads from the old date; a row's key is the entry's id, so nothing doubles | `test_a_run_stopped_before_the_cursor_moves_doubles_no_change` |
 | Job: read the changes | `ld:change:` rows | More entries than one run's page bound | The date moves to the oldest gap's edge, the state is `partial`, and the next run goes on from there | `test_a_window_past_the_page_bound_continues_next_run` |
+| Job: read the changes | the window in `ld:changes`; stored `ld:change:` rows | A project or an environment is new in the settings, so earlier runs left its changes out | The view says they are not read yet. The next run puts all 30 days back to read and sends no message for them | `test_an_environment_or_a_project_named_later_brings_its_earlier_changes` |
+| Job: read the changes | `ld:change:` rows | A row of before the key held the project, which a read would store a second time | Each is moved to its new key in one transaction before the read, what was told with it; a row doubled already becomes one | `test_rows_of_before_the_key_held_the_project_are_moved_and_none_doubles` |
 | Job: read the changes | `ld:change:` rows | An entry of another project or of a resource that is no flag | Left out; it names no flag of a read project | `test_an_entry_of_another_project_is_never_stored` |
 | Job: read the changes | none | An entry with fields the reader does not know | The entry is stored with what read, and counted in the reason; never dropped in silence | `test_an_entry_that_does_not_parse_is_counted` |
 | Job: prune | `ld:change:` and `ld:flip:` rows | The job stops mid-prune | Rows older than 30 days remain until the next run | `test_a_prune_stopped_midway_is_finished_next_run` |
@@ -334,7 +340,7 @@ Tests are written by the slice that builds each step. None exists yet.
 | Tickets rows | none | The stored read is `partial` or older than a day | The rows carry `state` and `reason`: debt is not claimed from a read that was not whole | `test_debt_from_a_partial_read_says_so` |
 | Flip: preview | none | The live read fails | No key is made, so no Confirm | `test_no_preview_no_confirm` |
 | Flip: refusals | none | Off the hub, `ld.flip` off, an unknown project or environment, a missing typed key in production | 400 or 409; the fake service records 0 calls and no row is written | `test_a_flip_refused_before_intent_calls_nothing` |
-| Flip: intent | `ld:flip:` row `sending` | The dashboard stops right after the write | A read finds the row older than 60 seconds and shows `unknown`; a new press needs a new preview | `test_a_flip_stopped_after_the_intent_reads_as_unknown` |
+| Flip: intent | `ld:flip:` row `sending` | The dashboard stops right after the write | A read finds the row older than 90 seconds and shows `unknown`; a new press needs a new preview | `test_a_flip_stopped_after_the_intent_reads_as_unknown` |
 | Flip: reread | the row ends `refused` | The flag changed since the page read it | 409, 0 PATCH calls; the page shows the new state | `test_a_flip_on_a_changed_flag_refuses_and_rereads` |
 | Flip: reread | the row ends `done` | The flag is already in the asked state | 0 PATCH calls; "already off" | `test_a_flip_to_the_present_state_sends_nothing` |
 | Flip: key | none | The key is of another flag, environment or direction | 409, 0 calls: the confirmation was for another subject | `test_a_key_of_another_subject_refuses` |
@@ -358,7 +364,7 @@ Tests are written by the slice that builds each step. None exists yet.
 - The two tokens in tests are the sentinels `READ-SENTINEL` and `WRITE-SENTINEL`.
   `test_no_row_log_document_or_error_holds_a_token` runs every route, the job and each failure of the table, then searches every row, journal log, document and exception text for both.
 - **The enumerating test**, `test_only_the_flip_action_can_reach_the_writing_token`, as the pack's credential tests enumerate:
-  1. It walks every Python file under `launchdarkly/` by its syntax tree. The strings `SD_LD_WRITE_TOKEN` and `ld.write_secret` occur in two files: `pages/lib/ld_flip.py`, and `bin/sd-ld`, whose one use is the removal in its first statement.
+  1. It walks every Python file under `ld/` by its syntax tree. The strings `SD_LD_WRITE_TOKEN` and `ld.write_secret` occur in two files: `pages/lib/ld_flip.py`, and `bin/sd-ld`, whose one use is the removal in its first statement.
   2. `_writing_token` is defined there and called by `_send` alone. `_send` is called by the flip's write alone. That write is named by one `Api`, and its route is in `Page.commands`.
   3. A new module that names one of the two strings fails the test until the test's own list names it. So a reviewer sees each widening.
   4. By behaviour: with both sentinels resolvable, the test runs every GET route, every view's read, the preview and `sd-ld sync`. The fake records `WRITE-SENTINEL` in 0 requests.
@@ -372,7 +378,7 @@ Each lands alone and leaves every machine working. Read-only slices come first. 
 No slice needs a token or a seat in the service: each is built and tested on the invented answers, and lands with the plugin reading `unset` on every machine.
 
 1. **This page.** `docs/work/2026-12-26-launchdarkly-plugin/design.md`. No behaviour.
-2. **Base: the flags, read-only.** Files: `launchdarkly/sd-plugin.json`, `pages/ld.py`, `ld.html`, `static/ld.js`, `static/ld.css`, `pages/lib/ld_client.py` (GET alone), `pages/lib/ld_store.py`, `bin/sd-ld` with `sync` and `--forget`, `tests/test_ld_client.py`, `test_ld_sync.py`, `test_ld_page.py`, `tests/ld_support.py`, fixtures, and the `launchdarkly/` entry of `README.md`.
+2. **Base: the flags, read-only.** Files: `ld/sd-plugin.json`, `pages/ld.py`, `ld.html`, `static/ld.js`, `static/ld.css`, `pages/lib/ld_client.py` (GET alone), `pages/lib/ld_store.py`, `bin/sd-ld` with `sync` and `--forget`, `tests/test_ld_client.py`, `test_ld_sync.py`, `test_ld_page.py`, `tests/ld_support.py`, fixtures, and the `ld/` entry of `README.md`.
    Fail-first: the off, token, partial, refused, rate-limit and hub-only rows of the table; the sentinel test; a first form of the enumerating test, in which no module at all may name the writing strings.
    Shows: `/ld` with Flags, each flag's state per environment and the read's age; "Not set up" with the key to set. About 700 and 600 lines.
 3. **Changes.** Files: the audit log read in `ld_client.py`, `pages/lib/ld_changes.py`, the Changes view, the prune. Fail-first: the four "read the changes" rows and the prune row.
@@ -380,7 +386,7 @@ No slice needs a token or a seat in the service: each is built and tested on the
 4. **Health and debt.** Files: `pages/lib/ld_health.py`, the Health view, `Page.count`, `Page.issues`, the item and ticket links. Fail-first: the debt row; stale and differs at N minus one day and at N days.
    Shows: Health with two lists, the rail badge, and debt rows on Tickets. About 300 and 350 lines.
 5. **Incident window and the draft.** Files: `pages/lib/ld_window.py`, the Incident view, the draft dialog. Fail-first: the two Incident rows; the draft's texts hold the flag, the environment and the link, and the fake records no PATCH.
-   Shows: `/ld#incident?at=...` with the changes before a time, and a draft per row. About 300 and 300 lines.
+   Shows: `/ld?at=...#view=incident` with the changes before a time, and a draft per row. About 300 and 300 lines.
 6. **Trains.** Files: the `ld.switches` row with its `problems`, the Trains view. Fail-first: a line without four fields does not save; a line whose flag was not read says so.
    Shows: Trains, each named train with its flag per environment. About 200 and 250 lines.
 7. **Shared pages.** Files: the `events` function and `ld.notify` in the job; `ld.area`. It needs the pack's fields; each part lands when its field exists.
@@ -395,10 +401,25 @@ The operator then sets `ld.projects`, `ld.environments` and `ld.read_secret`, an
 That run settles the paging facts marked "Not verified". What it corrects lands as one fix to the fixtures and the reader.
 The writing token and its vault entry come later still: after slice 8, and after the account's admin answers (ruling 3).
 
+## As built, 2026-12-27
+
+Slices 2 to 6 and 8 are built as above, and of slice 7 `ld.notify`. What differs, and why:
+
+- The folder is `ld/`, as every plugin's folder has its prefix's name.
+- The journal's record is written after the answer, so its note id is not known at the call. The comment holds the dialog's nonce instead.
+- The service's refusal answers 502, so the journal records it with exit 1: a 4xx of the dashboard writes no journal row.
+- The audit log is read with no `spec` filter. A wildcard is not verified there, and a silent empty answer would read as "no change". Each entry's `accesses` is filtered here.
+- An answer of the audit log that is not newest first is a failed read, as the pages name no order.
+- `ld.area`, events on Activity and Today, and a flag on an item's page wait for the pack (pack sd:15994). `ld.area` is no key yet.
+- The remaining-calls headers are not read: the job stops at the first 429 until its reset, an hour at most.
+- Settings does not say whether a token resolves. The page does: a read with no token is `unset` and names the variable and the key.
+- `test_the_previous_slice_reads_a_database_with_flip_rows` is not written: all slices land together, so no older slice exists.
+- Fixtures are built in `tests/ld_support.py`, not in JSON files.
+
 ## Acceptance criteria
 
 - [ ] `make check` exits 0 at each slice's head, with each `tests/test_ld_*.py` run.
-- [ ] After `sd plugin add <checkout>/launchdarkly` and a restart, `/ld` answers 200 and `sd plugin api /api/ld/flags` prints `"state": "unset"`.
+- [ ] After `sd plugin add <checkout>/ld` and a restart, `/ld` answers 200 and `sd plugin api /api/ld/flags` prints `"state": "unset"`.
 - [ ] With every key unset, each route and `sd-ld sync` leave the fake service with 0 requests and the database with 0 `ld:` rows.
 - [ ] Slice 2, on the fixtures: `sd-ld sync` writes one `ld:flag:` row per fixture flag, and every recorded request is a GET that holds `READ-SENTINEL`.
 - [ ] A fixture whose second page answers 500 leaves `"state": "partial"` and deletes no row.
@@ -408,7 +429,7 @@ The writing token and its vault entry come later still: after slice 8, and after
 - [ ] A flip posted with a key of another environment answers 409, and the fake records 0 PATCH requests.
 - [ ] A flip whose fixture times out ends its journal row with `UNKNOWN`, and a second post of the same nonce records no further PATCH.
 - [ ] `test_only_the_flip_action_can_reach_the_writing_token` passes, and fails when a second module names `ld.write_secret`.
-- [ ] No tracked file under `launchdarkly/` or `tests/` holds a real project, environment or flag key: the leak guard's scan is clean.
+- [ ] No tracked file under `ld/` or `tests/` holds a real project, environment or flag key: the leak guard's scan is clean.
 
 ## Measurement
 
@@ -433,15 +454,13 @@ The operator reads both on the Changes and Health views on 2027-02-26, and notes
   Asking is the operator's own step. Until the answer the plugin reads `unset`, and every slice still lands on the invented answers.
   If the plan has no custom roles, the reading token is a Reader one and no writing token exists: slice 8 still lands, and every flip is a draft.
 - Not verified: each line of "Not verified" in the interface section. The first live read settles the paging facts; until then the reader is right only against the fixtures.
-- Not verified: that a plugin's write may answer 202 and end later from the dashboard's own process. The research page's deck build ends later and is read by its own `Settle` (`research/pages/research.py`); whether that run is a process of its own was not read.
-  A process of its own would take the token through its environment. Slice 8 settles it; if no in-process run fits, the call runs inside the request.
+- Settled at the build: a plugin's write runs in the request's own thread, so the call runs inside the request and no other process holds the token.
 - Not verified: how the on-call plugin stores an incident. The design asks it for one link, and nothing of its data.
-- Not verified: that the dashboard has an icon named for a flag. Slice 2 picks one that the shell has.
 - Accepted: `launched` and `inactive` are the service's own words for a flag's use. A flag that the service judges wrong is listed wrong.
 - Accepted: the plugin shows `on`, the targeting switch. A flag that is on may still serve one variation to everybody through its rules. The Flags view says "targeting on", not "feature on".
 - Accepted: a change made by a token shows the token's name and no person.
 - What ties a pass to its subject: the flip's key holds the project, the flag, the environment, from, to and the version, and the server builds it again from its own reread.
-  The audit entry of a flip is tied to its journal row by the comment's note id.
+  The audit entry of a flip is tied to its press by the nonce in the comment.
 
 ## Open questions
 

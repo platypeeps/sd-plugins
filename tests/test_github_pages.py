@@ -1,6 +1,7 @@
-"""The GitHub plugin's pages (pack sd:15772, sd:15784): GitHub, and under it Checkouts and Repos.
+"""The GitHub plugin's pages (pack sd:15772, sd:15784): GitHub, Repos under it, and Checkouts under the core's Machines
+(pack sd:15977).
 
-Checkouts was a view of the core's Health page and Repos a view of its Management page. Each is now a page of this
+Checkouts and Repos were views of core pages. Each is now a page of this
 plugin that the core's own script draws: the plugin's document holds the view's panel, the core's document does not,
 and the script lists a view only where its panel is. These tests hold that split from the plugin's side, so a core
 page that grows a frame element, or takes a panel back, fails here and not on the operator's screen.
@@ -30,8 +31,13 @@ from test_workflow_actions import BrowserSession  # type: ignore[import-not-foun
 PAGES = ROOT / "github" / "pages"
 CORE = PACK / "dashboard" / "sd_dashboard" / "v2"
 #: Each sub-page: its route, the plugin's document, the core document it came from, its one panel, the core script.
-SUBS = {"Checkouts": ("/github/checkouts", "checkouts.html", "health.html", "view-checkouts", "health.js"),
-        "Repos": ("/github/repos", "repos.html", "management.html", "view-repos", "management.js")}
+SUBS = {"Checkouts": ("/github/checkouts", "checkouts.html", "machines.html", "view-checkouts", "health.js"),
+        "Repos": ("/github/repos", "repos.html", "machines.html", "view-repos", "management.js")}
+#: The entry each is listed under in the rail: this machine's worktrees and branches are about the machine (operator
+#: 2026-12-26), whichever plugin feeds them.
+UNDER = {"Checkouts": "Machines", "Repos": "GitHub"}
+#: What the core's Machines loads for its other views alone.
+OTHERS = {"Checkouts": {"management.js"}, "Repos": {"health.js", "snooze.js", "report-details.js"}}
 
 
 class Ids(HTMLParser):
@@ -94,16 +100,16 @@ class TheGitHubPages(unittest.TestCase):
         self.assertEqual(pages["GitHub"].routes, ("/github",))
         self.assertEqual(pages["GitHub"].area.group, "Work")
 
-    def test_each_sub_page_sits_under_github_at_its_own_address(self):
+    def test_each_sub_page_sits_under_its_entry_at_its_own_address(self):
         pages = self.loaded()
         for section, (route, *_rest) in SUBS.items():
             with self.subTest(page=section):
                 self.assertEqual(pages[section].routes, (route,))
-                self.assertEqual(pages[section].area.under, "GitHub", "the rail lists it under GitHub")
+                self.assertEqual(pages[section].area.under, UNDER[section])
 
     def test_each_document_names_its_own_rail_entry(self):
         """The shell finds a page's rail entry by `data-page`; a copied document that kept the core page's name
-        would light Health or Management instead."""
+        would light Machines instead."""
         for section, (_, html, *_rest) in {"GitHub": ("/github", "github.html"), **SUBS}.items():
             with self.subTest(page=section):
                 self.assertIn(f'<body data-page="{section}"', (PAGES / html).read_text(encoding="utf-8"))
@@ -117,9 +123,12 @@ class TheGitHubPages(unittest.TestCase):
     def test_each_sub_page_keeps_the_frame_the_core_script_draws_into(self):
         """The core script writes the subhead, the annunciator, the toolbar and the details pane by id. A frame id
         the core page has and the plugin's copy lacks is a script error on the plugin's page alone."""
-        for section, (_, html, core, _panel, _script) in SUBS.items():
+        for section, (_, html, core, _panel, script) in SUBS.items():
             with self.subTest(page=section):
-                self.assertLessEqual(ids(CORE / core).frame, ids(PAGES / html).frame)
+                read = {name for name in ids(CORE / core).frame if f"'{name}'" in static(script)}
+                #: health.js takes #annunciator where a page has no second strip.
+                self.assertLessEqual(read - {"annunciator-health"}, ids(PAGES / html).frame)
+                self.assertIn("annunciator", read)
 
     def test_each_sub_page_loads_the_core_script_before_the_shell(self):
         """The page script sets `PAGE_VIEWS` before shell.js reads it, as on the core page."""
@@ -128,7 +137,7 @@ class TheGitHubPages(unittest.TestCase):
                 mine, theirs = scripts(PAGES / html), scripts(CORE / core)
                 self.assertIn(script, mine)
                 self.assertLess(mine.index(script), mine.index("shell.js"))
-                self.assertEqual(mine, theirs, "the same scripts in the same order as the core page")
+                self.assertEqual(mine, [name for name in theirs if name not in OTHERS[section]], "the core page's scripts and order, less the other views'")
 
 
 GITHUB_HTML = (PAGES / "github.html").read_text(encoding="utf-8")
@@ -206,7 +215,7 @@ class TheGitHubDocument(unittest.TestCase):
         self.assertIn('<table class="ledger" aria-labelledby="open-h" data-tfilter="page" data-toolbar="toolbar">', body)
         for there in ('<thead id="rows-head"></thead>', '<tbody id="rows"></tbody>', '<p class="filtered" id="filtered" hidden></p>'):
             self.assertIn(there, body)
-        # Settled is a view of Reports (operator ruling): this page holds no panel for it.
+        # Settled is a view of Metrics (operator ruling): this page holds no panel for it.
         self.assertNotIn('id="view-settled"', GITHUB_HTML)
         mine = scripts(PAGES / "github.html")
         for name in ("github.js", "dependabot.js", "tracked.js", "protection.js", "today-github.js", "contributions.js"):
