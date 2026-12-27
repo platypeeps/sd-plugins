@@ -165,7 +165,9 @@ from `sd_dashboard`.
   The kit finds the core's `sd_lib` through `SD_PACK`, else the `sd`
   on PATH. The board read moved to `/api/research/page`; every other
   route and journal command keeps its address. `make fonts` refetches
-  the deck's faces.
+  the deck's faces. Sources and Claim map each have a View dropdown,
+  List or Evidence map: the map draws a curve from each claim to each
+  source it cites (`?show=map`).
 
 - `mail/`: the mail code behind three core pages (sd:15142): the Work and
   Personal sweeps' runner (`sd_mail_realm_sweep`) and its start and

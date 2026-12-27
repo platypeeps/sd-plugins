@@ -243,7 +243,7 @@ function showProject(key, read = true) {
   const x = p.experiment;
   put(details, html`<p class="kind"><span class="g-${x?.tone || 'queued'}" aria-hidden="true">${GLYPH[x?.tone || 'queued']}</span> Experiment${x?.state ? ` · ${x.state}` : ''}</p>
     <h2>${p.label}</h2>
-    <dl><dt>Checkout</dt><dd>${p.path}</dd>${x && !x.error ? html`<dt>Updated</dt><dd>${updatedCell(x)}</dd><dt>Asks</dt><dd>${asksCell(x)}</dd>` : ''}
+    <dl><dt>Checkout</dt><dd>${p.path}</dd>${p.git?.error ? html`<dt>Git</dt><dd>not read: ${p.git.error}</dd>` : ''}${x && !x.error ? html`<dt>Updated</dt><dd>${updatedCell(x)}</dd><dt>Asks</dt><dd>${asksCell(x)}</dd>` : ''}
       <dt>Research</dt><dd><a href="/research?row=${encodeURIComponent(p.key)}">Open the project</a></dd></dl>
     <h3>Act</h3>${shell.commands.bar(p.key)}
     ${x ? html`<h3>Deck</h3><p class="links">${deckLine(p)}${slidesLine(p)}</p>` : ''}

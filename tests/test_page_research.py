@@ -755,6 +755,40 @@ class TheDocument(ScreenCase):
         self.assertEqual(row["stages"]["20-map"]["href"], "")
         self.assertIn("disk gone", row["stages"]["20-map"]["why"])
 
+    def slow_git(self, *slow, seconds=30):
+        """A `git` first on PATH that hangs in each checkout named in `slow` and answers at once in every other."""
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        cases = "".join(f"case \"$2\" in */{name}) sleep {seconds};; esac\n" for name in slow)
+        (folder / "git").write_text("#!/bin/sh\n" + cases + "case \"$3\" in rev-parse) echo main;; "
+                                    "log) printf '2026-09-05T10:00:00Z\\037A commit\\037operator';; esac\n", encoding="utf-8")
+        (folder / "git").chmod(0o755)
+        self.enterContext(mock.patch.dict("os.environ", {"PATH": f"{folder}:{os.environ['PATH']}"}))
+
+    def test_a_checkout_whose_git_hangs_is_not_read_and_every_other_project_stays_listed(self):
+        # sd:16084: one slow git call ran into the child's deadline, the child ended there, and Research and Experiments listed nothing.
+        for name in ("alpha", "slow", "zeta"):
+            (checkout(self.root, f"research/{name}", dirs=[("30-brief", True)]) / ".git").mkdir()
+        (self.root / "research" / "slow" / screens.research_screen.BRIEF).write_text("# Status\n", encoding="utf-8")
+        self.slow_git("slow")
+        doc = screens.research_screen.document(now=NOW)
+        self.assertEqual(doc["error"], "")
+        rows = {p["key"]: p for p in doc["projects"]}
+        self.assertEqual(set(rows), {"research/alpha", "research/slow", "research/zeta"})
+        self.assertEqual(rows["research/slow"]["git"], {"error": "git took longer than 1 second"})
+        self.assertIsNotNone(rows["research/slow"]["experiment"])  # the brief is a file read, so Experiments still lists it
+        for name in ("alpha", "zeta"):
+            self.assertEqual((rows[f"research/{name}"]["git"]["branch"], rows[f"research/{name}"]["git"]["subject"]), ("main", "A commit"))
+
+    def test_when_every_git_hangs_the_board_still_lists_each_project_within_its_budget(self):
+        names = [f"p{n}" for n in range(6)]
+        for name in names:
+            (checkout(self.root, f"research/{name}") / ".git").mkdir()
+        self.slow_git(*names)
+        doc = screens.research_screen.document(now=NOW)
+        self.assertEqual((doc["error"], len(doc["projects"])), ("", 6))
+        self.assertTrue(all(set(p["git"]) == {"error"} for p in doc["projects"]), doc["projects"])
+        self.assertIn("the reading ran out of time before git", [p["git"]["error"] for p in doc["projects"]])
+
     def test_a_reader_that_fails_is_named_and_lists_nothing(self):
         def broken(*_):
             raise ValueError("research reading was stopped at its budget: python ran past its budget of 4 seconds")
@@ -1120,6 +1154,16 @@ R.start = ELS['shift-hint'].html;""")
         self.assertEqual(last, {"kind": "partial", "text": "1 project with a config or page that could not be read.",
                                 "source": "/api/research/page"})
 
+    def test_a_checkout_whose_git_was_not_read_says_so_with_the_reason_in_its_row_and_details(self):
+        # sd:16084: a slow checkout is listed; its branch and commit are unknown, never "?" or "not a git checkout".
+        next(p for p in self.doc["projects"] if p["key"] == "research/beta")["git"] = {"error": "git took longer than 1 second"}
+        out = self.run_page("R.rows = ELS.rows.html; R.det = ELS.details.html;")
+        row = re.search(r'<tr data-id="research/beta".*?</tr>', out["R"]["rows"], re.S).group(0)
+        self.assertIn('not read<span class="sub">git took longer than 1 second</span>', row)
+        self.assertEqual(out["R"]["det"].count("not read: git took longer than 1 second"), 2)
+        self.assertNotIn("not a git checkout", row + out["R"]["det"])
+        self.assertEqual(len(re.findall(r'<tr data-id="', out["R"]["rows"])), 3)
+
     def test_a_board_read_whole_shows_no_banner(self):
         self.doc["projects"] = [p for p in self.doc["projects"] if p["key"] != "group/gamma"]
         out = self.run_page("R.det = ELS.details.html;")
@@ -1365,6 +1409,150 @@ R.after = ELS.claims.html;""", answer=answer)
         self.assertIn("data-more-claims>Show more</button>", out["R"]["before"])
         self.assertIn("6 of 8 claims shown.", out["R"]["after"])
         self.assertEqual(len(re.findall(r'<li class="claim"', out["R"]["after"])), 6)
+
+    #: What the evidence map's tests drive: a pick in a View dropdown, and an event on a drawn source.
+    MAP = """const show = (id, value) => ELS[id].listeners.change[0]({ target: { value } });
+const lit = () => { const made = [['0'], ['1'], ['0 1']].map(([src]) => ({ dataset: { src }, on: null, toggleAttribute(_, v) { this.on = v; } }));
+  const svg = { on: null, toggleAttribute(_, v) { this.on = v; }, querySelectorAll: () => made };
+  return { svg, made, g: { dataset: { k: '1', i: '1' }, closest: s => s === 'svg' ? svg : s === '.esrc[data-i]' ? made.g : null } }; };
+const on = (el, type, g, more) => (el.listeners[type] || []).forEach(f => f({ target: { closest: s => s === '.esrc[data-i]' ? g : null }, ...more }));
+"""
+
+    def mapped(self, rows=None, claims=None):
+        """The claimed fixture's ledger, or a synthetic one of `rows` sources and `claims` claims, 216 citations at most."""
+        repo = claimed(Path(self.enterContext(tempfile.TemporaryDirectory())), "research/beta")
+        self.ledger = screens.research_screen.sources("research/beta", now=NOW, backend=lambda *_: screens.research_screen.registry(repo))
+        if rows:
+            cites = [[f"k{(i * i) % (rows - 9)}", *([f"k{i % 7}"] if i % 2 and i % 7 != (i * i) % (rows - 9) else [])] for i in range(claims)]
+            count = {f"k{i}": sum(f"k{i}" in keys for keys in cites) for i in range(rows)}
+            self.ledger["rows"] = [{"f": "SOURCES.md", "sec": "", "id": "ABCUM"[i % 5] if i % 3 else f"S{i}", "title": f"Source <{i}>", "url": "",
+                                    "c3": "", "c4": "", "h": ["", "", "", ""], "key": f"k{i}", "cited": count[f"k{i}"]} for i in range(rows)]
+            self.ledger["total"] = rows
+            self.ledger["claims"].update(total=claims, rows=[{"doc": f"20-map/{i // 30}.md", "line": i, "text": f"Claim {i}", "keys": keys,
+                                                              "s": "unverified" if i % 3 else "supported", "grades": ""} for i, keys in enumerate(cites)])
+
+    def test_the_view_dropdown_in_both_heads_is_one_choice_and_the_address_keeps_it(self):
+        # sd:16088: List or Evidence map, in the heads of Sources and Claim map; List is the default and writes nothing.
+        for name in ("reader", "claims"):
+            self.assertRegex(RESEARCH_HTML, rf'(?s)<label class="label" for="{name}-show">View</label>\s*<select class="fsel" id="{name}-show">'
+                                            r'<option value="list">List</option><option value="map">Evidence map</option></select>')
+        self.mapped()
+        out = self.run_page(self.MAP + """R.first = [ELS['reader-show'].value, ELS['claims-show'].value, ELS.reader.html.includes('<svg class="evmap"'), OUT.urls.join('|')];
+show('reader-show', 'map'); R.map = [ELS['reader-show'].value, ELS['claims-show'].value]; R.maps = [ELS.reader.html, ELS.claims.html]; R.url = OUT.urls[OUT.urls.length - 1].toString();
+show('claims-show', 'list'); R.list = [ELS['reader-show'].value, ELS.reader.html.includes('class="srcs"'), ELS.claims.html.includes('class="vbar"')]; R.after = OUT.urls[OUT.urls.length - 1].toString();""")
+        r = out["R"]
+        self.assertEqual(r["first"][:3], ["list", "list", False])
+        self.assertNotIn("show=", r["first"][3])
+        self.assertEqual(r["map"], ["map", "map"])
+        for drawn in r["maps"]:
+            self.assertIn('<svg class="evmap"', drawn)
+            self.assertNotIn('class="srcs"', drawn)
+        self.assertIn("show=map", r["url"])
+        self.assertEqual(r["list"], ["list", True, True])
+        self.assertNotIn("show=", r["after"])
+        linked = self.run_page("R.map = ELS.claims.html; R.pick = ELS['claims-show'].value; R.url = OUT.urls[OUT.urls.length - 1].toString();",
+                               search="?show=map&state=caution")
+        self.assertIn('<svg class="evmap"', linked["R"]["map"])
+        self.assertEqual(linked["R"]["pick"], "map")
+        self.assertIn("state=caution", linked["R"]["url"])
+        self.assertIn("show=map", linked["R"]["url"])
+        self.assertIn('class="srcs"', self.run_page("R.r = ELS.reader.html;", search="?show=constructor")["R"]["r"])
+
+    def test_the_evidence_map_draws_one_curve_per_citation_and_states_its_facts(self):
+        self.mapped()
+        out = self.run_page("R.map = ELS.reader.html;", search="?show=map")
+        drawn, claims = out["R"]["map"], self.ledger["claims"]["rows"]
+        links = [(x["s"], key) for x in claims for key in x["keys"]]
+        curves = re.findall(r'<path class="ev ev-(\w+)" data-src="(\d+)" d="M0 [\d.]+C50 [\d.]+ 50 [\d.]+ 100 [\d.]+"/>', drawn)
+        self.assertEqual(len(curves), len(links))
+        self.assertEqual(sorted(state for state, _ in curves), sorted(state for state, _ in links))
+        self.assertNotRegex(drawn, r"NaN|undefined|Infinity")
+        # Most cited first; a source no claim cites is drawn hollow, last, and the grade is text, never colour alone.
+        blocks = re.findall(r'<g class="esrc"( data-idle)? data-k="(\d+)" data-i="(\d+)" role="button" tabindex="0" aria-label="([^"]+)"', drawn)
+        self.assertEqual([b[3] for b in blocks], ["Vendor note, grade B, cited by 3 claims", "Spec release, grade A, cited by 2 claims", "Rumour, grade U, cited by 2 claims",
+                                                  "A summary, grade C, cited by 1 claim", "S9 Ungraded, no grade, cited by 1 claim", "Unlinked primary, grade A, cited by 0 claims"])
+        self.assertEqual([bool(b[0]) for b in blocks], [False] * 5 + [True])
+        heights = [float(h) for h in re.findall(r'<rect x="[\d.]+%" y="[\d.]+" width="[\d.]+%" height="([\d.]+)"', drawn)]
+        self.assertEqual(heights, sorted(heights, reverse=True))
+        self.assertGreater(heights[0], heights[-1])
+        self.assertIn("20-map/MAP.md", drawn)
+        for fact in ("8 of 8 claims drawn", "Top 3 sources: 78% of 9 drawn citations", "On one source alone: 7 drawn claims", "Cited by no claim: 1 source"):
+            self.assertIn(f"<span>{fact}</span>", drawn)
+        self.assertNotIn("data-more-claims", drawn)
+        for state in ("supported", "unverified"):
+            self.assertIn(f"{state}: {self.ledger['claims']['types'][state]['rule']}", drawn)
+
+    def test_the_evidence_map_holds_sixty_sources_and_its_labels_never_overlap(self):
+        self.mapped(60, 144)
+        drawn = self.run_page("R.map = ELS.claims.html;", search="?show=map")["R"]["map"]
+        self.assertEqual(drawn.count('<path class="ev '), sum(len(x["keys"]) for x in self.ledger["claims"]["rows"]))
+        self.assertEqual(drawn.count('<g class="esrc"'), 60)
+        self.assertIn("Source &lt;0&gt;", drawn)
+        height = float(re.search(r'<svg class="evmap" width="100%" height="([\d.]+)"', drawn).group(1))
+        for kind in (r'<rect x="[\d.]+%" y="([\d.]+)" width="[\d.]+%" height="([\d.]+)"', r'<foreignObject class="edoc" x="0" y="([\d.]+)" width="[\d.]+%" height="([\d.]+)"'):
+            spans = [(float(y), float(y) + float(h)) for y, h in re.findall(kind, drawn)]
+            self.assertGreater(len(spans), 4)
+            self.assertTrue(all(a[1] <= b[0] for a, b in itertools.pairwise(spans)), kind)
+            self.assertLessEqual(spans[-1][1], height)
+        # A claim's bar never sits under a document's name.
+        bars = [float(y) for y in re.findall(r'<line class="ev ev-\w+" data-src="[\d ]+" x1="0" x2="[\d.]+%" y1="([\d.]+)"', drawn)]
+        self.assertEqual((len(bars), bars), (144, sorted(bars)))
+        self.assertFalse([y for y in bars for a, b in [(float(y0), float(y0) + float(h)) for y0, h in re.findall(kind, drawn)] if a <= y <= b])
+
+    def test_a_source_of_the_map_lights_its_claims_and_a_press_opens_its_details(self):
+        self.mapped()
+        out = self.run_page(self.MAP + """const seen = x => [x.svg.on, ...x.made.map(m => m.on)];
+for (const [name, el] of [['reader', ELS.reader], ['claims', ELS.claims]]) {
+  const x = lit(); x.made.g = x.g; R[name] = {};
+  on(el, 'pointerover', x.g); R[name].hover = seen(x); on(el, 'pointerout', x.g); R[name].out = seen(x);
+  on(el, 'focusin', x.g); R[name].focus = seen(x);
+  document.activeElement = x.g; on(el, 'pointerout', x.g); R[name].held = seen(x); document.activeElement = null; on(el, 'focusout', x.g); R[name].blur = seen(x);
+  curSource = null; on(el, 'click', x.g); R[name].click = [curSource, ELS.details.html.includes('<h2>Vendor note</h2>')];
+  for (const key of ['Enter', ' ', 'x']) { let kept = true; curSource = null; on(el, 'keydown', x.g, { key, preventDefault: () => { kept = false; } }); R[name][key] = [curSource, kept]; }
+}""", search="?show=map")
+        for name in ("reader", "claims"):
+            r = out["R"][name]
+            for state in ("hover", "focus", "held"):
+                self.assertEqual(r[state], [True, False, True, True], (name, state))
+            for state in ("out", "blur"):
+                self.assertEqual(r[state], [False, False, False, False], (name, state))
+            self.assertEqual((r["click"], r["Enter"], r[" "], r["x"]), ([1, True], [1, False], [1, False], [None, True]))
+
+    def test_the_map_of_a_project_with_no_claims_says_so_and_draws_nothing(self):
+        self.mapped()
+        self.ledger["claims"].update(rows=[], total=0, tally={"supported": 0, "unverified": 0, "ungraded": 0})
+        body = "R.r = ELS.reader.html; R.c = ELS.claims.html;"
+        out = self.run_page(body, search="?show=map")
+        for pane in ("r", "c"):
+            self.assertIn("No claims: no sentence in 20-map, 30-brief, 40-docs", out["R"][pane])
+            self.assertNotIn("<svg class=\"evmap\"", out["R"][pane])
+        self.ledger["claims"] = None
+        out = self.run_page(body, search="?show=map")
+        for pane in ("r", "c"):
+            self.assertIn("Claims not read for Beta: the reader sent no claim map.", out["R"][pane])
+
+    def test_a_cut_reading_says_what_the_map_draws_and_shows_more_from_either_view(self):
+        # A claim may cite a row past the ledger's cut: its curve still ends at a block, which opens nothing.
+        self.mapped()
+        full = self.ledger["claims"]["rows"]
+        self.ledger["claims"]["rows"], self.ledger["rows"], self.ledger["total"] = full[:6], self.ledger["rows"][:3], 6
+        later = {**self.ledger, "rows": [], "claims": {**self.ledger["claims"], "rows": full[6:]}}
+        answer = (f"(path) => path === '/api/research/page' ? [200, {json.dumps(self.doc)}]"
+                  f" : path === '/api/research/research/beta?from=6' ? [200, {json.dumps(later)}]"
+                  f" : path === '/api/research/research/beta' ? [200, {json.dumps(self.ledger)}] : [404, {{ error: 'No such' }}]")
+        out = self.run_page("""R.before = ELS.reader.html;
+ELS.reader.listeners.click.forEach(f => f({ target: { closest: s => s === '[data-more-claims]' ? {} : null } })); await flush(); R.after = ELS.reader.html;""",
+                            answer=answer, search="?show=map")
+        before, after = out["R"]["before"], out["R"]["after"]
+        self.assertIn("<span>6 of 8 claims drawn</span>", before)
+        self.assertIn("data-more-claims>Show more</button>", before)
+        self.assertIn("in the 3 of 6 rows shown", before)
+        self.assertEqual(before.count('<path class="ev '), sum(len(x["keys"]) for x in full[:6]))
+        self.assertRegex(before, r'<g class="esrc" data-past data-k="3">')
+        self.assertIn("past the rows shown", before)
+        self.assertIn("<span>8 of 8 claims drawn</span>", after)
+        self.assertEqual(after.count('<path class="ev '), sum(len(x["keys"]) for x in full))
+        self.assertNotIn("data-more-claims", after)
 
     def test_the_page_has_three_views_and_the_selected_project_carries_across_them(self):
         # sd:5064 operator request: Projects | Sources | Claim map tabs, through the shell's view switch.

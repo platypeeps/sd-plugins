@@ -9,6 +9,8 @@
   so they say so; Render and Review are copy only, and Start research is off: nothing here writes.
   Views: the shell's view switch (shell.js, view block) shows one panel, #view-projects (the board, first), #view-sources,
   #view-claims or #view-experiments; research.js declares them in window.PAGE_VIEWS. The selected project carries across all four.
+  Sources and Claim map each have a View dropdown, List or Evidence map (sd:16088): one choice for both, ?show=map in the address.
+  The map is one inline SVG of the same document: claims by document, a curve per citation, sources sized by their claims.
   Experiments (pack sd:5525) is each checkout's status brief, 30-brief/BRIEF-status.md, read with the board; a row's Build deck
   posts /api/research/deck and reads /api/research/deck/<id> until the run settles (research_deck.py); its Import to Slides
   posts /api/research/slides (research_slides.py).
@@ -73,8 +75,10 @@
 
     <section id="view-sources" aria-labelledby="reader-h">
       <div class="sec-head">
-        <h2 id="reader-h">Sources <select class="pick" id="reader-pick" aria-label="Project"></select> <span class="for" id="reader-for"></span> <button class="help" type="button" aria-label="Help: Sources" data-help="<b>The project's own ledger, as written.</b> Grade or ID comes from the registry: A primary, B secondary, C summary only, U unverified, M measured here. A ◆ count is how many claims cite the source; tap it to light them.">
+        <h2 id="reader-h">Sources <select class="pick" id="reader-pick" aria-label="Project"></select> <span class="for" id="reader-for"></span> <button class="help" type="button" aria-label="Help: Sources" data-help="<b>The project's own ledger, as written.</b> Grade or ID comes from the registry: A primary, B secondary, C summary only, U unverified, M measured here. A ◆ count is how many claims cite the source; tap it to light them. View: Evidence map draws the claims and their sources as one picture; a press on a source opens its Details.">
           <svg class="i" aria-hidden="true"><use href="#i-circle-help"/></svg></button></h2>
+        <span class="fgroup"><label class="label" for="reader-show">View</label>
+          <select class="fsel" id="reader-show"><option value="list">List</option><option value="map">Evidence map</option></select></span>
         <p class="tally" id="reader-tally"></p>
       </div>
       <!-- sd:5112: Add source. Paste URLs or drop files anywhere on this panel; the list shows what Add writes. -->
@@ -98,8 +102,10 @@
 
     <section id="view-claims" aria-labelledby="claims-h">
       <div class="sec-head">
-        <h2 id="claims-h">Claim map <select class="pick" id="claims-pick" aria-label="Project"></select> <span class="for" id="claims-for"></span> <button class="help" type="button" aria-label="Help: Claim map" data-help="<b>Claims against their sources.</b> A claim is a sentence in 20-map, 30-brief or 40-docs that cites a ledger row: it links the row's URL or a deeper path under it, or names the row's ID. Supported ● cites an A, B or M source; unverified ▨ cites only C, U or ungraded ones, so a ledger without grades leaves every claim unverified. Tap a claim to light its sources.">
+        <h2 id="claims-h">Claim map <select class="pick" id="claims-pick" aria-label="Project"></select> <span class="for" id="claims-for"></span> <button class="help" type="button" aria-label="Help: Claim map" data-help="<b>Claims against their sources.</b> A claim is a sentence in 20-map, 30-brief or 40-docs that cites a ledger row: it links the row's URL or a deeper path under it, or names the row's ID. Supported ● cites an A, B or M source; unverified ▨ cites only C, U or ungraded ones, so a ledger without grades leaves every claim unverified. Tap a claim to light its sources. View: Evidence map draws a curve from each claim to each source it cites, so a source that carries many claims stands out.">
           <svg class="i" aria-hidden="true"><use href="#i-circle-help"/></svg></button></h2>
+        <span class="fgroup"><label class="label" for="claims-show">View</label>
+          <select class="fsel" id="claims-show"><option value="list">List</option><option value="map">Evidence map</option></select></span>
       </div>
       <div id="claims"></div>
     </section>
