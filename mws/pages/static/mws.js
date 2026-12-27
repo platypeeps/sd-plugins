@@ -4,7 +4,7 @@
 // markup.js's html`…`. A command that runs is read again every few seconds until it ends. A list the document names in
 // `unread` says "not read" and shows no count: "No job yet." is said only of a list that was read (sd:15830). A list it
 // names in `short` left an entry out: its rows are drawn, with no count of them.
-window.PAGE_VIEWS = [{ id: 'studio', label: 'Studio' }, { id: 'runs', label: 'Runs' }, { id: 'jobs', label: 'Jobs' }, { id: 'experiments', label: 'Experiments', key: 'x' }];
+window.PAGE_VIEWS = [{ id: 'studio', label: 'Overview' }, { id: 'runs', label: 'Runs' }, { id: 'jobs', label: 'Jobs' }, { id: 'experiments', label: 'Experiments', key: 'x' }];
 (() => {
   const { html, put } = window.markup;
   const $ = id => document.getElementById(id);
