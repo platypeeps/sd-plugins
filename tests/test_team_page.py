@@ -170,6 +170,17 @@ class TheCommand(unittest.TestCase):
         done, calls = self.run_command("digest", docs={"digest": document(state="down", reason="gh: HTTP 502"), "kudos": document([entry("x")])})
         self.assertEqual((done.returncode, calls[-1][2]), (1, "Not all was read: look on /team. 1 message waits for your press there."))
 
+    def test_a_roster_that_did_not_read_fails_the_command(self):
+        reason = "You see your own rows alone: the roster does not read: line 4: agreed is not a date"
+        for verb in ("digest", "recap"):
+            for rows, notice in (([], None), ([self.ROW], "Not all was read: look on /team. 0 messages wait for your press there.")):
+                with self.subTest(verb=verb, rows=len(rows)):
+                    unread = document(state="partial", reason=reason, rows=rows)
+                    done, calls = self.run_command(verb, docs={verb: unread, "kudos": document(state="partial", reason=reason)})
+                    self.assertEqual((done.returncode, next((call[2] for call in calls if call[0] == "notify"), None)), (1, notice))
+                    self.assertIn("line 4", done.stderr)
+                    self.assertNotIn("nothing waits", done.stdout)
+
     def test_a_notice_that_did_not_go_fails_and_another_verb_is_refused(self):
         self.assertEqual(self.run_command("recap", docs={"recap": document(rows=[self.ROW])}, NOTIFY="1")[0].returncode, 1)
         for argv in ((), ("send",), ("digest", "--send")):

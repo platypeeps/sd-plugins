@@ -15,6 +15,8 @@ def read(feature):
     if document["state"] == "down":
         print(f"sd-team: {feature} was not read: {document['reason']}", file=sys.stderr)
         return None
+    if document["state"] == "partial":
+        print(f"sd-team: {feature}: {document['reason']}", file=sys.stderr)
     return document
 
 
@@ -32,7 +34,7 @@ def main(argv):
     rows, waits = (sum(numbers) for numbers in (
         [len(document["rows"]) for document in held],
         [sum(entry["state"] == "open" for entry in document["entries"]) for document in held]))
-    failed = None in found
+    failed = None in found or any(document["state"] == "partial" for document in held)
     if not rows and not waits:
         print(f"sd-team: {verb}: " + ("not all was read" if failed else "nothing waits"))
         return int(failed)
