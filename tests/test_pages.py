@@ -113,7 +113,8 @@ class ThePlugins(unittest.TestCase):
             "/github/checkouts": ("", "Machines", "", "", ""), "/github/repos": ("", "GitHub", "", "", ""),
             "/hoa": ("", "", "", "hoa", "h"), "/home": ("", "", "", "home", "o"), "/koi": ("", "Home", "", "", ""),
             "/lab": ("", "", "", "", ""), "/ld": None, "/mezmo": ("", "", "", "work", ""), "/mws": ("", "", "", "", ""),
-            "/ponytail": ("", "Today", "", "", ""), "/print": ("", "", "", "", ""), "/research": None}
+            "/ponytail": ("", "Today", "", "", ""), "/print": ("", "", "", "", ""), "/research": None,
+            "/team": ("Work", "", "", "", "")}
 
     def test_each_page_sits_where_the_operator_put_it_in_the_rail(self):
         """sd:15772: a page with an `Area` is a dashboard of the rail's Areas group, or its `group`'s, or a sub-entry
@@ -143,7 +144,7 @@ class ThePlugins(unittest.TestCase):
 
     #: What Settings calls each plugin that names itself (sd:15772), in place of its prefix.
     NAMES = {"calendar": "Calendar", "github": "GitHub", "koi": "Koi", "lab": "Gen-AI lab", "ld": "Flags", "mail": "Mail",
-             "mws": "World Simulator", "print": "3D-Printing"}
+             "mws": "World Simulator", "print": "3D-Printing", "team": "Team"}
 
     def test_a_plugin_that_names_itself_is_listed_by_that_name(self):
         """Operator, 2026-12-24: print is 3D-Printing and mail is Mail. The manifest's `name` is what `sd plugin list`

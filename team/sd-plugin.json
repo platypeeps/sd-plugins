@@ -1,0 +1,27 @@
+{
+  "prefix": "team",
+  "name": "Team",
+  "description": "Adds the Team page: what waits on you, last week's merged pull requests, a handoff note for a work item and thanks for a review. It works for you alone; a teammate gets a message only when they said yes, and only when you press.",
+  "bin": ["sd-team"],
+  "dashboard": {
+    "pages": "pages"
+  },
+  "config": {
+    "features": {
+      "description": "The features that are on, comma-separated: digest, recap, handoff, kudos. Unset, the page reads nothing",
+      "pattern": "(?:digest|recap|handoff|kudos)(?: *, *(?:digest|recap|handoff|kudos))*"
+    },
+    "send": {
+      "description": "The features whose press may send; every other press saves a Slack draft, comma-separated",
+      "pattern": "(?:digest|recap|handoff|kudos)(?: *, *(?:digest|recap|handoff|kudos))*"
+    },
+    "areas": {
+      "description": "The areas whose repositories are the team's, comma-separated, never home, hoa or personal. Unset, you see your own rows alone and nothing leaves",
+      "pattern": "(?!(?:home|hoa|personal)(?: *,|$))[a-z0-9][a-z0-9-]*(?: *, *(?!(?:home|hoa|personal)(?: *,|$))[a-z0-9][a-z0-9-]*)*"
+    },
+    "channel": {
+      "description": "The Slack channel id the weekly recap goes to, as C0123456789",
+      "pattern": "[CG][A-Z0-9]{6,20}"
+    }
+  }
+}
