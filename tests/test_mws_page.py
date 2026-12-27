@@ -379,6 +379,14 @@ class TheScript(unittest.TestCase):
             self.assertIn("Not read", html)
         self.assertIn("Not read.", out["during"][1], "the old studio's runs stood under the new name")
 
+    def test_a_far_studio_out_of_reach_is_not_called_stopped(self):
+        """A dropped tailnet link looks the same as a stopped studio: the page says only that it does not answer."""
+        out = self.run_page({**self.FAR, "state": "down", "reason": f"The studio on far does not answer at {self.FAR['base']} (URLError).", "runs": []},
+                            "R.all = [ELS.studio.html, ELS.runs.html, document.getElementById('sub').textContent];", search="?studio=far")["all"]
+        for said in out:
+            self.assertIn("The studio on far does not answer", said)
+            self.assertNotIn("not running", said)
+
     def test_a_name_with_no_studio_is_not_called_stopped(self):
         out = self.run_page({**self.FAR, "studio": "gone", "base": "", "state": "down", "reason": "No studio named gone is in this plugin's settings (mws.remotes).", "runs": []},
                             "R.all = ELS.studio.html + ELS.runs.html + document.getElementById('sub').textContent;", search="?studio=gone")["all"]
