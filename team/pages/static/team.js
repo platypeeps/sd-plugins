@@ -1,0 +1,96 @@
+// Team (sd:15871): one surface, four views, each /api/team/<view>'s document drawn the same way: the operator's own rows, then
+// one message per person, channel or ticket with a box that skips it. Draft and Send post the ids that stay ticked with the
+// document's key, so the server refuses a batch that is not the one shown. A message whose outcome is not known starts
+// unticked: the operator looks first. Every value is escaped through markup.js's html`…`.
+window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'recap', label: 'Recap' }, { id: 'kudos', label: 'Kudos' }, { id: 'handoff', label: 'Handoff' }];
+(() => {
+  const { html, put } = window.markup;
+  const $ = id => document.getElementById(id);
+  const SUB = { digest: 'What waits on you, and on each teammate who said yes.', recap: 'What merged last week, for the team\'s channel.',
+    kudos: 'Reviews of your merged pull requests that have no thanks yet.', handoff: 'A note for whoever takes a work item next.' };
+  const MINE = { digest: 'Waiting on you', recap: 'Merged last week' };
+  const SAID = { drafted: 'Draft saved in Slack', sent: 'Sent', posted: 'Posted on the ticket' };
+  let DOC = null, VIEW = 'digest', TICKED = new Map(), TYPED = {}, busy = false, reader = null;
+  const item = () => new URLSearchParams(location.search).get('item') || '';
+  const open = e => e.state === 'open' || e.state === 'unknown';
+  // A tick belongs to the message as it was shown: another text, state or attempt (the mark's `at`) starts from its default.
+  const tick = e => `${VIEW}|${item()}|${e.id}|${e.state}|${e.was && e.was.at}|${e.to}|${e.text}`;
+  // A handoff goes to its ticket and one person at most, whom the operator picks.
+  const one = e => VIEW === 'handoff' && e.id !== 'ticket';
+  const ticked = e => open(e) && (TICKED.has(tick(e)) ? TICKED.get(tick(e)) : e.state === 'open' && !one(e));
+  const who = e => (e.id === 'channel' ? 'The team\'s channel' : e.id === 'ticket' ? `The ticket ${e.to.replace('github:', '')}` : e.id.split(':')[0]);
+  const chosen = mode => (DOC ? DOC.entries : []).filter(e => ticked(e) && !(mode === 'draft' && e.id === 'ticket')).map(e => e.id);
+
+  function draw() {
+    const d = DOC, rows = d ? d.rows : [], entries = d ? d.entries : [], handoff = VIEW === 'handoff';
+    const text = handoff && d && d.item ? (TYPED[d.item] ?? d.text) : '';
+    $('sub').textContent = SUB[VIEW];
+    $('pick').hidden = !handoff || !d || d.state === 'off';
+    $('mine').hidden = !d || !MINE[VIEW] || d.state === 'off' || d.state === 'down';
+    $('mine-h').textContent = MINE[VIEW] || '';
+    put($('mine-tally'), html`${d ? `${rows.length}, ${d.period}` : ''}`);
+    put($('rows'), rows.length ? html`${rows.map(r => html`<tr data-id="${r.url}"><td class="what"><a href="${r.url}"${r.url.startsWith('https://') ? html` target="_blank" rel="noopener noreferrer"` : ''}>${r.what}</a></td><td class="why">${r.why}</td><td class="when">${r.since}</td></tr>`)}`
+      : html`<tr class="empty"><td colspan="3">${VIEW === 'recap' ? 'Nothing merged.' : 'Nothing waits on you.'}</td></tr>`);
+    $('out').hidden = !entries.length && !(handoff && text) && !(d && d.ticket);
+    put($('ticket'), d && d.ticket ? html`<p>Ticket: ${d.ticket.url ? html`<a class="ext" href="${d.ticket.url}" target="_blank" rel="noopener noreferrer">${d.ticket.name}</a>` : d.ticket.name}${d.ticket.why ? `: ${d.ticket.why}.` : ''}</p>` : html``);
+    $('edit').hidden = !(handoff && d && d.item);
+    if ($('text').value !== text) $('text').value = text;
+    put($('msgs'), html`${entries.map((e, n) => html`<li>${open(e)
+      ? html`<label><input type="checkbox" data-n="${String(n)}"${ticked(e) ? html` checked` : ''}${busy ? html` disabled` : ''}> ${who(e)}</label>` : html`<p><b>${who(e)}</b></p>`}
+      ${e.state === 'unknown' ? html`<p class="why">It may have gone already${e.why ? `: ${e.why}` : ''}. Look ${e.id === 'ticket' ? 'on the ticket' : 'in Slack'} before you tick it again.</p>`
+        : e.state === 'none' ? html`<p class="why">Not offered: ${e.why}.</p>` : SAID[e.state] ? html`<p class="why">${SAID[e.state]}.</p>` : ''}
+      ${e.text ? html`<pre tabindex="0">${e.text}</pre>` : ''}</li>`)}`);
+    const some = entries.some(open);
+    put($('acts'), some ? html`<button class="btn quiet" type="button" data-mode="draft"${busy || !chosen('draft').length ? html` disabled` : ''}>Save Slack drafts</button>
+      ${d.send ? html`<button class="btn" type="button" data-mode="send"${busy || !chosen('send').length ? html` disabled` : ''}>Send now</button>` : ''}` : html``);
+    put($('out-tally'), html`${some ? `${chosen('send').length} of ${entries.filter(open).length} ticked` : ''}`);
+  }
+
+  // One reader for a run at a time; a read that fails is said, and asked again.
+  async function follow(note = '') {
+    busy = true; draw();
+    for (;;) {
+      let run;
+      try { run = await window.shell.getJSON('/api/team/run'); }
+      catch (err) { $('said').textContent = `The run was not read: ${err.message}. It goes on; reload the page to see its end.`; break; }
+      if (run.state !== 'running') { $('said').textContent = note + (run.lines.join('\n') || 'No run is known here.'); break; }
+      $('said').textContent = ['Working through the messages…', ...run.lines].join('\n');
+      await new Promise(done => setTimeout(done, 3000));
+    }
+    busy = false;
+    await reader.load(true);
+  }
+
+  async function press(mode) {
+    const ids = chosen(mode);
+    if (busy || !ids.length) return;
+    const body = { feature: VIEW, mode, key: DOC.key, ids };
+    if (VIEW === 'handoff') Object.assign(body, { item: DOC.item, text: $('text').value });
+    busy = true; draw(); $('said').textContent = 'Starting…';
+    try { await window.shell.post('/api/team/press', body); }
+    catch (err) {
+      // No status is no answer: the run may go on, so its own record is read before another press.
+      if (!err.status) return follow('The press got no answer. This is the newest run, which may be an earlier one:\n');
+      busy = false; $('said').textContent = err.message; draw();
+      return err.stale ? reader.load(true) : undefined;
+    }
+    return follow();
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    reader = window.shell.read({ source: () => `/api/team/${VIEW}${VIEW === 'handoff' && item() ? `?item=${encodeURIComponent(item())}` : ''}`, what: 'the messages',
+      adopt: doc => { DOC = doc; document.body.dataset.observed = doc.read;
+        if (doc.running && !busy) follow();
+        return doc.state === 'off' ? { state: { kind: 'empty', title: 'Off', text: doc.reason } } : {}; },
+      clear: () => { DOC = null; }, draw, current: () => null, first: () => null, select() {}, unselect() {} });
+    $('item').value = item();
+    window.PAGE_AGAIN = { title: 'Read the messages again', run: () => reader.load() };
+    $('msgs').addEventListener('change', e => { const n = e.target.dataset.n; if (n === undefined) return;
+      if (e.target.checked && one(DOC.entries[n])) DOC.entries.filter(one).forEach(x => TICKED.set(tick(x), false));
+      TICKED.set(tick(DOC.entries[n]), e.target.checked); draw(); });
+    $('text').addEventListener('input', e => { if (DOC && DOC.item) TYPED[DOC.item] = e.target.value; });
+    $('acts').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) press(b.dataset.mode); });
+    $('pick').addEventListener('submit', e => { e.preventDefault(); location.assign(`/team?item=${encodeURIComponent($('item').value.trim())}#view=handoff`); });
+  });
+  document.addEventListener('shell:view', e => { VIEW = e.detail.id; DOC = null; $('said').textContent = ''; draw(); reader.load(); });
+})();
