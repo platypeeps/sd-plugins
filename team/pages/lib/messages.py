@@ -83,7 +83,7 @@ def _entry(connection, ident: str, key: str, to: str, text: str, missing: str = 
     `none` with `why`: nothing to send, or nowhere to send it."""
     was = mark(connection, key)
     state = was.get("state") if was else "open"
-    if state not in ("open", "drafted", "sent", "posted"):
+    if state not in ("open", "drafted", "sent", "posted", "given"):
         state = "unknown"
     if state in OPEN and missing:
         state = "none"
@@ -183,7 +183,7 @@ def _kudos(connection, now, people, slugs, alone) -> dict:
     found = forge_read.read("kudos", asked) if asked and slugs else {}
     entries = []
     for who in people[1:]:
-        for pull in sorted(found.get(who["login"], ()), key=lambda pull: pull["url"]):
+        for _, pull in sorted({pull["url"]: pull for pull in found.get(who["login"], ())}.items()):
             if slug(pull).lower() in slugs:
                 ident = f"{who['login']}:{slug(pull).lower()}#{pull['number']}"
                 entries.append(_entry(connection, ident, f"team:kudos:{ident}", who["slack"],
@@ -235,12 +235,12 @@ def _handoff(connection, now, people, slugs, alone, number: int | None) -> dict:
 def key(document: dict) -> str:
     """What a press must send back: each entry's destination, text and watermark. A handoff's text is the operator's own
     and comes with the press."""
-    held = [document["feature"], document["period"], [[e["id"], e["to"], e["text"], e["mark"], e["was"]] for e in document["entries"]]]
+    held = [document["feature"], document["period"], [[e["id"], e["to"], e["text"], e["mark"], e["was"], *([e["give"], e["points"]] if e.get("give") else [])] for e in document["entries"]]]
     return hashlib.sha256(json.dumps(held, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def build(connection, feature: str, item: int | None = None) -> dict:
-    """One feature's document. `state` is `off`, `down` for a read that failed, `unset` and `partial` with `reason`, or `read`."""
+def build(connection, feature: str, item: int | None = None, texts: dict | None = None) -> dict:
+    """One feature's document, with the operator's own `texts` for a kudos by entry id. `state` is `off`, `down` for a read that failed, `unset` and `partial` with `reason`, or `read`."""
     out = {"feature": feature, "state": "off", "reason": f"{feature} is off. Turn it on: add it to team.features.",
            "period": "", "rows": [], "entries": [], "send": False, "key": ""}
     if not optin.on(connection, feature):
@@ -261,10 +261,14 @@ def build(connection, feature: str, item: int | None = None) -> dict:
     elif not slugs:
         out.update(state="unset", reason="No registered repository is in the areas team.areas names, so none is read.")
     try:
-        if feature == "handoff":
+        if feature == "kudos":
+            from . import kudos
+
+            out.update(kudos.build(connection, now, people, slugs, alone, texts or {}))
+        elif feature == "handoff":
             out.update(_handoff(connection, now, people, slugs, alone, item))
         else:
-            out.update({"digest": _digest, "recap": _recap, "kudos": _kudos}[feature](connection, now, people, slugs, alone))
+            out.update({"digest": _digest, "recap": _recap}[feature](connection, now, people, slugs, alone))
     except forge_read.Unread as problem:
         return {**out, "state": "down", "reason": f"The forge was not read: {problem}. What waits is not known."}
     except NoItem as problem:
@@ -284,5 +288,9 @@ def destination(connection, feature: str, ident: str, item: int | None) -> str:
         ref = forge.parse_ref(row["external_id"]) if row is not None and tickets.ref_of(row) else None
         ours = ref and ref[1].lower() in optin.repositories(connection, feature) and optin.placed(connection)(item=row)
         return f"github:{ref[1]}#{ref[2]}" if ours else ""
+    if feature == "kudos":
+        from . import kudos
+
+        return kudos.destination(connection, ident)
     login = ident.split(":")[0]
     return next((who["slack"] for who in optin.people(connection, feature)[1:] if who["login"] == login), "")

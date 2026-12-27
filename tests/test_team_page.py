@@ -84,6 +84,42 @@ class TheScript(unittest.TestCase):
         out = self.run_page("await view('catalogue'); R.rows = ELS.rows.html;", document(feature="catalogue", period="", key=""))
         self.assertIn("No registered repository holds a plugin", out["R"]["rows"])
 
+    GIVE = {"value": "Quality <first>", "tag": "quality", "points": 10, "give": {"name": "ana"}, "text": "for the review"}
+    TYPE = "const type = (n, value) => ELS.msgs.listeners.input.forEach(f => f({ target: { dataset: { own: String(n) }, value } })); const leave = async n => { ELS.msgs.listeners.change.forEach(f => f({ target: { dataset: { own: String(n) } } })); await flush(); await flush(); }; "
+
+    def test_a_give_names_the_person_value_and_points_and_is_the_one_button(self):
+        doc = document([entry(ANA, **self.GIVE), entry(BO, "held", why="HTTP 502", **self.GIVE)], feature="kudos", gives=True, send=True,
+                       giving={"month": "2026-09", "by": [{"value": "Quality first", "gives": 2, "points": 20}], "left": 75, "days": 21})
+        out = self.run_page("await view('kudos'); R.msgs = ELS.msgs.html; R.acts = ELS.acts.html; R.giving = ELS.giving.html; await press('send');", doc,
+                            "if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { state: 'done', lines: ['x'] }];")
+        rows = out["R"]["msgs"].split("<li>")[1:]
+        self.assertIn(f"{ANA}: Quality &lt;first&gt; (#quality), 10 points", rows[0])
+        self.assertIn(">for the review</textarea>", rows[0])
+        self.assertNotIn("checkbox", rows[1])
+        self.assertNotIn("textarea", rows[1])
+        self.assertIn("this page does not give it again", rows[1])
+        self.assertIn(">Give</button>", out["R"]["acts"])
+        self.assertNotIn("draft", out["R"]["acts"])
+        self.assertIn("Quality first, 20 points in 2. 75 points left, 21 days", out["R"]["giving"])
+        self.assertEqual(out["posts"][0][:2], ["/api/team/press", {"feature": "kudos", "mode": "send", "key": "k" * 64, "ids": [ANA], "texts": {}}])
+
+    def test_an_edited_sentence_is_shown_again_before_a_press_takes_it(self):
+        doc = document([entry(ANA, **self.GIVE), entry(BO, **self.GIVE)], feature="kudos", gives=True, send=True)
+        out = self.run_page(self.TYPE + "await view('kudos'); tick(1, false); type(0, 'Mine'); await leave(0); R.msgs = ELS.msgs.html; await press('send');", doc,
+                            "if (path === '/api/team/preview') return [200, { ...DOC, key: 'n'.repeat(64), entries: DOC.entries.map((e, n) => n ? e : { ...e, text: 'Mine' }) }];"
+                            " if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { state: 'done', lines: ['x'] }];")
+        self.assertEqual(out["posts"][0][:2], ["/api/team/preview", {"texts": {ANA: "Mine"}}])
+        self.assertEqual(out["posts"][1][1], {"feature": "kudos", "mode": "send", "key": "n" * 64, "ids": [ANA], "texts": {ANA: "Mine"}})
+        self.assertIn(">Mine</textarea>", out["R"]["msgs"])
+
+    def test_a_sentence_that_does_not_preview_stops_the_press_and_stays_in_its_box(self):
+        out = self.run_page(self.TYPE + "await view('kudos'); type(0, 'Hi @bo'); await leave(0); R.said = ELS.said.textContent; R.acts = ELS.acts.html; R.msgs = ELS.msgs.html;"
+                            " await press('send');", document([entry(ANA, **self.GIVE)], feature="kudos", gives=True, send=True),
+                            "if (path === '/api/team/preview') return [400, { error: 'A sentence cannot hold @' }];")
+        self.assertEqual((out["R"]["said"], [post[0] for post in out["posts"]]), ("A sentence cannot hold @", ["/api/team/preview"]))
+        self.assertIn(" disabled", out["R"]["acts"])
+        self.assertIn(">Hi @bo</textarea>", out["R"]["msgs"])
+
     def test_send_shows_only_when_the_feature_may_send(self):
         for send in (False, True):
             out = self.run_page("await view('digest'); R.acts = ELS.acts.html;", document([entry(ANA)], send=send))

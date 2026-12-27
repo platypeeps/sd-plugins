@@ -218,6 +218,7 @@ The recap goes to one channel, and its key holds that channel.
 
 A line without `tag`, `name` and `means` does not save. Two lines that claim one deed kind in `for` do not save.
 So a deed has at most one value, and no model picks it.
+`goal` and `areas` come with the goal tag on Wins (slices 4 and 6). Until then a line that holds one does not save, and a goal is a line with its own tag.
 
 *The provider.* `team/pages/lib/recognition.py` holds one provider per service, each with three functions.
 `team.recognition` names the provider. Unset, it is the one with no service.
@@ -281,12 +282,13 @@ With one of them, the preview refuses and names the mark. The sentence is one li
 Give is one press per batch, with the batch's key. The key also holds the service, as the provider's name and its address.
 For each person it holds the `recognition` name, the value's tag and the points.
 So a press confirms where the points go, to whom, for which value and how many. With no service, the key holds `team.channel`, as the recap's does.
-It is one journal row with its principal. Its label lists the recipients' logins, each with its tag and its points.
-Its log names each person's outcome and the service's id. The row holds no token.
+It is one journal row with its principal. Its label lists the deeds, which hold the recipients' logins.
+The press's answer names each recipient with the tag and the points. Its log names each person's outcome, tag, points and the service's id. The row holds no token.
 The server builds the batch again and reads `left()`. It refuses when the key differs, or when the batch's points are more than the allowance left.
 The run then takes one person after another, since the service locks per giver.
 Before each give the run writes the watermark `team:kudos:<login>:<deed>` as `giving`.
-A 200 from the service completes it with the service's id, the tag and the points. A refusal removes it.
+A success from the service completes it with the service's id, the tag and the points. A refusal removes it.
+A 5xx, a lost connection and a success that does not read are no refusal: the give may exist, so the watermark stays.
 A deed whose watermark exists, complete or not, is never suggested or given again.
 One still `giving` when no run holds it is an unknown outcome, as a give with no answer is: a run that stops between a give and its record gives nothing twice.
 With `kudos` out of `team.send`, or with no token, the page shows no Give. Draft then saves the Slack draft.
@@ -535,7 +537,7 @@ Off again: `sd config unset team.features`, one feature less in the list, or `sd
 | The token is missing | The operator gives in the service's page | The view names the variable and the key; suggestions still show; the page offers Draft and no Give | `test_without_a_token_the_page_offers_no_give` |
 | The token is expired or refused | The same | The first 401 ends the run: no further give in that batch, no watermark; the page says that the token was refused | `test_a_refused_token_ends_the_batch` |
 | The service refuses one give | The same | That person gets no watermark; the row's log holds the service's own message; the others go on; a later press tries | `test_a_refused_give_writes_no_watermark_and_names_the_person` |
-| The service gives no answer in time | The same | The outcome is unknown: the page says to look in the service, and that deed takes no second press | `test_a_give_with_no_answer_is_not_given_again` |
+| The service gives no answer in time, a 5xx, or a success that does not read | The same | The outcome is unknown: the page says to look in the service, and that deed takes no second press | `test_a_give_with_no_answer_is_not_given_again` |
 | The run stops between a give and its record | The same | The `giving` watermark stays: the outcome is unknown, the page says to look in the service, and that deed takes no second press | `test_a_give_cut_off_before_its_record_is_not_given_again` |
 | The allowance is used up, or the batch asks for more than is left | The service's page refuses | The press refuses before the first give and names both numbers; the operator skips persons and presses again | `test_a_batch_over_the_allowance_refuses_before_any_give` |
 | The service does not read | The same | The view says "not read", never "nothing to give"; the page offers no Give | `test_an_unread_service_offers_no_give` |
@@ -666,7 +668,7 @@ The solo change is not a slice. The gate that answers the operator first is part
   (<https://docs.bonus.ly/reference/delete_bonus>); then skip that person.
 - A personal token that gives by a program may be against the workplace's or the service's rules. Ruling 1 covers it; the roster stays empty until the workplace answers.
 - Not verified: what the service answers for a hashtag that is not a company value, or for a name it does not know. Its create page says neither.
-  So the plugin checks the value before a give, and treats every answer but 200 as a refusal.
+  So the plugin checks the value before a give, and treats a 3xx or a 4xx as a refusal. Any other answer that is no readable success is unknown, and is not given again.
 - Not verified: the day the allowance ends. The user page names a balance and no date. The view takes the calendar month's end.
   Cost: a wrong count of days left, if the service resets on another day.
 - Not verified: the service's request limit. Its page says that one exists and names no number. A batch is a few requests, one after another.

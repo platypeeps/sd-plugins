@@ -38,7 +38,7 @@ SLUG = "example/app"
 def pull(number, title="A change", slug=SLUG, **over):
     return {"url": f"https://github.com/{slug}/pull/{number}", "number": number, "title": title,
             "repository": {"nameWithOwner": slug}, "reviewDecision": None, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
-            "isDraft": False, "createdAt": "2026-09-01T12:00:00Z", "mergedAt": None, "reviews": {"totalCount": 0},
+            "isDraft": False, "createdAt": "2026-09-01T12:00:00Z", "mergedAt": None, "author": {"login": "me-example"}, "reviews": {"totalCount": 0, "nodes": []},
             "commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]}, **over}
 
 

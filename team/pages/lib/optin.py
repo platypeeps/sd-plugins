@@ -18,6 +18,8 @@ ROSTER = "team.roster"
 #: The operator, as the forge's searches name them: no login of theirs is needed.
 ME = "@me"
 SLACK = re.compile(r"[UW][A-Z0-9]{6,20}")
+#: One word: the service would read a space, a second @ or a # in it as something else.
+SERVICE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 CHANNEL = re.compile(r"[CG][A-Z0-9]{6,20}")
 #: A forge login. `ticket` and `channel` are what a watermark calls its other two destinations (messages.py).
 LOGIN = re.compile(r"(?!(?:ticket|channel)$)[a-z0-9](?:[a-z0-9-]{0,38})")
@@ -30,7 +32,7 @@ def _line(text: str) -> tuple[dict, str]:
     fields = {name: value.strip() for name, value in zip(parts[1::2], parts[2::2])}
     if parts[0].strip() or len(fields) != len(parts) // 2:
         return {}, "not login=… features=… agreed=… how=…, each once"
-    if unknown := sorted(set(fields) - {"login", "features", "agreed", "how", "slack"}):
+    if unknown := sorted(set(fields) - {"login", "features", "agreed", "how", "slack", "recognition"}):
         return {}, f"unknown field {unknown[0]}"
     fields["login"] = fields.get("login", "").lower()
     if not LOGIN.fullmatch(fields["login"]):
@@ -46,7 +48,9 @@ def _line(text: str) -> tuple[dict, str]:
         return {}, "how does not say how the person agreed"
     if fields.get("slack") and not SLACK.fullmatch(fields["slack"]):
         return {}, "slack is not a member id, as U0123456789"
-    return {"login": fields["login"], "slack": fields.get("slack", ""), "features": frozenset(names)}, ""
+    if fields.get("recognition") and not SERVICE_NAME.fullmatch(fields["recognition"]):
+        return {}, "recognition is not the person's one name in the recognition service, without @"
+    return {"login": fields["login"], "slack": fields.get("slack", ""), "recognition": fields.get("recognition", ""), "features": frozenset(names)}, ""
 
 
 def parse(text: str) -> tuple[list[dict], list[str]]:
@@ -110,11 +114,11 @@ def roster(connection) -> tuple[list[dict], str]:
 
 
 def people(connection, feature: str) -> list[dict]:
-    """Who `feature` may name, search and message: `{login, slack}`, the operator (`ME`) first; nobody when it is off."""
+    """Who `feature` may name, search and message: `{login, slack, recognition}`, the operator (`ME`) first; nobody when it is off."""
     if not on(connection, feature):
         return []
     others = roster(connection)[0] if areas(connection) else []
-    return [{"login": ME, "slack": ""}, *({"login": p["login"], "slack": p["slack"]} for p in others if feature in p["features"])]
+    return [{"login": ME, "slack": "", "recognition": ""}, *({key: p[key] for key in ("login", "slack", "recognition")} for p in others if feature in p["features"])]
 
 
 def placed(connection):

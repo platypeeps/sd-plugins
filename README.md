@@ -158,6 +158,21 @@ from `sd_dashboard`.
     run each. `team.send` names the features whose press may send, and
     a handoff's comment on its GitHub ticket needs it. `team.channel`
     is the recap's Slack channel id.
+  - Kudos can give through the company's recognition service, Bonusly
+    first (sd:15886). `team.values`, in Settings, holds one company
+    value or goal a line: `tag=<hashtag> name=<words> means=<one line>
+    for=<review, handoff> points=<number>`. A review or a finished
+    handoff is suggested only when a line claims its kind.
+    - A give needs `team.recognition` (`bonusly`), `kudos` in
+      `team.send`, `recognition=<name in the service>` on the person's
+      roster line, and your own token: `SD_TEAM_RECOGNITION_TOKEN`, or
+      the secret `team.recognition_secret` names. Without one of the
+      first two or the token, a press saves a Slack draft.
+    - You may write each sentence yourself. Give sends what the page
+      shows, once for each deed. A give with no clear answer is never
+      sent again: look in the service.
+    - A review by a person with no roster line shows as a link and a
+      day, with no name.
   - The catalogue gives a skill the score of the pack's own evaluation,
     from the answers recorded in its repository's
     `tests/fixtures/skill_evals/`. It asks no model, so a skill with no

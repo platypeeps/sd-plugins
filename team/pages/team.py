@@ -12,7 +12,7 @@ import re
 from sd_dashboard.command_journal import Command, Settle
 from sd_dashboard.v2.pages import Api, Area, Page, Setting
 
-from .lib import optin
+from .lib import optin, recognition
 
 
 def _document(read):
@@ -37,6 +37,12 @@ def _press(payload, principal):
     return press.request(dict(payload), principal)
 
 
+def _preview(payload, principal):
+    from .lib import press
+
+    return press.preview(dict(payload))
+
+
 def _look(handle):
     from .lib import press
 
@@ -52,9 +58,13 @@ RUN = Settle(lambda answer, record: {"run": answer["run"]} if isinstance(answer.
 
 PAGE = Page(section="Team", routes=("/team",), html="team.html", item="sd:15871",
             api=(Api(pattern=r"/api/team/(?:digest|recap|kudos|handoff|catalogue)", example="/api/team/digest", read=_document, query=True),
-                 Api("/api/team/run", _status), Api("/api/team/press", write=_press)),
+                 Api("/api/team/run", _status), Api("/api/team/press", write=_press),
+                 Api("/api/team/preview", write=_preview)),
             commands=(Command(r"/api/team/press", "Team messages", _what, run=RUN),),
             settings=(Setting(optin.ROSTER, "Who agreed to which team feature, one person a line: login=<forge login> "
-                              "features=<ids> agreed=<date> how=<words> slack=<member id>. A line without agreed and how "
-                              "does not save.", lines=True, problems=optin.problems),),
+                              "features=<ids> agreed=<date> how=<words> slack=<member id> recognition=<name in the recognition service>. A line without agreed and how "
+                              "does not save.", lines=True, problems=optin.problems),
+                      Setting(recognition.VALUES, "The company values and goals a thanks is tied to, one a line: tag=<hashtag> name=<words> "
+                              "means=<one line> for=<deeds: review, handoff> points=<number>. One line at most claims each deed.",
+                              lines=True, problems=recognition.problems)),
             area=Area("message-square", group="Work"))
