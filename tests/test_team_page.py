@@ -65,6 +65,13 @@ class TheScript(unittest.TestCase):
         self.assertIn("It may have gone already", rows[2])
         self.assertIn("Not offered: no slack id.", rows[4])
 
+    def test_a_second_unknown_outcome_takes_a_second_tick(self):
+        out = self.run_page("await view('digest'); tick(0, true); R.ticked = ELS.msgs.html.includes(' checked'); await press('send'); R.after = ELS.msgs.html.includes(' checked');"
+                            " await press('send');", document([entry(ANA, "unknown", was={"state": "unknown", "at": "1"})], send=True),
+                            "if (path === '/api/team/press') { DOC = { ...DOC, entries: [{ ...DOC.entries[0], was: { state: 'unknown', at: '2' } }] }; return [202, { run: 'r' }]; }"
+                            " if (path === '/api/team/run') return [200, { run: 'r', state: 'done', lines: ['x'] }];")
+        self.assertEqual((out["R"], len(out["posts"])), ({"ticked": True, "after": False}, 1))
+
     def test_send_shows_only_when_the_feature_may_send(self):
         for send in (False, True):
             out = self.run_page("await view('digest'); R.acts = ELS.acts.html;", document([entry(ANA)], send=send))

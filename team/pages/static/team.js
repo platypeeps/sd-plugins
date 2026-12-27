@@ -13,8 +13,8 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'recap'
   let DOC = null, VIEW = 'digest', TICKED = new Map(), TYPED = {}, busy = false, reader = null;
   const item = () => new URLSearchParams(location.search).get('item') || '';
   const open = e => e.state === 'open' || e.state === 'unknown';
-  // A tick belongs to the message as it was shown: another text or state starts from its default again.
-  const tick = e => `${VIEW}|${item()}|${e.id}|${e.state}|${e.to}|${e.text}`;
+  // A tick belongs to the message as it was shown: another text, state or attempt (the mark's `at`) starts from its default.
+  const tick = e => `${VIEW}|${item()}|${e.id}|${e.state}|${e.was && e.was.at}|${e.to}|${e.text}`;
   // A handoff goes to its ticket and one person at most, whom the operator picks.
   const one = e => VIEW === 'handoff' && e.id !== 'ticket';
   const ticked = e => open(e) && (TICKED.has(tick(e)) ? TICKED.get(tick(e)) : e.state === 'open' && !one(e));
