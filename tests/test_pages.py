@@ -110,10 +110,10 @@ class ThePlugins(unittest.TestCase):
 
     #: Where each page sits in the rail (sd:15772): `(group, under, after, realm, key)`; None lists it under Plugins.
     RAIL = {"/calendar": ("", "Today", "", "", ""), "/demo": None, "/github": ("Work", "", "", "", "b"),
-            "/github/checkouts": ("", "GitHub", "", "", ""), "/github/repos": ("", "GitHub", "", "", ""),
+            "/github/checkouts": ("", "Machines", "", "", ""), "/github/repos": ("", "GitHub", "", "", ""),
             "/hoa": ("", "", "", "hoa", "h"), "/home": ("", "", "", "home", "o"), "/koi": ("", "Home", "", "", ""),
             "/lab": ("", "", "", "", ""), "/mezmo": ("", "", "", "work", ""), "/mws": ("", "", "", "", ""),
-            "/ponytail": ("", "Activity", "", "", ""), "/print": ("", "", "", "", ""), "/research": None}
+            "/ponytail": ("", "Today", "", "", ""), "/print": ("", "", "", "", ""), "/research": None}
 
     def test_each_page_sits_where_the_operator_put_it_in_the_rail(self):
         """sd:15772: a page with an `Area` is a dashboard of the rail's Areas group, or its `group`'s, or a sub-entry
@@ -136,7 +136,7 @@ class ThePlugins(unittest.TestCase):
             for name in filter(None, (page.area.under, page.area.after) if page.area else ()):
                 with self.subTest(route=route, parent=name):
                     self.assertIn(name, sections)
-        # The operator's names (2026-12-24): Ponytail Board under Activity, and each realm page by its plugin's name.
+        # The operator's names (2026-12-24): Ponytail Board, and each realm page by its plugin's name.
         self.assertEqual({route: ours[route].section for route in ("/ponytail", "/mezmo", "/hoa", "/home", "/koi", "/calendar")},
                          {"/ponytail": "Ponytail Board", "/mezmo": "Mezmo", "/hoa": "HOA", "/home": "Home", "/koi": "Koi",
                           "/calendar": "Calendar"})

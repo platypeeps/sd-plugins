@@ -11,7 +11,7 @@
   every tracker, watched and Jira rows too, /api/github/tracked, read by tracked.js when the view first shows.
   Protection (sd:11202, Health > GitHub until then): branch protection per registered repo and secret scanning per
   public managed repo, /api/github/protection, read by protection.js when the view first shows; its findings are the
-  page's rail badge. The Dependabot alerts are the Dependabot view's alone. A row snoozed or ignored on Health stays
+  page's rail badge. The Dependabot alerts are the Dependabot view's alone. A row snoozed or ignored on Machines stays
   so (snooze.js, page health): the Snoozed list under the view has its Unsnooze or Unignore.
   Sync from GitHub, on every view, starts shadow-sync-nightly through the shared Run now (pack sd:6702);
   github.js draws the line.
