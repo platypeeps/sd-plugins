@@ -279,7 +279,7 @@ class TheScript(unittest.TestCase):
     """mws.js under JavaScriptCore, against the stand-in page and shell the core's page tests use."""
 
     LISTS = ("const $ = id => ELS[id].html; for (const id of ['runs', 'jobs', 'experiments']) R[id] = [$(id), $(id + '-tally')];"
-             " R.counts = COUNTS; R.said = OUT.states.at(-1); R.sub = ELS.sub.textContent; R.studio = $('studio');")
+             " R.counts = COUNTS; R.said = OUT.states.at(-1); R.sub = document.getElementById('sub').textContent; R.studio = $('studio');")
 
     def run_page(self, doc, body=LISTS, search=""):
         answers = {"/api/mws/studio": doc, "/api/place/work/overview": {"rows": [], "reason": ""}}
@@ -367,13 +367,31 @@ class TheScript(unittest.TestCase):
         self.assertIn("/api/mws/studio?studio=far", out["gets"])
         self.assertIn('href="https://far.example-tailnet.ts.net:8740/studio"', out["far"][2])
 
+    def test_a_switch_drops_this_machine_s_commands_before_the_far_read_answers(self):
+        """The old studio's Stop stayed live until the new read landed, and for good when that read failed."""
+        tile = {"rows": [{"id": "simulator", "actions": [{"label": "Stop"}]}], "reason": ""}
+        body = (self.PRESS + f"ANSWER = path => path === '/api/place/work/overview' ? [200, {json.dumps(tile)}] : path === '/api/mws/studio' ? [200, {json.dumps({**DOC, 'studios': ['far']})}] : [500, {{}}];"
+                "await window.PAGE_AGAIN.run(); await flush(); R.before = ELS.studio.html; const p = press('far'); R.during = [ELS.studio.html, ELS.runs.html]; await p; R.after = ELS.studio.html;")
+        out = self.run_page({**DOC, "studios": ["far"]}, body)
+        self.assertIn('data-act="Stop"', out["before"])
+        for html in (out["during"][0], out["after"]):
+            self.assertNotIn("data-act", html)
+            self.assertIn("Not read", html)
+        self.assertIn("Not read.", out["during"][1], "the old studio's runs stood under the new name")
+
+    def test_a_name_with_no_studio_is_not_called_stopped(self):
+        out = self.run_page({**self.FAR, "studio": "gone", "base": "", "state": "down", "reason": "No studio named gone is in this plugin's settings (mws.remotes).", "runs": []},
+                            "R.all = ELS.studio.html + ELS.runs.html + document.getElementById('sub').textContent;", search="?studio=gone")["all"]
+        self.assertIn("No such studio", out)
+        self.assertNotIn("not running", out)
+
     def test_a_far_studio_shows_no_command_of_this_machine(self):
         """The tile's Stop stops the studio here: beside a far studio it would act on the wrong machine."""
         tile = {"rows": [{"id": "simulator", "actions": [{"label": "Start"}, {"label": "Stop"}]}], "reason": ""}
         answer = f"const was = ANSWER; ANSWER = path => path === '/api/place/work/overview' ? [200, {json.dumps(tile)}] : was(path); await window.PAGE_AGAIN.run(); await flush();"
         self.assertIn('data-act="Stop"', self.run_page(DOC, answer + "R.studio = ELS.studio.html;")["studio"])
         for doc in (self.FAR, {**self.FAR, "state": "down", "reason": "The studio on far does not answer.", "runs": []}):
-            out = self.run_page(doc, answer + "R.studio = ELS.studio.html;")["studio"]
+            out = self.run_page(doc, answer + "R.studio = ELS.studio.html;", search="?studio=far")["studio"]
             self.assertNotIn("data-act", out)
             self.assertIn("on far is started there", out)
 
