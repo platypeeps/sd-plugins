@@ -755,6 +755,40 @@ class TheDocument(ScreenCase):
         self.assertEqual(row["stages"]["20-map"]["href"], "")
         self.assertIn("disk gone", row["stages"]["20-map"]["why"])
 
+    def slow_git(self, *slow, seconds=30):
+        """A `git` first on PATH that hangs in each checkout named in `slow` and answers at once in every other."""
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        cases = "".join(f"case \"$2\" in */{name}) sleep {seconds};; esac\n" for name in slow)
+        (folder / "git").write_text("#!/bin/sh\n" + cases + "case \"$3\" in rev-parse) echo main;; "
+                                    "log) printf '2026-09-05T10:00:00Z\\037A commit\\037operator';; esac\n", encoding="utf-8")
+        (folder / "git").chmod(0o755)
+        self.enterContext(mock.patch.dict("os.environ", {"PATH": f"{folder}:{os.environ['PATH']}"}))
+
+    def test_a_checkout_whose_git_hangs_is_not_read_and_every_other_project_stays_listed(self):
+        # sd:16084: one slow git call ran into the child's deadline, the child ended there, and Research and Experiments listed nothing.
+        for name in ("alpha", "slow", "zeta"):
+            (checkout(self.root, f"research/{name}", dirs=[("30-brief", True)]) / ".git").mkdir()
+        (self.root / "research" / "slow" / screens.research_screen.BRIEF).write_text("# Status\n", encoding="utf-8")
+        self.slow_git("slow")
+        doc = screens.research_screen.document(now=NOW)
+        self.assertEqual(doc["error"], "")
+        rows = {p["key"]: p for p in doc["projects"]}
+        self.assertEqual(set(rows), {"research/alpha", "research/slow", "research/zeta"})
+        self.assertEqual(rows["research/slow"]["git"], {"error": "git took longer than 1 second"})
+        self.assertIsNotNone(rows["research/slow"]["experiment"])  # the brief is a file read, so Experiments still lists it
+        for name in ("alpha", "zeta"):
+            self.assertEqual((rows[f"research/{name}"]["git"]["branch"], rows[f"research/{name}"]["git"]["subject"]), ("main", "A commit"))
+
+    def test_when_every_git_hangs_the_board_still_lists_each_project_within_its_budget(self):
+        names = [f"p{n}" for n in range(6)]
+        for name in names:
+            (checkout(self.root, f"research/{name}") / ".git").mkdir()
+        self.slow_git(*names)
+        doc = screens.research_screen.document(now=NOW)
+        self.assertEqual((doc["error"], len(doc["projects"])), ("", 6))
+        self.assertTrue(all(set(p["git"]) == {"error"} for p in doc["projects"]), doc["projects"])
+        self.assertIn("the reading ran out of time before git", [p["git"]["error"] for p in doc["projects"]])
+
     def test_a_reader_that_fails_is_named_and_lists_nothing(self):
         def broken(*_):
             raise ValueError("research reading was stopped at its budget: python ran past its budget of 4 seconds")
@@ -1119,6 +1153,16 @@ R.start = ELS['shift-hint'].html;""")
         # system sd:5659: the banner said rounds are not read on every load; the rows and the Details' Rounds line say it.
         self.assertEqual(last, {"kind": "partial", "text": "1 project with a config or page that could not be read.",
                                 "source": "/api/research/page"})
+
+    def test_a_checkout_whose_git_was_not_read_says_so_with_the_reason_in_its_row_and_details(self):
+        # sd:16084: a slow checkout is listed; its branch and commit are unknown, never "?" or "not a git checkout".
+        next(p for p in self.doc["projects"] if p["key"] == "research/beta")["git"] = {"error": "git took longer than 1 second"}
+        out = self.run_page("R.rows = ELS.rows.html; R.det = ELS.details.html;")
+        row = re.search(r'<tr data-id="research/beta".*?</tr>', out["R"]["rows"], re.S).group(0)
+        self.assertIn('not read<span class="sub">git took longer than 1 second</span>', row)
+        self.assertEqual(out["R"]["det"].count("not read: git took longer than 1 second"), 2)
+        self.assertNotIn("not a git checkout", row + out["R"]["det"])
+        self.assertEqual(len(re.findall(r'<tr data-id="', out["R"]["rows"])), 3)
 
     def test_a_board_read_whole_shows_no_banner(self):
         self.doc["projects"] = [p for p in self.doc["projects"] if p["key"] != "group/gamma"]

@@ -50,8 +50,9 @@ function stageCell(p) {
 function roundsCell() {
   return html`<span class="d" title="${ROUNDS}"><span class="g-unknown">▨</span> not recorded</span>`;
 }
+// sd:16084: a checkout whose git ran past its share of the reading carries the reason (`error`) in place of the facts.
 function gitSub(g) {
-  return g ? `${g.branch || '?'}${g.dirty ? ` · ${g.dirty} dirty` : ''}${g.behind ? ` · ${g.behind} behind` : ''}` : 'not a git checkout';
+  return g?.error ? g.error : g ? `${g.branch || '?'}${g.dirty ? ` · ${g.dirty} dirty` : ''}${g.behind ? ` · ${g.behind} behind` : ''}` : 'not a git checkout';
 }
 const tbody = document.getElementById('rows');
 let selected = null, filterText = '', picked = [];
@@ -79,7 +80,7 @@ function renderBoard() {
       <td class="stage" data-l="Stage">${stageCell(p)}</td>
       <td class="render" data-l="Render"><span class="d"><span class="g-${p.render.s}">${GLYPH[p.render.s]}</span> ${p.render.txt}<span class="sub">${p.render.sub}</span></span>${runLine(p)}</td>
       <td class="rnd" data-l="Rounds">${roundsCell(p)}</td>
-      <td class="last"><span class="d">${p.git?.last_iso ? html`<time class="rel" datetime="${p.git.last_iso}"></time>` : 'no commit read'}<span class="sub">${gitSub(p.git)}</span></span></td>
+      <td class="last"><span class="d">${p.git?.last_iso ? html`<time class="rel" datetime="${p.git.last_iso}"></time>` : p.git?.error ? html`<span class="g-unknown">▨</span> not read` : 'no commit read'}<span class="sub">${gitSub(p.git)}</span></span></td>
       <td class="acts">${shell.commands.rowActions(p.key)}</td></tr>`)}`);
   document.getElementById('empty').hidden = !!list.length || !PROJECTS.length;
   const n = s => PROJECTS.filter(p => p.s === s).length;
@@ -377,8 +378,8 @@ function showProject(key) {
   const notFresh = p.docs.filter(d => d.state !== 'fresh');
   put(details, html`<p class="kind"><span class="g-${p.s}" aria-hidden="true">${GLYPH[p.s]}</span> Research project · ${kindWord(p.s)}</p>
     <h2>${p.label}</h2>
-    <dl><dt>Checkout</dt><dd>${p.path}</dd><dt>Branch</dt><dd>${p.git ? `${p.git.branch || '?'}${p.git.dirty ? ` · ${p.git.dirty} dirty` : ' · clean'}${p.git.behind ? ` · ${p.git.behind} behind` : ''}` : 'not a git checkout'}</dd>
-      <dt>Last commit</dt><dd>${p.git?.last_iso ? html`<time class="rel" datetime="${p.git.last_iso}"></time> · ${p.git.subject}` : 'not read'}</dd>
+    <dl><dt>Checkout</dt><dd>${p.path}</dd><dt>Branch</dt><dd>${p.git?.error ? `not read: ${p.git.error}` : p.git ? `${p.git.branch || '?'}${p.git.dirty ? ` · ${p.git.dirty} dirty` : ' · clean'}${p.git.behind ? ` · ${p.git.behind} behind` : ''}` : 'not a git checkout'}</dd>
+      <dt>Last commit</dt><dd>${p.git?.last_iso ? html`<time class="rel" datetime="${p.git.last_iso}"></time> · ${p.git.subject}` : p.git?.error ? `not read: ${p.git.error}` : 'not read'}</dd>
       <dt>Stage</dt><dd>${p.dirs ? (p.dirs.join(' · ') || 'numbered layout, no Markdown yet') : 'no numbered layout'}</dd>
       <dt>Render</dt><dd>${p.render.txt}${p.render.sub ? ` · ${p.render.sub}` : ''}${runLine(p)}</dd>
       <dt>Documents</dt><dd>${plural(p.docs_total ?? p.docs.length, 'document')} in research.conf.py${p.docs.length < (p.docs_total ?? 0) ? ` · ${p.docs.length} listed: the board passed its print bound` : ''} · <a href="/documents">Documents</a></dd>

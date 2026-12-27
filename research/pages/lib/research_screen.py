@@ -32,8 +32,10 @@ side links it at the address `/documents/<key>/<file>` serves (`linked`), or say
 `collect` runs this same file as a child, `python3 -I research_screen.py
 <area> [<checkout>] <seconds>`, under the collectors' `Budget`. Run as that
 child, it loads `collectors.py` by path and prints the document. The reason is
-`fleet.py`'s: `collect_research` runs three git commands per checkout, and a
-checkout that hangs is cut by the child's deadline, not waited on by the server.
+`fleet.py`'s: `collect_research` runs git in each checkout, and a reading that
+hangs is cut by the child's deadline, not waited on by the server. One checkout's
+git gets `GIT_SECONDS` of it (`_git_facts`, sd:16084): past that, its row carries
+the reason and every other project is still read.
 """
 
 from __future__ import annotations
@@ -99,6 +101,8 @@ CLAIM_CHARS = 240
 CLAIMS = 150
 UNREAD = 10
 CLAIM_MARGIN = 0.5
+#: Seconds one checkout's git may take of the board's reading, all its commands together (sd:16084).
+GIT_SECONDS = 1.0
 #: A registry file larger than this is named, not read; the collectors' bound for a research source.
 REGISTRY_BYTES = 2 * 1024 * 1024
 #: How many ledger rows the sources document carries, and the bytes it may print: under the collectors' 64 KB ceiling
@@ -440,13 +444,34 @@ def project(item: dict, root: Path, *, dirs=None) -> dict:
         # Picked before the board cuts `docs`, so a cut list still links each stage (sd:5657).
         "stages": pages(docs),
         "experiment": experiment(repo),
-        "git": None if not git else {key: _cut(value) if isinstance(value := git.get(key), str) else value
+        "git": None if not git else {"error": git["error"]} if git.get("error") else {key: _cut(value) if isinstance(value := git.get(key), str) else value
                                      for key in ("branch", "dirty", "behind", "last_iso", "subject")},
     }
 
 
+def _git_facts(collectors):
+    """`collectors.git_facts` under a deadline per checkout, so one slow git call costs its own row's facts and not the
+    board (sd:16084). A checkout not read answers `error`, the reason, in place of the facts."""
+    read = collectors.git_facts
+
+    def facts(repo):
+        left = collectors.time_left()
+        share = GIT_SECONDS if left is None else min(GIT_SECONDS, left - CLAIM_MARGIN)
+        if share < 0.1:
+            return {"error": "the reading ran out of time before git"}
+        try:
+            with collectors.set_deadline(share, started=time.monotonic()):
+                return read(repo)
+        except collectors.OverBudget:
+            return {"error": f"git took longer than {collectors.seconds_terms(round(share, 1))}"}
+
+    return facts
+
+
 def board(collectors) -> dict:
     root = Path(collectors.REPO_ROOT)
+    # `collect_research` calls its module's `git_facts`; `_collectors` loads that module for this reading alone.
+    collectors.git_facts = _git_facts(collectors)
     # Only the checkouts `checkout` accepts, so the board lists no row whose ledger is a 404 and nothing linked out of the root.
     items = [item for item in collectors.collect_research() if checkout(root, _key(Path(item["path"]), root)) == Path(item["path"])]
     out = {"root": _shown(root), "projects": [project(item, root) for item in items], "cut": 0}

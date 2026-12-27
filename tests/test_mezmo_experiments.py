@@ -801,6 +801,13 @@ class TheScript(ScreenCase):
         self.assertEqual(out["R"]["selected"], "research/alpha", "the first brief is selected while the view shows")
         self.assertEqual(out["posts"], [])
 
+    def test_a_checkout_whose_git_was_not_read_keeps_its_row_and_its_details_say_why(self):
+        # sd:16084: the brief is a file read, so a slow git call takes no experiment off the list.
+        self.doc["projects"][0]["git"] = {"error": "git took longer than 1 second"}
+        out = self.run_page("R.rows = ELS['xp-rows'].html; R.det = ELS.details.html;")
+        self.assertEqual(re.findall(r'<tr data-id="([^"]+)"', out["R"]["rows"]), ["research/alpha", "research/beta"])
+        self.assertIn("<dt>Git</dt><dd>not read: git took longer than 1 second</dd>", out["R"]["det"])
+
     def test_experiments_lists_each_status_brief_with_its_state_staleness_asks_and_links(self):
         """pack sd:5525: one row per brief; a stale Updated day and an unread brief each say so; each row has its action."""
         out = self.run_page("""window.shell.commands.rowActions = (id, o) => mk`<span data-for="${id}" data-icons="${String(!!o?.icons)}"></span>`; renderExperiments();
