@@ -1,9 +1,8 @@
 """Mezmo (sd:15772), at /mezmo: the operator's day job, an area over the realm `work`.
 
-Overview, Tasks, Briefs and Reports are that realm's, from the core's `/api/place/work/<view>`. Untracked PRs is what the
-page keeps of the former Work report (sd:14727): the operator's pull requests with no ticket, which `lib/work_report.py`
-reads from the shadow table. Who the operator is and where their work sits come from the plugin's config
-(`sd config set mezmo.<key>`); that view names a required key that is unset.
+Overview, Tasks, Briefs and Reports are that realm's, from the core's `/api/place/work/<view>`. The
+operator's pull requests with no ticket are GitHub's: its No ticket filter reads this plugin's `owners` and
+`exempt_repos` (sd:16099).
 
 Experiments (sd:5296, sd:5525), moved from the Research plugin: `/api/mezmo/experiments` reads the team's experiments list, the
 link and the runs, its `/act` attaches, drafts and applies (`lib/experiments.py`), and `/api/mezmo/slides` imports a built deck
@@ -13,12 +12,6 @@ from __future__ import annotations
 
 from sd_dashboard.command_journal import Command, Settle, key, tail
 from sd_dashboard.v2.pages import Api, Area, Page
-
-
-def _read(read):
-    from .lib import work_report
-
-    return work_report.document(read.connection, now=read.now)
 
 
 def _experiments(read):
@@ -64,9 +57,8 @@ EXPERIMENT = Settle(lambda answer, record: {"run": answer["run"]} if isinstance(
 
 
 PAGE = Page(section="Mezmo", routes=("/mezmo",), html="mezmo.html", item="sd:15772",
-            api=(Api("/api/mezmo/report", _read), Api("/api/mezmo/experiments", _experiments, query=True),
-                 Api("/api/mezmo/experiments/act", write=_experiment), Api("/api/mezmo/slides", write=_slides),
-                 Api("/api/mezmo/slides/status", _slides_status)),
+            api=(Api("/api/mezmo/experiments", _experiments, query=True), Api("/api/mezmo/experiments/act", write=_experiment),
+                 Api("/api/mezmo/slides", write=_slides), Api("/api/mezmo/slides/status", _slides_status)),
             commands=(Command(r"/api/mezmo/slides", "Import to Slides", key("repo")),
                       # Attach links a checkout to a page in the database; list, draft and apply start a run.
                       Command(r"/api/mezmo/experiments/act", "Experiments", key("verb", "action", "project", "run"),

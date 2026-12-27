@@ -1,10 +1,7 @@
 <!doctype html>
 <!--
   Mezmo (sd:15772), at /mezmo: the operator's day job. Overview, Tasks, Briefs and Reports are the realm `work`'s, read from
-  the core's /api/place/work/<view> as places.js shows them. Untracked PRs (the operator's pull requests with no ticket) is
-  what this page keeps of the former Work report (sd:14727): mezmo.js draws it from /api/mezmo/report's `untracked`, which
-  reads the workflow database's shadow table and calls no tracker. With a config key unset that view names it and the
-  command that sets it. The tickets and issues tables left the page. Experiments is experiments.js's: the research checkouts' status briefs, with the
+  the core's /api/place/work/<view> as places.js shows them. Experiments is experiments.js's: the research checkouts' status briefs, with the
   team's Notion experiments, the status deck and its Slides import.
 -->
 <html lang="en">
@@ -28,7 +25,7 @@
   <header class="head">
     <div>
       <h1 id="title">Mezmo</h1>
-      <p id="subhead">The day job's overview, tasks, briefs, reports, experiments and untracked PRs.</p>
+      <p id="subhead">The day job's overview, tasks, briefs, reports and experiments.</p>
     </div>
   </header>
   <div class="toolbar" id="toolbar" data-shift>
@@ -71,18 +68,6 @@
         <tbody id="xp-rows"></tbody></table>
       <p class="empty why" id="xp-empty" hidden></p>
     </section>
-    <div id="view-untracked" data-place-view="untracked" data-label="Untracked PRs" hidden>
-    <div id="missing" hidden></div>
-    <section class="work-sec" aria-labelledby="untracked-h">
-      <h2 id="untracked-h">Pull requests with no ticket <span class="count" id="untracked-n"></span> <button class="help" type="button" aria-label="Help: Pull requests with no ticket" data-help="Your pull requests in the repos of mezmo.owners, open or merged in the last 30 days, that link no issue and name no Jira ticket. The open ones show; Show merged adds the merged ones and stays on until pressed again. The repos mezmo.exempt_repos names need no ticket and are left out.">
-        <svg class="i" aria-hidden="true"><use href="#i-circle-help"/></svg></button></h2>
-      <div class="chips"><button class="chip" type="button" id="untracked-merged" aria-pressed="false">Show merged</button></div>
-      <table class="ledger work" aria-labelledby="untracked-h">
-        <thead><tr><th scope="col">Pull request</th><th scope="col">Title</th><th scope="col">State</th><th scope="col">Merged</th></tr></thead>
-        <tbody id="untracked"><tr class="empty"><td colspan="4">Reading pull requests…</td></tr></tbody>
-      </table>
-    </section>
-    </div>
 </main>
 <div class="details" id="details"><p class="why">Select a brief to see its Details.</p></div></div>
 <script src="/ui/sections.js"></script>
@@ -92,7 +77,6 @@
 <script src="/ui/report-details.js"></script>
 <script src="/ui/task-details.js"></script>
 <script src="/ui/mezmo/experiments.js"></script>
-<script src="/ui/mezmo/mezmo.js"></script>
 <script src="/ui/places.js"></script>
 <script src="/ui/shell.js"></script>
 </body>
