@@ -10,7 +10,7 @@ import re
 import unittest
 from unittest import mock
 
-from tests.ld_support import DAY, FLAG, MINUTE, NOW, ONE, PROD, READ, T0, TWO, WRITE, LdCase, client, entry, flag, flip, store
+from tests.ld_support import DAY, FLAG, MINUTE, NOW, ONE, PROD, READ, T0, TWO, WRITE, LdCase, client, entry, flip, store
 from tests.test_pages import ROOT
 
 SUBJECT = {"project": "proj-alpha", "flag": FLAG, "env": PROD, "to": "on"}

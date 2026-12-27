@@ -6,6 +6,7 @@ One `state` row of kind `watermark` per key: `ld:flag:<project>:<flag>`, `ld:cha
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta
 
 from . import ld_client
@@ -30,6 +31,10 @@ def settings(connection) -> dict:
     out["production"] = out["production"] or out["environments"]
     missing = [f"ld.{name}" for name in ("projects", "environments") if not out[name]]
     out["unset"] = f"Set {' and '.join(missing)} on Settings, Plugins, Flags." if missing else ""
+    try:
+        re.compile(out["ticket_pattern"])
+    except re.error as problem:
+        out["unset"] = out["unset"] or f"ld.ticket_pattern is not a regular expression: {problem}."
     return out
 
 

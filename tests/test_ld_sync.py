@@ -26,6 +26,12 @@ class TheRead(LdCase):
         self.assertIn("off: Set ld.projects", self.sync())
         self.assertEqual((self.service.requests, self.rows("ld:")), ([], {}))
 
+    def test_a_ticket_pattern_that_does_not_read_is_named_and_nothing_is_called(self):
+        self.set("ld.ticket_pattern", "ABC-[0-9")
+        self.assertIn("off: ld.ticket_pattern is not a regular expression", self.sync())
+        self.assertEqual((self.service.requests, self.rows("ld:")), ([], {}))
+        self.assertEqual(self.view("flags")["state"], "unset")
+
     def test_a_missing_reading_token_names_the_variable_and_no_value(self):
         with mock.patch.dict(os.environ, {"SD_LD_READ_TOKEN": ""}):
             self.assertIn("SD_LD_READ_TOKEN", self.sync(1))
