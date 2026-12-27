@@ -1,7 +1,7 @@
 {
   "prefix": "team",
   "name": "Team",
-  "description": "Wins, badges, a quest and a weekly recap for one contributor, on a Team page with what waits on you, open work, reviews, rulings, handoffs, thanks tied to a company value and a catalogue of your plugins. A teammate is named or gets a message only when they said yes, and a message only when you press.",
+  "description": "Wins, badges, a quest and a weekly recap for one contributor, on a Team page with what waits on you, open work, reviews, rulings, handoffs, thanks tied to a company value and a catalogue of plugins. A teammate is named or gets a message only when they said yes, and a message only when you press.",
   "bin": ["sd-team"],
   "dashboard": {
     "pages": "pages"
