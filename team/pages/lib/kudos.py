@@ -14,8 +14,6 @@ from datetime import datetime, timedelta
 from . import forge_read, messages, optin, recognition
 
 DAYS = 7
-#: A give that started and has no known end: no second press, since each one costs points.
-HELD = "held"
 
 
 def _reviews(connection, now, people, slugs, alone) -> list[dict]:
@@ -25,7 +23,7 @@ def _reviews(connection, now, people, slugs, alone) -> list[dict]:
             for each in plain]
 
 
-def _handoffs(connection, now, people) -> list[dict]:
+def _handoffs(connection, now, people, slugs) -> list[dict]:
     """Each item a Handoff press named for a person, and that is done since, in the last 7 days."""
     from sd_db import forge, reads
 
@@ -40,7 +38,7 @@ def _handoffs(connection, now, people) -> list[dict]:
             done = _moment(item["status_since"])
             if done and (_moment(was.get("at")) or now) < done and now - timedelta(days=DAYS) < done:
                 ref = forge.parse_ref(item["external_id"])
-                link = f": {forge.GitHub().issue_url(ref[1], ref[2])}" if ref and ref[0] == "github" else ""
+                link = f": {forge.GitHub().issue_url(ref[1], ref[2])}" if ref and ref[0] == "github" and ref[1].lower() in slugs else ""
                 found.append({"login": who["login"], "id": f"{who['login']}:handoff:{number}", "kind": "handoff",
                               "text": f"for the work you took over from me and finished on {done.astimezone().date().isoformat()}{link}"})
     return found
@@ -89,8 +87,6 @@ def _entry(connection, deed, value, who, texts, way: str, amounts: list[int] | N
     built = f"{deed['text']}. {value['name']}" if way == "give" else f"Thank you, {deed['login']}, {deed['text']}. {value['name']}"
     text = recognition.sentence(texts.get(deed["id"]) or "", way == "give") or built
     entry = messages._entry(connection, deed["id"], f"team:kudos:{deed['id']}", to, text, missing)
-    if entry["was"] and entry["was"].get("way") == "give" and entry["was"].get("state") != "given":
-        entry.update(state=HELD, why=messages.line(entry["was"].get("why", ""), 200))
     return {**entry, "value": value["name"], "tag": value["tag"], "points": points, "give": give}
 
 
@@ -147,7 +143,7 @@ def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict
         return {**out, "entries": [], "state": "unset", "reason": "No value is set, so nothing is suggested: write your company's values in team.values on Settings."}
     claims = {kind: value for value in known for kind in value["for"]}
     persons = {who["login"]: who for who in people[1:]}
-    deeds = [deed for deed in (*_reviews(connection, now, people, slugs, alone), *_handoffs(connection, now, people)) if deed["kind"] in claims]
+    deeds = [deed for deed in (*_reviews(connection, now, people, slugs, alone), *_handoffs(connection, now, people, slugs)) if deed["kind"] in claims]
     way, amounts, left, notes = "draft", [], None, []
     if service and people[1:]:
         if not optin.sends(connection, "kudos"):
@@ -170,6 +166,6 @@ def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict
                 notes.append(f"The service does not list {', '.join(f'#{tag}' for tag in strange)}, so nothing is suggested for it: correct team.values")
     channel = optin.channel(connection)
     entries = [_entry(connection, deed, claims[deed["kind"]], persons[deed["login"]], texts, way, amounts, channel) for deed in deeds]
-    out["entries"] = [entry for entry in entries if entry["state"] in (*messages.OPEN, "none", HELD)]
+    out["entries"] = [entry for entry in entries if entry["state"] in (*messages.OPEN, "none", messages.HELD)]
     out.update(gives=way == "give", send=way == "give", giving=_giving(connection, now, known, left))
     return {**out, **({"state": "unset", "reason": f"{'. '.join(notes)}."} if notes else {})}

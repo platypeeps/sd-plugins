@@ -21,6 +21,8 @@ from . import forge_read, optin
 #: The most of a title, and of one Slack message: Slack cuts a longer one, and a cut text is not the text shown.
 TITLE, TEXT = 160, 4000
 OPEN = ("open", "unknown")
+#: A give that started and has no known end: no second press, since each one costs points.
+HELD = "held"
 NEEDS_AREAS = ("These are your own rows alone. Set team.areas to the areas whose repositories are the team's: until "
                "then nobody else is read and nothing leaves.")
 
@@ -93,6 +95,8 @@ def _entry(connection, ident: str, key: str, to: str, text: str, missing: str = 
         state = "open"
     if state in OPEN and missing:
         state = "none"
+    if was and was.get("way") == "give" and was.get("state") != "given":
+        state, was = HELD, {**was, "why": line(was.get("why", ""), 200)}
     return {"id": ident, "to": to, "text": text, "mark": key, "was": was, "held": held, "state": state,
             "why": missing if state == "none" else (was or {}).get("why", "")}
 
@@ -213,13 +217,15 @@ def _kudos(connection, now, people, slugs, alone) -> dict:
     entries = []
     for who in people[1:]:
         for _, pull in sorted({pull["url"]: pull for pull in found.get(who["login"], ())}.items()):
+            if not pull["mergedAt"]:
+                raise forge_read.Unread("a merged pull request has no merge moment")
             if slug(pull).lower() in slugs and datetime.fromisoformat(pull["mergedAt"].replace("Z", "+00:00")) > start:
                 ident = f"{who['login']}:{slug(pull).lower()}#{pull['number']}"
                 entries.append(_entry(connection, ident, f"team:kudos:{ident}", who["slack"],
                                       f"Thank you for the review of {name(pull)}.\n{pull['url']}",
                                       "" if who["slack"] else "their roster line has no slack id"))
     # A thanks that went is done for good: its mark stays, and the list keeps to what is still to thank for.
-    return {"period": f"since {since.isoformat()}", "rows": [], "entries": [each for each in entries if each["state"] in (*OPEN, "none")]}
+    return {"period": f"since {since.isoformat()}", "rows": [], "entries": [each for each in entries if each["state"] in (*OPEN, "none", HELD)]}
 
 
 def _note(item, notes) -> str:

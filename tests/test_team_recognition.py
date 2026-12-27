@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,6 +27,7 @@ VALUES = "tag=quality name=Quality first means=We check before we ship for=revie
 NAMED = "\n".join(f"{line} recognition={name}" for line, name in zip(ROSTER.splitlines(), ("ana", "bo", "cy")))
 REVIEW = f"{ANA}:{SLUG}#4"
 BUILT = "for the review of https://github.com/example/app/pull/4. Quality first"
+REAL_OPEN = urllib.request.OpenerDirector.open
 
 
 class Service(BaseHTTPRequestHandler):
@@ -175,6 +178,24 @@ class TheSuggestion(RecognitionCase):
                 entry = self.entry()
                 self.assertEqual((entry["points"], entry["state"]), (points, "none" if why else "open"))
                 self.assertIn(why, entry["why"])
+
+    def test_a_handoffs_ticket_outside_the_team_repositories_is_no_link(self):
+        for ref, link in (("github:example/app#3", ": https://github.com/example/app/issues/3"), ("github:example/other#3", "")):
+            item = self.handed(external_id=ref)
+            self.assertEqual(self.entry(f"{ANA}:handoff:{item}")["text"], f"for the work you took over from me and finished on 2026-09-08{link}. Together")
+
+    def test_a_merged_pull_with_no_merge_moment_is_not_read(self):
+        self.gh.rows = lambda query: [pull(4)] if "reviewed-by:" in query else []
+        found = self.view("kudos")
+        self.assertEqual((found["state"], found["entries"]), ("down", []))
+
+    def test_a_give_of_no_known_end_stays_held_with_the_service_turned_off(self):
+        self.server.give = lambda reason: (502, b"")
+        self.push(self.view("kudos"), [REVIEW], mode="send")
+        self.thanks(values="", service="", url="")
+        found = self.view("kudos")
+        self.assertEqual([(entry["id"], entry["state"]) for entry in found["entries"]], [(REVIEW, "held"), (f"{BO}:{SLUG}#5", "open")])
+        self.assertEqual(self.push(found, [REVIEW])[0], 400)
 
     def test_a_review_is_no_deed_after_seven_days(self):
         for minutes, deeds in ((1, [REVIEW]), (0, [])):
@@ -327,8 +348,10 @@ class TheGive(RecognitionCase):
         self.assertEqual(len(self.gives()), 1)
 
     def test_a_service_that_was_never_reached_gave_nothing(self):
-        with mock.patch.object(recognition._module(), "give", side_effect=None) as give:
-            give.side_effect = lambda *a: recognition._ask({"name": "bonusly", "url": "http://127.0.0.1:1", "secret": ""}, "/bonuses", {"reason": "x"})
+        ask, refused = recognition._ask, urllib.error.URLError(ConnectionRefusedError())
+        with mock.patch.object(recognition._module(), "give", side_effect=None) as give, mock.patch.object(urllib.request.OpenerDirector, "open", autospec=True) as opened:
+            opened.side_effect = lambda opener, request, *a, **k: (_ for _ in ()).throw(refused) if request.full_url.endswith("/bonuses") else REAL_OPEN(opener, request, *a, **k)
+            give.side_effect = lambda *a: ask({"name": "bonusly", "url": self.url, "secret": ""}, "/bonuses", {"reason": "x"})
             _, run = self.push(self.view("kudos"), [REVIEW], mode="send")
         self.assertIn("not given: the service was not reached (ConnectionRefusedError)", run["lines"][0])
         self.assertEqual((self.marks(), self.entry()["state"]), ({}, "open"))
