@@ -297,13 +297,12 @@ def enqueue(repo: Path, docs: list[dict[str, Any]],
             name = "%s.%s.%s.json" % (key, out or "doc", target["destination"])
             path = QUEUE / name
             # Every way out of this turn that queues no new request, and finds no unchanged one, ends at `hold_pending`.
-            request, lines = {}, []
+            request = {}
             try:
-                if "target" in target:  # else `wanted_targets` has said why the page has none
-                    request = mirror_request(repo, home, cfg, target, rev, pages)
-                    lines = team_refusal(repo, cfg, request)
-                if lines or not request:
-                    reports += ["mirror: %s: %s" % (out, line) for line in lines + hold_pending(request, path)]
+                request = mirror_request(repo, home, cfg, target, rev, pages)
+                refused = team_refusal(repo, cfg, request)
+                if refused:
+                    reports += ["mirror: %s: %s" % (out, line) for line in refused + hold_pending(request, path)]
                     continue
                 what = BY_NAME[target["destination"]].what
                 identity = mirror_identity(request, target, what)
@@ -384,7 +383,7 @@ def team_refusal(repo: Path, cfg: dict[str, Any], request: dict[str, Any]) -> li
 
 def hold_pending(request: dict[str, Any], pending: Path) -> list[str]:
     """Mark the pending team request that `request` was to replace and did not, and say so (sd:15891). `request` is
-    empty when it was never made: its source did not read, or its designation names no page.
+    empty when it was never made, as its source did not read.
 
     `hold` names why: it shows readers a local path, or a diagram whose labels nothing here can read. `upload` sends
     no image of a held request, so every drain leaves one with a diagram; one with text alone is safe only from a
@@ -432,13 +431,9 @@ def wanted_targets(docs: list[dict[str, Any]], home: Path, channels: dict[str, d
         targets, problems = mirror_targets(cfg, home, channels)
         problems += designated_item(cfg)[1]
         reports += ["mirror: %s in %s" % (p, cfg.get("out", "?")) for p in problems]
-        # A designated destination with no target queues nothing: `enqueue` looks at the request it leaves.
-        lost = [name for name in BY_NAME if cfg.get(name) not in (None, False) and name not in [t["destination"] for t in targets]]
-        for target in targets + [{"destination": name} for name in lost]:
+        for target in targets:
             out = str(cfg.get("out", "")).strip()
             name = "%s.%s.%s.json" % (repo_key(home), out or "doc", target["destination"])
-            if "target" not in target and not (QUEUE / name).exists():
-                continue
             owner = foreign_owner(name, home)
             if owner:
                 reports.append("mirror: %s: %s belongs to %s, a repo of the same name; not queued"

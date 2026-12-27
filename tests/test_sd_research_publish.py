@@ -3775,7 +3775,7 @@ class ArchifyImageTests(ReceiptFixture):
 
     def test_every_way_a_document_ends_with_no_new_request_holds_the_older_team_one(self) -> None:
         """Lead review of sd:15891: an error while the diagram was drawn went past the hold. Each way out of one
-        document's turn passes it: an error raised by a read, a draw or a write, and a designation that names no page."""
+        document's turn passes it: an error raised by a read, a draw or a write."""
         team, unread = [dict(src="10-x/a.md", out="a", title="A", notion=dict(team=True))], "holds an earlier diagram whose labels were not read"
         self.source(ARCHIFY)
         PUBLISH.enqueue(self.repo, team)
@@ -3787,15 +3787,14 @@ class ArchifyImageTests(ReceiptFixture):
                 raise full
             write(path, request, digest)
 
-        ways = {"the draw raises": ("render_png", unittest.mock.Mock(side_effect=full), team),
-                "the source does not read": ("source_text", unittest.mock.Mock(side_effect=PermissionError(13, "Permission denied")), team),
-                "the write raises": ("write_request", fails_once, team),
-                "no page is named": ("render_png", unittest.mock.Mock(side_effect=AssertionError("nothing is drawn")), [dict(team[0], notion="team")])}
+        ways = {"the draw raises": ("render_png", unittest.mock.Mock(side_effect=full)),
+                "the source does not read": ("source_text", unittest.mock.Mock(side_effect=PermissionError(13, "Permission denied"))),
+                "the write raises": ("write_request", fails_once)}
         self.source(ARCHIFY.replace('height="20"/>', 'height="10"/>'))
-        for label, (name, stand_in, docs) in ways.items():
+        for label, (name, stand_in) in ways.items():
             with self.subTest(label), patch_family(PUBLISH, name, stand_in):
                 pending.write_text(json.dumps(old), encoding="utf-8")
-                said = [line for line in PUBLISH.enqueue(self.repo, docs) if line.startswith("mirror: ")]
+                said = [line for line in PUBLISH.enqueue(self.repo, team) if line.startswith("mirror: ")]
                 self.assertEqual(said[1:], ["mirror: a: the pending request %s %s%s" % (pending, unread, SourceUrlTests.HELD)])
                 self.assertEqual(self.request(), {**old, "hold": unread})
         with self.subTest("a defect"), patch_family(PUBLISH, "render_png", unittest.mock.Mock(side_effect=ValueError("a defect"))):

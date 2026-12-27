@@ -693,10 +693,10 @@ in prose or in code. It names the file and the line; a pending team request that
 holds one too, or an earlier diagram whose labels were not read, is marked
 `hold`. A drain leaves it, `upload` sends no image of it, and the next render
 that is queued replaces it. The same holds whenever a document's render ends
-with no new request: its source does not read, its diagram is not drawn, the
-write fails, or its designation names no page. A pending request that does not
-read is named and stays: no drain takes it, and it may be work that still
-waits. Restore access, read it, then decide.
+with no new request: its source does not read, its diagram is not drawn, or the
+write fails. A pending request that does not read is named and stays: no drain
+takes it, and it may be work that still waits. Restore access, read it, then
+decide.
 
 **Notion.** It round-trips tables, fenced code blocks (ASCII diagrams
 included), blockquotes, and nested lists faithfully; write an empty table cell
