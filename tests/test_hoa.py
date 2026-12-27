@@ -213,7 +213,7 @@ class TheDocument(Fixture):
             "jobs": {}, "sweep": [False, "no checkout: no repo named hoa is registered", None], "downloads": {}}})
 
     def test_the_trends_are_every_row_of_the_export_and_its_age(self):
-        """sd:6689: the 6m, 1y and All chips need every daily row, not the last 30."""
+        """sd:6689: 6 months, 1 year and All need every daily row, not the last 30."""
         m = self.doc()["mission"]
         self.assertEqual(m["error"], "")
         self.assertEqual([f["rows"] for f in m["files"]], [48, 32, 5])
@@ -837,21 +837,34 @@ shellRun(cmd('item.email'), OBJ.get('{self.late}')); await flush();""", doc)
         det = self.run_page(click + "await flush(); await flush(); R.det = ELS.details.html;", pre=pre)["R"]["det"]
         self.assertNotIn("decision", det[:det.index('<dl class="fields">')].lower())
 
+    #: One pick on a dropdown, as the page's own listener hears it; the redraw's focus lands in R.focus.
+    PICK = """const pick = (id, key, v) => ELS[id].listeners.change[0]({ target: { type: 'select-one', dataset: { pick: key }, value: v }, currentTarget: { querySelectorAll: () =>
+  [...ELS[id].html.matchAll(/<select [^>]*data-pick="(\\w+)"/g)].map(m => ({ dataset: { pick: m[1] }, focus() { R.focus = m[1]; } })) } });
+"""
+    #: A core older than sd-workflow sd:15980: no shared range.
+    OLDER = "delete window.shell.list.range;"
+
     def test_one_followup_one_task_and_one_blocked_task_show_and_kind_narrows(self):
-        kind = "ELS['ob-kinds'].listeners.click[0]({ target: { closest: s => s === 'button[data-kind]' ? { dataset: { kind: 'K' } } : null } }); "
+        """sd-workflow sd:15980: Kind is the shell's dropdown, each kind with its count; All is every kind."""
         rows = "re = () => [...ELS['ob-body'].html.matchAll(/data-id=\"(\\d+)\"/g)].map(m => +m[1]); "
-        out = self.run_page(rows + "R.all = re(); R.chips = ELS['ob-kinds'].html; " + kind.replace("K", "task") + "R.task = re(); "
-                            + kind.replace("K", "followup") + "R.followup = re(); " + kind.replace("K", "followup") + "R.again = re(); R.tally = ELS['tasks-tally'];")
+        out = self.run_page(rows + self.PICK + "R.all = re(); R.bar = ELS['ob-kinds'].html; pick('ob-kinds', 'kind', 'task'); R.task = re(); R.picked = ELS['ob-kinds'].html;"
+                            " pick('ob-kinds', 'kind', 'followup'); R.followup = re(); pick('ob-kinds', 'kind', ''); R.again = re(); R.tally = ELS['tasks-tally'];")
         everything = [self.late, self.soon, self.later, self.task, self.blocked]
         self.assertEqual(out["R"]["all"], everything)
         self.assertEqual(out["R"]["task"], [self.task, self.blocked])
         self.assertEqual(out["R"]["followup"], [self.late, self.soon, self.later])
         self.assertEqual(out["R"]["again"], everything)
-        # pack sd:7084: no All chip; none pressed shows every kind, and a second press on the pressed one clears it.
-        self.assertEqual(re.findall(r'data-kind="(\w+)" aria-pressed="(\w+)"', out["R"]["chips"]),
-                         [("followup", "false"), ("task", "false")])
+        self.assertEqual(re.findall(r'<option value="(\w*)"( selected)?>([^<]+)<', out["R"]["bar"]),
+                         [("", " selected", "All"), ("followup", "", "followup · 3"), ("task", "", "task · 2")])
+        self.assertIn('<option value="task" selected>', out["R"]["picked"])
+        self.assertEqual(out["R"]["focus"], "kind", "the redraw replaced the select, so the pick lost the keyboard")
         # sd:5524: the Tasks tab carries the count (shell.view.auto); the page draws no tally.
         self.assertIsNone(out["R"].get("tally"))
+
+    def test_a_read_that_changes_no_kind_leaves_the_dropdown_as_it_stands(self):
+        out = self.run_page("R.first = ELS['ob-kinds'].html; ELS['ob-kinds'].html = 'open'; window.PAGE_COMMANDS.find(p => p.label === 'Read HOA again').run(); await flush(); R.after = ELS['ob-kinds'].html;")
+        self.assertIn('data-pick="kind"', out["R"]["first"])
+        self.assertEqual(out["R"]["after"], "open", "a read drew the same dropdown again and would close an open list")
 
     def test_a_lot_shows_its_address_as_its_label_and_its_owner_in_details(self):
         tap = "ELS.map.listeners.click[0]({ target: { closest: s => s === '[data-lot]' ? { dataset: { lot: '1' } } : null } }); "
@@ -974,15 +987,28 @@ class TheTrendStatistics(Fixture):
         self.assertIn('data-ext="min"', runtime)
         self.assertIn('data-ext="max"', runtime)
 
-    def test_the_all_chip_draws_the_oldest_row_and_6m_and_1y_are_offered(self):
-        """sd:6689: 6m, 1y and All join 7d and 30d; All (0) draws every row the export holds."""
-        chips = re.findall(r'data-range="(\d+)"[^>]*>([^<]+)<', (PAGES / "hoa.html").read_text(encoding="utf-8"))
-        self.assertEqual(chips, [("1", "24h"), ("7", "7d"), ("30", "30d"), ("183", "6m"), ("365", "1y"), ("0", "All")])
-        click = ("const chip = { dataset: { range: '0' }, getAttribute: () => null }; "
-                 "ELS.range.listeners.click[0]({ target: { closest: s => s === '.chip' ? chip : null } }); ")
-        tank = self.figure(self.trends(body=click), "tank")
+    def test_the_range_dropdown_offers_every_span_and_all_draws_the_oldest_row(self):
+        """sd:6689: 6 months, 1 year and All join 7 and 30 days; All draws every row the export holds. sd-workflow sd:15980:
+        the core's one range dropdown; 1 day stays listed, off, with its reason."""
+        out = self.run_page(TheScript.PICK + "R.first = ELS.range.html; R.week = ELS['trend-list'].html; pick('range', 'range', 'all'); R.trends = ELS['trend-list'].html; R.all = ELS.range.html;")["R"]
+        self.assertIn('<label class="label" for="f-range">Range</label><select id="f-range" class="fsel" data-pick="range">', out["first"])
+        self.assertEqual(re.findall(r'<option value="(\w+)"( selected)?(?: (disabled) title="([^"]+)")?>([^<]+)<', out["first"]),
+                         [("24h", "", "disabled", "Mission exports daily rows; 1 day needs the hourly export", "1 day"), ("7d", " selected", "", "", "7 days"),
+                          ("30d", "", "", "", "30 days"), ("6mo", "", "", "", "6 months"), ("1y", "", "", "", "1 year"), ("all", "", "", "", "All")])
+        self.assertIn('aria-label="Tank level, 7 days"', self.figure(out["week"], "tank"))
+        tank = self.figure(out["trends"], "tank")
         self.assertIn('aria-label="Tank level, 48 days"', tank)
         self.assertIn("<th scope=\"row\">2026-07-20</th>", tank)
+        self.assertIn('<option value="all" selected>All</option>', out["all"])
+        self.assertEqual(out["focus"], "range", "the redraw replaced the select, so the pick lost the keyboard")
+
+    def test_an_older_core_draws_the_range_as_a_segment(self):
+        press = "const press = v => ELS.range.listeners.click[0]({ target: { closest: s => s === '[data-f=\"range\"]' ? { dataset: { v } } : null } }); "
+        out = self.run_page(press + "R.first = ELS.range.html; press('24h'); R.off = ELS.range.html; press('all'); R.trends = ELS['trend-list'].html;", pre=TheScript.OLDER)["R"]
+        self.assertEqual(re.findall(r'data-f="range" data-v="(\w+)" aria-pressed="(\w+)"', out["first"]),
+                         [("24h", "false"), ("7d", "true"), ("30d", "false"), ("6mo", "false"), ("1y", "false"), ("all", "false")])
+        self.assertEqual(out["off"], out["first"], "a span that is off picks nothing")
+        self.assertIn('aria-label="Tank level, 48 days"', self.figure(out["trends"], "tank"))
 
     def test_an_even_window_with_a_gap_reads_the_mean_of_its_middle_two_and_skips_the_gap(self):
         doc = self.doc()

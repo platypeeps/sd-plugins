@@ -79,14 +79,8 @@
   <section class="panel" id="trends" aria-labelledby="trends-h">
     <div class="panel-head">
       <div><h2 id="trends-h">Trends</h2><p>Daily Mission rows.</p></div>
-      <div class="range" id="range" role="group" aria-label="Time range">
-        <button class="chip" type="button" data-range="1" aria-disabled="true" aria-pressed="false" title="Mission exports daily rows; 24h needs the hourly export">24h</button>
-        <button class="chip" type="button" data-range="7" aria-pressed="true">7d</button>
-        <button class="chip" type="button" data-range="30" aria-pressed="false">30d</button>
-        <button class="chip" type="button" data-range="183" aria-pressed="false">6m</button>
-        <button class="chip" type="button" data-range="365" aria-pressed="false">1y</button>
-        <button class="chip" type="button" data-range="0" aria-pressed="false" title="Every day the export holds">All</button>
-        <button class="help" type="button" aria-label="Help: time range" data-help="<b>Daily data.</b> Mission's export holds one row per day, so 24h would be a single point. Min and max are the window's lowest daily low and highest daily high; the median is of the daily values. The dashed line is the problem level set on Settings (HOA trend levels); a day beyond it is marked as a warning."><svg class="i" aria-hidden="true"><use href="#i-circle-help"/></svg></button>
+      <div class="range"><div id="range"></div>
+        <button class="help" type="button" aria-label="Help: time range" data-help="<b>Daily data.</b> Mission's export holds one row per day, so 1 day would be a single point. Min and max are the window's lowest daily low and highest daily high; the median is of the daily values. The dashed line is the problem level set on Settings (HOA trend levels); a day beyond it is marked as a warning."><svg class="i" aria-hidden="true"><use href="#i-circle-help"/></svg></button>
       </div>
     </div>
     <div class="trends" id="trend-list"></div>
@@ -97,7 +91,7 @@
 
   <section class="place-view" id="view-tasks" data-place-view="tasks" data-label="Tasks" aria-labelledby="tasks-h" hidden>
     <div class="sec-head"><div><h2 id="tasks-h">Tasks</h2><p>Every open item of the hoa checkout, and items tagged hoa (sd task edit N --area hoa), ranked by urgency: overdue, due within a week, the rest; All adds those done this week. Done closes one; Draft email saves a Gmail draft; you send it.</p></div></div>
-    <div class="filters toolbar-2" id="ob-toolbar"><div class="vseg" id="ob-show" role="group" aria-label="Tasks shown"></div><div class="chips" id="ob-kinds" role="group" aria-label="Kind"></div></div>
+    <div class="filters toolbar-2" id="ob-toolbar"><div class="vseg" id="ob-show" role="group" aria-label="Tasks shown"></div><div id="ob-kinds"></div></div>
     <table class="ledger" id="ob-table" aria-labelledby="tasks-h" data-toolbar="ob-toolbar">
       <thead id="ob-head"></thead>
       <tbody id="ob-body"></tbody>
