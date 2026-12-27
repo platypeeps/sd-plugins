@@ -158,8 +158,9 @@ def _models(read):
         elif line.startswith("|") and category:
             cells = _cells(line)
             if len(cells) >= 3 and cells[0] != "Model" and not set(cells[0]) <= set("-: "):
+                # The path whole: `_slice` opens it, and a cut one can name another model's folder (sd:15838).
                 rows.append({"id": f"model:{len(rows)}", "category": category, "name": cells[0][:200],
-                             "path": cells[1][:300], "formats": cells[2][:80], "notes": (cells[3] if len(cells) > 3 else "")[:300]})
+                             "path": cells[1], "formats": cells[2][:80], "notes": (cells[3] if len(cells) > 3 else "")[:300]})
     out.update(rows=rows, categories=sorted({row["category"] for row in rows}))
     return out
 

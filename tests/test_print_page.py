@@ -456,6 +456,20 @@ class SliceCase(unittest.TestCase):
         self.assertEqual((step.argv[3:], step.cwd), ((str(self.root / "Tools/O'Brien clamp/part.stl"),), str(self.root)))
         self.assertEqual(self.step("Christmas/Bell/").line, "open -a PrusaSlicer Christmas/Bell/bell.3mf")
 
+    def test_a_long_catalogue_path_opens_its_own_model_and_no_other(self):
+        """sd:15838: a path was cut at 300 characters, and the cut one can name another model's folder."""
+        other = f"{'x' * 200}/{'y' * 99}"
+        long = f"{other}-tall"
+        self.assertEqual(len(other), 300)
+        for folder in (other, long):
+            (self.root / folder).mkdir(parents=True)
+            (self.root / folder / "part.stl").write_text("x")
+        with (self.root / "CATALOGUE.md").open("a") as catalogue:
+            catalogue.write(f"| Tall | `{long}` | 1 stl | |\n")
+        with mock.patch.object(page.writes, "read_settings", return_value={"print.library": str(self.root)}):
+            model = page._models(READ)["rows"][-1]["path"]
+        self.assertEqual(self.step(model).argv[3:], (str(self.root / long / "part.stl"),))
+
     def test_a_refusal_names_why_and_runs_nothing(self):
         for model, why in (("Tools/Archive/", "no file PrusaSlicer loads"), ("Tools/Clamp/", "no file PrusaSlicer loads"),
                            ("../outside/", "outside the library"), ("Tools/Gone/", "is not in the library"),
