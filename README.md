@@ -128,6 +128,13 @@ from `sd_dashboard`.
   `mws.studio` is where the studio listens (`http://127.0.0.1:8740`
   unset) and `mws.tile` the tile, as `<area>/<tile id>`
   (`work/simulator` unset).
+  - `mws.remotes` names studios on your other machines, such as
+    `work=https://<machine>.<tailnet>.ts.net:8740`; a Studio pick then
+    reads one. On that machine, start the studio with
+    `MEZMO_WORLD_SIMULATOR_STUDIO_ALLOW_HOSTS=<machine>.<tailnet>.ts.net`
+    and run `tailscale serve --bg --https=8740 http://127.0.0.1:8740`.
+  - The studio has no login: every device your tailnet lets reach that
+    port can start its runs, paid ones too.
 
 - `ponytail/`: the Ponytail Board page, `/ponytail`, listed under
   Today: the board the Ponytail coding plugin writes. The page

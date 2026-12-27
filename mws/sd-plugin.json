@@ -1,7 +1,7 @@
 {
   "prefix": "mws",
   "name": "World Simulator",
-  "description": "Adds the World Simulator page: the simulator studio's runs, jobs and experiments, and the buttons that start and stop the studio. For the operator who runs the Mezmo world simulator on this machine.",
+  "description": "Adds the World Simulator page: the simulator studio's runs, jobs and experiments, and the buttons that start and stop the studio. For the operator who runs the Mezmo world simulator, on this machine or another of theirs.",
   "dashboard": {
     "pages": "pages"
   },
@@ -9,6 +9,10 @@
     "studio": {
       "description": "Where the simulator studio listens on this machine; unset is http://127.0.0.1:8740",
       "pattern": "http://(?:127\\.0\\.0\\.1|localhost):[0-9]{2,5}"
+    },
+    "remotes": {
+      "description": "Studios on your other machines, comma-separated, each <name>=https://<machine>.<tailnet>.ts.net:<port>; unset is none",
+      "pattern": "[a-z0-9][a-z0-9-]{0,30}=https://[a-z0-9-]+\\.[a-z0-9-]+\\.ts\\.net(?::[0-9]{2,5})?(?: *, *[a-z0-9][a-z0-9-]{0,30}=https://[a-z0-9-]+\\.[a-z0-9-]+\\.ts\\.net(?::[0-9]{2,5})?)*"
     },
     "tile": {
       "description": "The Overview tile that starts and stops the studio, as <area>/<tile id>; unset is work/simulator",

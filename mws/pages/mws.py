@@ -4,7 +4,10 @@ The studio is a web app of its own on this machine's loopback address, so anothe
 dashboard's content policy frames no other origin. This page reads the studio's API on the server instead:
 `/api/runs`, `/api/jobs` and `/api/experiments`, each bounded, and draws them here. Start and Stop are the buttons of
 the studio's Overview tile (`place-tiles.conf`), run by the core's `/api/place/tiles`: this page names the tile and
-adds no command of its own. It reads only: firing a run and starting a job stay the studio's."""
+adds no command of its own. It reads only: firing a run and starting a job stay the studio's.
+
+`?studio=<name>` reads a studio on another machine (sd:16078), one `mws.remotes` names by its `tailscale serve` address.
+That studio's own page is then the control surface; the tile's commands run on this machine and are never offered for it."""
 
 from __future__ import annotations
 
@@ -21,6 +24,8 @@ ROWS = 200
 STUDIO, TILE = "http://127.0.0.1:8740", "work/simulator"
 #: The studio's address: this machine's loopback alone, so a setting cannot point the read anywhere else.
 LOOPBACK = re.compile(r"http://(?:127\.0\.0\.1|localhost):[0-9]{2,5}")
+#: Another machine's studio, as `<name>=<address>`: a tailnet name over https alone, which only the tailnet's devices reach.
+REMOTE = re.compile(r"([a-z0-9][a-z0-9-]{0,30})=(https://[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::[0-9]{2,5})?)")
 PLACE = re.compile(r"[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*")
 
 
@@ -30,8 +35,12 @@ def _settings(connection) -> tuple[str, str]:
     return (base if LOOPBACK.fullmatch(base) else STUDIO), (tile if PLACE.fullmatch(tile) else TILE)
 
 
+def _remotes(value) -> dict[str, str]:
+    return dict(found.groups() for part in str(value or "").split(",") if (found := REMOTE.fullmatch(part.strip())))
+
+
 def _get(base: str, path: str):
-    with urllib.request.urlopen(base + path, timeout=TIMEOUT) as answer:  # noqa: S310 - the loopback address alone
+    with urllib.request.urlopen(base + path, timeout=TIMEOUT) as answer:  # noqa: S310 - LOOPBACK or REMOTE alone
         return json.load(answer)
 
 
@@ -41,8 +50,15 @@ def _text(value, limit: int = 300) -> str:
 
 def _read(read):
     base, tile = _settings(read.connection)
-    out = {"read": read.now, "base": base, "tile": tile, "state": "read", "reason": "", "unread": [], "short": [], "runs": [], "jobs": [],
+    remotes = _remotes(writes.read_settings(read.connection, ["mws.remotes"]).get("mws.remotes"))
+    name = (read.parameters.get("studio") or [""])[0]
+    if name:
+        base, tile = remotes.get(name, ""), ""
+    out = {"read": read.now, "studio": name, "studios": list(remotes), "base": base, "tile": tile, "state": "read", "reason": "", "unread": [], "short": [], "runs": [], "jobs": [],
            "experiments": []}
+
+    if not base:  # never another studio's lists under this name
+        return {**out, "state": "down", "reason": f"No studio named {_text(name, 40)} is in this plugin's settings (mws.remotes)."}
 
     def part(path: str):
         try:
@@ -55,7 +71,8 @@ def _read(read):
     # The runs are one list like the others: the studio is down only when no list answered. One that failed is named
     # below, and the others still show.
     if why_runs and why_jobs and why_found:
-        return {**out, "state": "down", "reason": f"The studio does not answer at {base} ({why_runs.rsplit(': ', 1)[1]}). Start it below."}
+        why = f"does not answer at {base} ({why_runs.rsplit(': ', 1)[1]})."
+        return {**out, "state": "down", "reason": f"The studio on {name} {why}" if name else f"The studio {why} Start it below."}
     profiles = found.get("profiles") if isinstance(found, dict) else None
     # A list that failed, or answered another shape, is named in `unread`: the page says "not read", never "none yet".
     lists = (("runs", "/api/runs", runs, why_runs), ("jobs", "/api/jobs", jobs, why_jobs), ("experiments", "/api/experiments", profiles, why_found))
@@ -98,4 +115,4 @@ def _read(read):
 
 
 PAGE = Page(section="World Simulator", routes=("/mws",), html="mws.html", item="sd:15772",
-            api=(Api("/api/mws/studio", _read),), area=Area("rocket"))
+            api=(Api("/api/mws/studio", _read, query=True),), area=Area("rocket"))
