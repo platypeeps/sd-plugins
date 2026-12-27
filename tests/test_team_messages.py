@@ -194,10 +194,20 @@ class ThePress(TeamCase):
             press._BUSY.release()
         self.assertEqual(self.push(found, [ANA])[0], 202)
 
+    def test_a_run_that_cannot_start_leaves_the_page_free(self):
+        self.team()
+        found = self.view("digest")
+        thread = mock.Mock(**{"start.side_effect": RuntimeError("can't start new thread")})
+        with mock.patch.object(press._module(), "threading", mock.Mock(**{"Thread.return_value": thread})):
+            self.assertEqual(self.push(found, [ANA])[0], 500)
+        self.assertFalse(self.view("digest")["running"])
+        self.assertEqual((self.marks(), self.claude.runs), ({}, []))
+        self.assertEqual(self.push(found, [ANA])[1]["lines"], [f"{ANA}: drafted"])
+
     def test_a_press_of_another_shape_refuses(self):
         self.team(send="digest,handoff")
         good = {"feature": "digest", "mode": "draft", "key": self.view("digest")["key"], "ids": [ANA]}
-        for over in ({"feature": "wall"}, {"feature": ["digest"]}, {"mode": "post"}, {"mode": None}, {"key": "x"}, {"key": 5}, {"ids": []}, {"ids": ANA}, {"ids": [1]},
+        for over in ({"feature": "wall"}, {"feature": ["digest"]}, {"mode": "post"}, {"mode": None}, {"mode": ["draft"]}, {"key": "x"}, {"key": 5}, {"ids": []}, {"ids": ANA}, {"ids": [1]},
                      {"ids": [ANA, ANA]}, {"ids": [EVE]}, {"ids": [f"p{n}" for n in range(51)]}, {"item": 5}, {"text": "x"}, {"more": 1},
                      {"feature": "handoff"}, {"feature": "handoff", "item": True, "text": "x"}, {"feature": "handoff", "item": 1, "text": " \n"},
                      {"feature": "handoff", "item": 1, "text": "x" * 4001}, {"feature": "handoff", "item": 1, "text": "x", "ids": ["ticket"]}):

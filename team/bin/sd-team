@@ -37,7 +37,11 @@ def main(argv):
         print(f"sd-team: {verb}: " + ("not all was read" if failed else "nothing waits"))
         return int(failed)
     period = next(document["period"] for document in held)
-    body = (f"{count(rows, 'thing')} {'waits' if rows == 1 else 'wait'} on you" if verb == "digest" else f"{count(rows, 'pull request')} merged") + f", {count(waits, 'message')} for your press on /team."
+    if failed:
+        body = f"Not all was read: look on /team. {count(waits, 'message')} {'waits' if waits == 1 else 'wait'} for your press there."
+    else:
+        mine = f"{count(rows, 'thing')} {'waits' if rows == 1 else 'wait'} on you" if verb == "digest" else f"{count(rows, 'pull request')} merged"
+        body = f"{mine}, {count(waits, 'message')} for your press on /team."
     told = subprocess.run(["sd", "notify", "Team: what waits" if verb == "digest" else f"Team: week {period}", body, "--key", f"team:{verb}:{period}"],
                           stdin=subprocess.DEVNULL, timeout=300)
     return told.returncode or int(failed)

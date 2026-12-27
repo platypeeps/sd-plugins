@@ -15,13 +15,13 @@ from .lib import optin
 
 
 def _document(read):
-    from .lib import messages, press
+    from .lib import forge_read, messages, press
 
     given = (read.parameters.get("item") or [""])[0]
     if given and not re.fullmatch(r"[1-9][0-9]{0,11}", given):
         return 400, {"error": "item is not an item's number"}
     found = messages.build(read.connection, read.path.rsplit("/", 1)[1], int(given) if given else None)
-    return {**found, "running": press.status()["state"] == "running", "read": read.now}
+    return {**found, "running": press.status()["state"] == "running", "read": forge_read.read_at(found["feature"]) or read.now}
 
 
 def _status(read):

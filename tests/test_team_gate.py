@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import time
 from types import SimpleNamespace
+from unittest import mock
 
 from tests.team_support import ALL, ANA, BO, CY, ROSTER, SLUG, TeamCase, forge_read, login_of, messages, optin, pull
 from tests.test_pages import ROOT
@@ -133,6 +135,20 @@ class TheForgeRead(TeamCase):
         for _ in range(2):
             self.assertEqual([row["number"] for row in forge_read.read("digest", {"x": ("is:pr", False)})["x"]], [1, 2])
         self.assertEqual([("after=next" in argv) for argv in self.gh.argvs], [False, True])
+
+    def test_a_kept_answer_says_when_it_was_read(self):
+        self.team()
+        first = self.view("digest")["read"]
+        time.sleep(1.1)  # the clock counts whole seconds
+        self.assertEqual(self.view("digest")["read"], first)
+        self.assertGreater(self.view("handoff")["read"], first)
+
+    def test_a_fault_of_the_code_is_no_state_of_the_settings(self):
+        self.team()
+        self.gh.rows = lambda query: [pull(1)]
+        with mock.patch.object(messages._module(), "name", side_effect=KeyError("title")):
+            status, _, body = self.request("/api/team/digest", headers={"Cookie": self.cookie})
+        self.assertEqual(status, 500, body)
 
     def test_no_query_asks_the_forge_for_a_login(self):
         self.assertNotRegex(forge_read.QUERY, r"login|author|requestedReviewer")

@@ -159,6 +159,10 @@ class TheCommand(unittest.TestCase):
                 self.assertIn(said, done.stdout + done.stderr)
                 self.assertNotIn("notify", [call[0] for call in calls])
 
+    def test_a_notice_after_a_failed_read_says_so_and_counts_no_unread_rows(self):
+        done, calls = self.run_command("digest", docs={"digest": document(state="down", reason="gh: HTTP 502"), "kudos": document([entry("x")])})
+        self.assertEqual((done.returncode, calls[-1][2]), (1, "Not all was read: look on /team. 1 message waits for your press there."))
+
     def test_a_notice_that_did_not_go_fails_and_another_verb_is_refused(self):
         self.assertEqual(self.run_command("recap", docs={"recap": document(rows=[self.ROW])}, NOTIFY="1")[0].returncode, 1)
         for argv in ((), ("send",), ("digest", "--send")):

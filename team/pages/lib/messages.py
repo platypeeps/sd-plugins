@@ -25,6 +25,10 @@ NEEDS_AREAS = ("These are your own rows alone. Set team.areas to the areas whose
                "then nobody else is read and nothing leaves.")
 
 
+class NoItem(Exception):
+    """The item a handoff names is none the team may hand over."""
+
+
 def _now() -> datetime:
     return datetime.now().astimezone()
 
@@ -207,7 +211,7 @@ def _handoff(connection, now, people, slugs, alone, number: int | None) -> dict:
         return empty
     item = reads.item_by_id(connection, number)
     if item is None or not alone and not optin.placed(connection)(item=item):
-        raise LookupError(f"sd:{number} is no item of a team area")
+        raise NoItem(f"sd:{number} is no item of a team area")
     ref, found = tickets.ref_of(item), forge.parse_ref(item["external_id"])
     entries, ticket = [], None
     if ref and ref[0] == "jira":
@@ -257,7 +261,7 @@ def build(connection, feature: str, item: int | None = None) -> dict:
             out.update({"digest": _digest, "recap": _recap, "kudos": _kudos}[feature](connection, now, people, slugs, alone))
     except forge_read.Unread as problem:
         return {**out, "state": "down", "reason": f"The forge was not read: {problem}. What waits is not known."}
-    except LookupError as problem:
+    except NoItem as problem:
         return {**out, "state": "unset", "reason": f"{problem}."}
     out["key"] = key(out)
     return out

@@ -2,7 +2,7 @@
 
 The query asks for no login, so none can reach a page, a log or the database: whose a pull request is comes from the
 search that found it. A search that failed, that the forge cut short, or whose answer lacks a field raises `Unread`:
-the caller says "not read", never "nothing waits". The answer stays ten minutes in this process and never on disk."""
+the caller says "not read", never "nothing waits". The answer stays ten minutes in this process and never on disk; `read_at` says how old it is."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ QUERY = """query($q: String!, $n: Int!, $after: String) { search(query: $q, type
   issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { url number title
     repository { nameWithOwner } reviewDecision mergeable mergeStateStatus isDraft createdAt mergedAt
     reviews(first: 1) { totalCount } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }"""
-#: One entry per feature, `(searches, at, rows)`: another set of searches drops what the last one held, so a person who
+#: One entry per feature, `(searches, at, rows, moment)`: another set of searches drops what the last one held, so a person who
 #: left the roster is gone from memory at the next read.
 _KEPT: dict[str, tuple] = {}
 
@@ -82,11 +82,20 @@ def search(query: str, first: bool = False) -> list[dict]:
 
 def read(feature: str, searches: dict) -> dict:
     """`{name: rows}` for `searches`, `{name: (query, first)}`; `Unread` when any one has no whole answer."""
+    from sd_db import writes
+
     asked, held = tuple(sorted(searches.items())), _KEPT.get(feature)
     if held and held[0] == asked and time.monotonic() - held[1] < KEEP_SECONDS:
         return held[2]
     _KEPT.pop(feature, None)
+    moment = writes.now()
     with ThreadPoolExecutor(max_workers=4) as pool:
         rows = dict(zip(searches, pool.map(lambda each: search(*each), searches.values())))
-    _KEPT[feature] = (asked, time.monotonic(), rows)
+    _KEPT[feature] = (asked, time.monotonic(), rows, moment)
     return rows
+
+
+def read_at(feature: str) -> str:
+    """The moment the kept answer was asked for, "" for none."""
+    held = _KEPT.get(feature)
+    return held[3] if held and time.monotonic() - held[1] < KEEP_SECONDS else ""

@@ -35,13 +35,17 @@ class _Stop(Exception):
     """Nothing left the machine for this entry, and why."""
 
 
+class _Unknown(Exception):
+    """The entry may have left the machine: where to look, and why."""
+
+
 def _utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
 def _checked(payload: dict) -> dict:
     feature, mode, ids, text = (payload.get(name) for name in ("feature", "mode", "ids", "text"))
-    if set(payload) - FIELDS or feature not in optin.FEATURES or mode not in slack_message.TOOL:
+    if set(payload) - FIELDS or feature not in optin.FEATURES or mode not in tuple(slack_message.TOOL):
         raise ValueError("Name one feature and draft or send.")
     if not isinstance(payload.get("key"), str) or not re.fullmatch(r"[0-9a-f]{64}", payload["key"]):
         raise ValueError("The press holds no key of a shown batch.")
@@ -83,10 +87,11 @@ def request(payload: dict, principal: str):
             run = secrets.token_hex(8)
             for old in list(RUNS)[:max(0, len(RUNS) - KEPT + 1)]:
                 RUNS.pop(old, None)
-            RUNS[run] = {"run": run, "feature": feature, "state": "running", "failed": False, "lines": []}
+            record = {"run": run, "feature": feature, "state": "running", "failed": False, "lines": []}
             path = Path(connection.execute("PRAGMA database_list").fetchone()[2])
-            threading.Thread(target=_run, args=(path, run, asked, chosen), name=f"team press {run}", daemon=True).start()
+            threading.Thread(target=_run, args=(path, record, asked, chosen), name=f"team press {run}", daemon=True).start()
             started = True
+            RUNS[run] = record  # after the start: a run that never began would read as running for good
             return 202, {"run": run, "to": [entry["to"] for entry in chosen]}
         finally:
             if not started:
@@ -95,8 +100,7 @@ def request(payload: dict, principal: str):
     return press
 
 
-def _run(path: Path, run: str, asked: dict, chosen: list[dict]) -> None:
-    record = RUNS[run]
+def _run(path: Path, record: dict, asked: dict, chosen: list[dict]) -> None:
     try:
         from sd_db import connect
 
@@ -105,12 +109,14 @@ def _run(path: Path, run: str, asked: dict, chosen: list[dict]) -> None:
             for entry in chosen:
                 try:
                     said, failed = _one(connection, asked, entry), False
+                except _Unknown as why:
+                    said, failed = f"not known, look {why}", True
                 except _Stop as why:
                     said, failed = f"not {'posted' if entry['id'] == 'ticket' else 'sent'}: {why}", True
                 except Exception as error:  # noqa: BLE001 - one entry's failure stops no other, and is named
                     said, failed = f"not known, look there before you press again: {type(error).__name__}", True
                 record["lines"].append(f"{entry['id']}: {said}")
-                record["failed"] |= failed or said.startswith("not known")
+                record["failed"] |= failed
         finally:
             connection.close()
     except Exception as error:  # noqa: BLE001 - the run ends either way, and says why
@@ -152,7 +158,7 @@ def _one(connection, asked: dict, entry: dict) -> str:
         raise _Stop(why)
     if ended == "unknown":
         _write(connection, entry, claim, {**claim, "state": "unknown", "why": why})
-        return f"not known, look in Slack before you press again: {why}"
+        raise _Unknown(f"in Slack before you press again: {why}")
     done = "sent" if mode == "send" else "drafted"
     _write(connection, entry, claim, {**claim, "state": done})
     return done
@@ -185,7 +191,7 @@ def _comment(connection, asked: dict, entry: dict) -> str:
     try:
         hub.comment(slug, number, f"{asked['text']}\n\n<!-- sd-team:{claim['token']} -->")
     except forge.ForgeError as error:
-        return f"not known, look on the ticket before you press again: {error}"
+        raise _Unknown(f"on the ticket before you press again: {error}") from None
     _write(connection, entry, claim, {**claim, "state": "posted"})
     return "posted"
 
