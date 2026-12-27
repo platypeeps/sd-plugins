@@ -175,24 +175,31 @@ class TheStudio(unittest.TestCase):
 
 
 class TheSettings(unittest.TestCase):
+    #: What the page reads with nothing set, spelled here and not taken from the module: compared with its own
+    #: constants, a wrong address or tile there passed every test (sd:15843).
+    STUDIO, TILE = "http://127.0.0.1:8740", "work/simulator"
+
     def settings(self, **held):
         with mock.patch.object(page.writes, "read_settings", return_value=held):
             return page._settings(None)
 
     def test_unset_reads_the_studio_and_tile_the_page_names(self):
-        self.assertEqual(self.settings(), (page.STUDIO, page.TILE))
+        self.assertEqual(self.settings(), (self.STUDIO, self.TILE))
+        said = json.loads((ROOT / "mws" / "sd-plugin.json").read_text(encoding="utf-8"))["config"]
+        for key, value in (("studio", self.STUDIO), ("tile", self.TILE)):
+            self.assertTrue(said[key]["description"].endswith(f"unset is {value}"), "Settings names the same default")
 
     def test_a_studio_address_off_the_loopback_is_never_read(self):
         for named in ("http://example.test:8740", "https://127.0.0.1:8740", "http://127.0.0.1:8740@example.test",
                       "http://127.0.0.1:8740/../x", "http://198.51.100.7:8740", "file:///etc/hosts"):
             with self.subTest(studio=named):
-                self.assertEqual(self.settings(**{"mws.studio": named})[0], page.STUDIO)
+                self.assertEqual(self.settings(**{"mws.studio": named})[0], self.STUDIO)
         self.assertEqual(self.settings(**{"mws.studio": "http://localhost:8741"})[0], "http://localhost:8741")
 
     def test_a_tile_that_is_no_place_slash_name_falls_back(self):
         for named in ("work", "../x/y", "Work/Simulator", "work/simulator/extra"):
             with self.subTest(tile=named):
-                self.assertEqual(self.settings(**{"mws.tile": named})[1], page.TILE)
+                self.assertEqual(self.settings(**{"mws.tile": named})[1], self.TILE)
         self.assertEqual(self.settings(**{"mws.tile": "work/sim-2"})[1], "work/sim-2")
 
 
