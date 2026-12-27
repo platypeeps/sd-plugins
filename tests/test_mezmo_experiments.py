@@ -1157,6 +1157,23 @@ R.projects = cmd('experiment.create').fields(page)[0].options.map(x => x.value);
         # A read that answered counts as before.
         self.assertEqual(self.run_page(look)["counts"]["experiments"], 2)
 
+    def test_runs_that_do_not_read_lose_the_drafts_and_not_the_links(self):
+        """sd:15923: with the runs folder alone unread the page said the links were not read, though they were."""
+        look = "R.rows = ELS['xp-rows'].html; R.tally = ELS['xp-tally'].html; R.empty = [ELS['xp-empty'].hidden, ELS['xp-empty'].html];"
+        unread = {"runs_error": "the runs did not read: [Errno 13] Permission denied"}
+        bare = json.loads(json.dumps(self.doc))
+        for row in bare["projects"]:
+            row.pop("experiment", None)
+        out = self.run_page(look, self.answer(unread, doc=bare))
+        self.assertEqual(out["R"]["empty"], [False, "The drafts were not read: the runs did not read: [Errno 13] Permission denied. "
+                                                    "A drafted project that keeps no status brief is not listed."])
+        link = {"page": "1" * 32, "title": "Span sampling", "url": "https://example.test/one"}
+        out = self.run_page(look, self.answer({**unread, "links": {"group/gamma": link}}))
+        self.assertEqual(re.findall(r'<tr data-id="([^"]+)"', out["R"]["rows"]), ["research/alpha", "research/beta", "group/gamma"])
+        self.assertEqual(re.findall(r"<span>([^<]+)</span>", out["R"]["tally"])[-1],
+                         "drafts not read: the runs did not read: [Errno 13] Permission denied")
+        self.assertIsNone(out["counts"]["experiments"], "a drafted project may be missing, so the count stays unknown")
+
     def test_a_linked_checkout_with_no_brief_has_a_row_with_its_status_update_and_its_relink(self):
         """The Research page gave every project both actions. Here a row carries them, so a linked project keeps one."""
         link = {"page": "1" * 32, "title": "Span sampling", "url": "https://example.test/one"}
