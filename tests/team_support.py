@@ -29,7 +29,7 @@ optin, forge_read, messages, press, slack = (live("team", name) for name in ("op
 
 NOW = datetime(2026, 9, 9, 12, 0).astimezone()  # a Wednesday
 ANA, BO, CY = "ana-example", "bo-example", "cy-example"
-ALL = "digest,recap,handoff,kudos,decisions,wall,load,wins,badges,quest"
+ALL = "digest,recap,handoff,kudos,decisions,wall,load,wins,badges,quest,catalogue"
 ROSTER = "\n".join(f"login={login} features={ALL} agreed=2026-09-01 how=said yes in chat slack=U0000000{n}"
                    for n, login in enumerate((ANA, BO, CY), 1))
 SLUG = "example/app"
@@ -38,7 +38,7 @@ SLUG = "example/app"
 def pull(number, title="A change", slug=SLUG, **over):
     return {"url": f"https://github.com/{slug}/pull/{number}", "number": number, "title": title,
             "repository": {"nameWithOwner": slug}, "reviewDecision": None, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
-            "isDraft": False, "createdAt": "2026-09-01T12:00:00Z", "mergedAt": None, "reviews": {"totalCount": 0},
+            "isDraft": False, "createdAt": "2026-09-01T12:00:00Z", "mergedAt": None, "author": {"login": "me-example"}, "reviews": {"totalCount": 0, "nodes": []},
             "commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]}, **over}
 
 

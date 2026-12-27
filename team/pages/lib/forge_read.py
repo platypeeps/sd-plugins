@@ -23,6 +23,11 @@ QUERY = """query($q: String!, $n: Int!, $after: String) { search(query: $q, type
   issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { url number title
     repository { nameWithOwner } reviewDecision mergeable mergeStateStatus isDraft createdAt mergedAt
     reviews(first: 1) { totalCount } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }"""
+#: The operator's merged pulls with who reviewed each (sd:15886). `reviewed` keeps the logins of persons alone, for the
+#: caller to leave out the ones a thanks names: a login that is on no roster goes no further than that caller.
+REVIEWERS = """query($q: String!, $n: Int!, $after: String) { search(query: $q, type: ISSUE, first: $n, after: $after) {
+  issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { url number mergedAt author { login }
+    repository { nameWithOwner } reviews(first: 100) { nodes { author { __typename login } } } } } } }"""
 #: What a badge reads of a person's own pull request, and of one they reviewed (sd:15873). The second one names whom each
 #: request asked: a login that is not the person's own ends in `_reviewed`, and no caller sees it.
 _DEED = """query($q: String!, $n: Int!, $after: String%s) { search(query: $q, type: ISSUE, first: $n, after: $after) {
@@ -113,13 +118,13 @@ def _kept(feature: str, asked: tuple, make):
     return found
 
 
-def read(feature: str, searches: dict) -> dict:
+def read(feature: str, searches: dict, shape: str = QUERY, make=_pull) -> dict:
     """`{name: rows}` for `searches`, `{name: query}`; `Unread` when any one has no whole answer."""
-    def make():
+    def found():
         with ThreadPoolExecutor(max_workers=4) as pool:
-            return dict(zip(searches, pool.map(search, searches.values())))
+            return dict(zip(searches, pool.map(lambda query: search(query, shape, make), searches.values())))
 
-    return _kept(feature, tuple(sorted(searches.items())), make)
+    return _kept(feature, tuple(sorted(searches.items())), found)
 
 
 def _own(node) -> dict:
@@ -208,6 +213,25 @@ def _knows(pulls: list[dict], logins: list[str]) -> dict[str, str]:
         return found
     except (KeyError, TypeError):
         raise Unread("the forge's answer lacks a field") from None
+
+
+def _reviewers(node) -> dict:
+    """One merged pull and the logins of the persons who reviewed it, without its author and bots."""
+    # shortcut: the first 100 reviews of a pull, page through them when a later reviewer has no line.
+    try:
+        authors = [each["author"] for each in node["reviews"]["nodes"] if each["author"]]  # a deleted account has none
+        found = {each["login"].lower() for each in authors if each["__typename"] == "User"} - {node["author"]["login"].lower()}
+        if not node["url"].startswith("https://") or type(node["number"]) is not int or not isinstance(node["repository"]["nameWithOwner"], str):
+            raise TypeError("a field of another type")
+        if datetime.fromisoformat(node["mergedAt"].replace("Z", "+00:00")).tzinfo is None:
+            raise ValueError("a moment with no zone")
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise Unread("the forge's answer lacks a field") from None
+    return {**{key: node[key] for key in ("url", "number", "mergedAt", "repository")}, "reviewers": found}
+
+
+def reviewed(searches: dict) -> dict:
+    return read("reviewed", searches, REVIEWERS, _reviewers)
 
 
 def read_at(feature: str) -> str:

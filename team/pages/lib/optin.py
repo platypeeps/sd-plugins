@@ -12,13 +12,15 @@ from datetime import date
 #: The features whose press drafts or sends a message, those whose press publishes a Notion page (sd:15872), and all.
 SENDS = ("digest", "recap", "handoff", "kudos")
 PUBLISHES = ("decisions", "wall")
-FEATURES = (*SENDS, *PUBLISHES, "load", "wins", "badges", "quest")
+FEATURES = (*SENDS, *PUBLISHES, "load", "wins", "badges", "quest", "catalogue")
 #: The areas that are never the team's, whatever `team.areas` says.
 PRIVATE = frozenset({"home", "hoa", "personal"})
 ROSTER = "team.roster"
 #: The operator, as the forge's searches name them: no login of theirs is needed.
 ME = "@me"
 SLACK = re.compile(r"[UW][A-Z0-9]{6,20}")
+#: One word: the service would read a space, a second @ or a # in it as something else.
+SERVICE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 CHANNEL = re.compile(r"[CG][A-Z0-9]{6,20}")
 #: A Notion page: its id, or an address that ends with it.
 PAGE = re.compile(r"(?:https://\S*[/-])?([0-9a-fA-F]{8}-?(?:[0-9a-fA-F]{4}-?){3}[0-9a-fA-F]{12})(?:[?#]\S*)?")
@@ -35,7 +37,7 @@ def _line(text: str) -> tuple[dict, str]:
     fields = {name: value.strip() for name, value in zip(parts[1::2], parts[2::2])}
     if parts[0].strip() or len(fields) != len(parts) // 2:
         return {}, "not login=… features=… agreed=… how=…, each once"
-    if unknown := sorted(set(fields) - {"login", "features", "agreed", "how", "slack", "hide"}):
+    if unknown := sorted(set(fields) - {"login", "features", "agreed", "how", "slack", "recognition", "hide"}):
         return {}, f"unknown field {unknown[0]}"
     fields["login"] = fields.get("login", "").lower()
     if not LOGIN.fullmatch(fields["login"]):
@@ -51,10 +53,13 @@ def _line(text: str) -> tuple[dict, str]:
         return {}, "how does not say how the person agreed"
     if fields.get("slack") and not SLACK.fullmatch(fields["slack"]):
         return {}, "slack is not a member id, as U0123456789"
+    if fields.get("recognition") and not SERVICE_NAME.fullmatch(fields["recognition"]):
+        return {}, "recognition is not the person's one name in the recognition service, without @"
     if fields.get("hide", "badges") != "badges":
         return {}, "hide takes badges alone"
     # A person who hides their badges has not joined them, whatever `features` says.
-    return {"login": fields["login"], "slack": fields.get("slack", ""), "features": frozenset(names) - {fields.get("hide")}}, ""
+    return {"login": fields["login"], "slack": fields.get("slack", ""), "recognition": fields.get("recognition", ""),
+            "features": frozenset(names) - {fields.get("hide")}}, ""
 
 
 def parse(text: str) -> tuple[list[dict], list[str]]:
@@ -93,7 +98,7 @@ def on(connection, feature: str) -> bool:
 
 
 def sends(connection, feature: str) -> bool:
-    return on(connection, feature) and feature in _words(connection, "team.send")
+    return feature in SENDS and on(connection, feature) and feature in _words(connection, "team.send")
 
 
 def areas(connection) -> frozenset[str]:
@@ -132,11 +137,11 @@ def roster(connection) -> tuple[list[dict], str]:
 
 
 def people(connection, feature: str) -> list[dict]:
-    """Who `feature` may name, search and message: `{login, slack}`, the operator (`ME`) first; nobody when it is off."""
+    """Who `feature` may name, search and message: `{login, slack, recognition}`, the operator (`ME`) first; nobody when it is off."""
     if not on(connection, feature):
         return []
     others = roster(connection)[0] if areas(connection) else []
-    return [{"login": ME, "slack": ""}, *({"login": p["login"], "slack": p["slack"]} for p in others if feature in p["features"])]
+    return [{"login": ME, "slack": "", "recognition": ""}, *({key: p[key] for key in ("login", "slack", "recognition")} for p in others if feature in p["features"])]
 
 
 def placed(connection):

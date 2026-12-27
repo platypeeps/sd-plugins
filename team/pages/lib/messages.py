@@ -21,6 +21,8 @@ from . import forge_read, optin
 #: The most of a title, and of one Slack message: Slack cuts a longer one, and a cut text is not the text shown.
 TITLE, TEXT = 160, 4000
 OPEN = ("open", "unknown")
+#: A give that started and has no known end: no second press, since each one costs points.
+HELD = "held"
 NEEDS_AREAS = ("These are your own rows alone. Set team.areas to the areas whose repositories are the team's: until "
                "then nobody else is read and nothing leaves.")
 
@@ -87,12 +89,14 @@ def _entry(connection, ident: str, key: str, to: str, text: str, missing: str = 
     `none` with `why`: nothing to send, or nowhere to send it. A page published with another text than `held` is open."""
     was = mark(connection, key)
     state = was.get("state") if was else "open"
-    if state not in ("open", "drafted", "sent", "posted", "published"):
+    if state not in ("open", "drafted", "sent", "posted", "given", "published"):
         state = "unknown"
     if state == "published" and was.get("held") != held:
         state = "open"
     if state in OPEN and missing:
         state = "none"
+    if was and was.get("way") == "give" and was.get("state") != "given":
+        state, was = HELD, {**was, "why": line(was.get("why", ""), 200)}
     return {"id": ident, "to": to, "text": text, "mark": key, "was": was, "held": held, "state": state,
             "why": missing if state == "none" else (was or {}).get("why", "")}
 
@@ -205,20 +209,23 @@ def _recap(connection, now, people, slugs, alone) -> dict:
 
 
 def _kudos(connection, now, people, slugs, alone) -> dict:
-    since = (now - timedelta(days=7)).date()
+    start = now - timedelta(days=7)
+    since = start.date()  # the forge searches by day, so the first day's early merges are dropped below
     asked = {who["login"]: f"is:pr is:merged author:@me reviewed-by:{who['login']} merged:>={since.isoformat()}{scope(slugs)}"
              for who in people[1:]}
     found = forge_read.read("kudos", asked) if asked and slugs else {}
     entries = []
     for who in people[1:]:
-        for pull in sorted(found.get(who["login"], ()), key=lambda pull: pull["url"]):
-            if slug(pull).lower() in slugs:
+        for _, pull in sorted({pull["url"]: pull for pull in found.get(who["login"], ())}.items()):
+            if not pull["mergedAt"]:
+                raise forge_read.Unread("a merged pull request has no merge moment")
+            if slug(pull).lower() in slugs and datetime.fromisoformat(pull["mergedAt"].replace("Z", "+00:00")) > start:
                 ident = f"{who['login']}:{slug(pull).lower()}#{pull['number']}"
                 entries.append(_entry(connection, ident, f"team:kudos:{ident}", who["slack"],
                                       f"Thank you for the review of {name(pull)}.\n{pull['url']}",
                                       "" if who["slack"] else "their roster line has no slack id"))
     # A thanks that went is done for good: its mark stays, and the list keeps to what is still to thank for.
-    return {"period": f"since {since.isoformat()}", "rows": [], "entries": [each for each in entries if each["state"] in (*OPEN, "none")]}
+    return {"period": f"since {since.isoformat()}", "rows": [], "entries": [each for each in entries if each["state"] in (*OPEN, "none", HELD)]}
 
 
 def _note(item, notes) -> str:
@@ -263,16 +270,20 @@ def _handoff(connection, now, people, slugs, alone, number: int | None) -> dict:
 def key(document: dict) -> str:
     """What a press must send back: each entry's destination, text and watermark. A handoff's text is the operator's own
     and comes with the press."""
-    held = [document["feature"], document["period"], [[e["id"], e["to"], e["text"], e["mark"], e["was"]] for e in document["entries"]]]
+    held = [document["feature"], document["period"], [[e["id"], e["to"], e["text"], e["mark"], e["was"], *([e["give"], e["points"]] if e.get("give") else [])] for e in document["entries"]]]
     return hashlib.sha256(json.dumps(held, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def build(connection, feature: str, item: int | None = None) -> dict:
-    """One feature's document. `state` is `off`, `down` for a read that failed, `unset` and `partial` with `reason`, or `read`."""
+def build(connection, feature: str, item: int | None = None, texts: dict | None = None, job: bool = False) -> dict:
+    """One feature's document, with the operator's own `texts` for a kudos by entry id. A `job` asks no recognition service. `state` is `off`, `down` for a read that failed, `unset` and `partial` with `reason`, or `read`."""
     out = {"feature": feature, "state": "off", "reason": f"{feature} is off. Turn it on: add it to team.features.",
            "period": "", "rows": [], "entries": [], "send": False, "key": ""}
     if not optin.on(connection, feature):
         return out
+    if feature == "catalogue":
+        from . import catalogue
+
+        return {**out, "state": "read", "reason": "", **catalogue.build(connection)}
     from . import engage, rulings, work  # they read this module's texts
 
     now = _now()
@@ -287,10 +298,14 @@ def build(connection, feature: str, item: int | None = None) -> dict:
     elif not slugs:
         out.update(state="unset", reason="No registered repository is in the areas team.areas names, so none is read.")
     try:
-        if feature == "handoff":
+        if feature == "kudos":
+            from . import kudos
+
+            out.update(kudos.build(connection, now, people, slugs, alone, texts or {}, job))
+        elif feature == "handoff":
             out.update(_handoff(connection, now, people, slugs, alone, item))
         else:
-            out.update({"digest": _digest, "recap": _recap, "kudos": _kudos, "wall": work.wall, "load": work.load,
+            out.update({"digest": _digest, "recap": _recap, "wall": work.wall, "load": work.load,
                         "decisions": rulings.decisions, "wins": engage.wins, "badges": engage.badges, "quest": engage.quest}[feature](connection, now, people, slugs, alone))
     except forge_read.Unread as problem:
         return {**out, "state": "down", "reason": f"The forge was not read: {problem}. What waits is not known."}
@@ -316,5 +331,9 @@ def destination(connection, feature: str, ident: str, item: int | None) -> str:
         ref = forge.parse_ref(row["external_id"]) if row is not None and tickets.ref_of(row) else None
         ours = ref and ref[1].lower() in optin.repositories(connection, feature) and optin.placed(connection)(item=row)
         return f"github:{ref[1]}#{ref[2]}" if ours else ""
+    if feature == "kudos":
+        from . import kudos
+
+        return kudos.destination(connection, ident)
     login = ident.split(":")[0]
     return next((who["slack"] for who in optin.people(connection, feature)[1:] if who["login"] == login), "")

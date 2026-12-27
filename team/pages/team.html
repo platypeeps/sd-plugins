@@ -32,7 +32,7 @@
     <div class="sec-head"><h2 id="mine-h"></h2><p class="tally" id="mine-tally"></p></div>
     <progress id="bar" aria-labelledby="mine-tally" hidden></progress>
     <table class="ledger" aria-labelledby="mine-h" data-toolbar="toolbar">
-      <thead><tr><th scope="col">Title</th><th scope="col">Why</th><th scope="col">Since</th></tr></thead>
+      <thead><tr id="cols"></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </section>
@@ -40,6 +40,7 @@
     <div class="sec-head"><h2 id="out-h">Messages</h2><p class="tally" id="out-tally"></p></div>
     <div id="ticket"></div>
     <div id="edit" hidden><label for="text">Handoff text</label><textarea class="cap-in" id="text" rows="12" maxlength="4000"></textarea></div>
+    <div id="giving"></div>
     <ul class="msgs" id="msgs"></ul>
     <div class="acts" id="acts"></div>
   </section>

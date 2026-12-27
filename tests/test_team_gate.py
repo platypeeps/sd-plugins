@@ -164,6 +164,7 @@ class TheForgeRead(TeamCase):
         for key, names in (("features", optin.FEATURES), ("send", optin.SENDS)):
             self.assertTrue(re.fullmatch(config[key]["pattern"], ", ".join(names)))
             self.assertFalse(re.fullmatch(config[key]["pattern"], "digests"))
+        self.assertFalse(re.fullmatch(config["send"]["pattern"], "catalogue"))
         self.assertFalse(re.fullmatch(config["send"]["pattern"], "wall"))
         self.assertEqual(set(ALL.split(",")), set(optin.FEATURES))
         self.assertEqual((BO, CY), tuple(who["login"] for who in optin.parse(ROSTER)[0][1:]))

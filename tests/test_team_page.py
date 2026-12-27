@@ -72,6 +72,92 @@ class TheScript(unittest.TestCase):
                             " if (path === '/api/team/run') return [200, { run: 'r', state: 'done', lines: ['x'] }];")
         self.assertEqual((out["R"], len(out["posts"])), ({"ticked": True, "after": False}, 1))
 
+    def test_the_catalogue_names_its_columns_and_links_only_what_has_an_address(self):
+        rows = [{"what": "say <b>", "url": "https://github.com/example/tools", "why": "not measured", "since": "not known"},
+                {"what": "local", "url": "", "why": "not measured", "since": "not known"}]
+        out = self.run_page("await view('catalogue'); R.cols = ELS.cols.html; R.rows = ELS.rows.html; R.out = ELS.out.hidden; await view('digest'); R.back = ELS.cols.html;",
+                            document(feature="catalogue", rows=rows, period="", key=""))
+        self.assertEqual([re.findall(r"<th[^>]*>([^<]+)", out["R"][key]) for key in ("cols", "back")], [["Name", "Score", "Installs"], ["Title", "Why", "Since"]])
+        self.assertIn('<a href="https://github.com/example/tools" target="_blank" rel="noopener noreferrer">say &lt;b&gt;</a>', out["R"]["rows"])
+        self.assertIn('<td class="what">local</td>', out["R"]["rows"])
+        self.assertTrue(out["R"]["out"])
+        out = self.run_page("await view('catalogue'); R.rows = ELS.rows.html;", document(feature="catalogue", period="", key=""))
+        self.assertIn("No registered repository holds a plugin", out["R"]["rows"])
+
+    GIVE = {"value": "Quality <first>", "tag": "quality", "points": 10, "give": {"name": "ana.w", "service": "bonusly"}, "text": "for the review"}
+    TYPE = "const type = (n, value) => ELS.msgs.listeners.input.forEach(f => f({ target: { dataset: { own: String(n) }, value } })); const leave = async n => { ELS.msgs.listeners.change.forEach(f => f({ target: { dataset: { own: String(n) } } })); await flush(); await flush(); }; "
+
+    def test_a_give_names_the_person_value_and_points_and_is_the_one_button(self):
+        doc = document([entry(ANA, **self.GIVE), entry(BO, "held", why="HTTP 502", **self.GIVE)], feature="kudos", gives=True, send=True,
+                       giving={"month": "2026-09", "by": [{"value": "Quality first", "gives": 2, "points": 20}], "left": 75, "days": 21})
+        out = self.run_page("await view('kudos'); R.msgs = ELS.msgs.html; R.acts = ELS.acts.html; R.giving = ELS.giving.html; await press('send');", doc,
+                            "if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { state: 'done', lines: ['x'] }];")
+        rows = out["R"]["msgs"].split("<li>")[1:]
+        self.assertIn(f"{ANA}: Quality &lt;first&gt; (#quality), 10 points, to ana.w in bonusly</label>", rows[0])
+        self.assertIn(">for the review</textarea>", rows[0])
+        self.assertNotIn("checkbox", rows[1])
+        self.assertNotIn("textarea", rows[1])
+        self.assertIn("this page does not give it again", rows[1])
+        self.assertIn(">Give</button>", out["R"]["acts"])
+        self.assertNotIn("draft", out["R"]["acts"])
+        self.assertIn("Quality first, 20 points in 2. 75 points left, 21 days", out["R"]["giving"])
+        self.assertEqual(out["posts"][0][:2], ["/api/team/press", {"feature": "kudos", "mode": "send", "key": "k" * 64, "ids": [ANA], "texts": {}}])
+
+    def test_each_open_message_names_where_it_goes(self):
+        doc = document([entry(ANA, to="C00000001", value="Quality", tag="quality", points=0, give=None), entry(BO, to="U00000002"), entry("channel", to="G00000003"),
+                        entry("cy-example", "none", to="", why="no slack id"), entry("ticket", to="github:example/app#12")])
+        rows = self.run_page("await view('digest'); R.msgs = ELS.msgs.html;", doc)["R"]["msgs"].split("<li>")[1:]
+        for row, said in zip(rows, (f"{ANA}: Quality (#quality), to the Slack channel C00000001</label>", f"{BO}, to the Slack member U00000002</label>",
+                                    "The team's channel, to the Slack channel G00000003</label>", "<b>cy-example</b>", "The ticket example/app#12</label>")):
+            self.assertIn(said, row.replace("&#39;", "'"))
+
+    def test_an_edited_sentence_is_shown_again_before_a_press_takes_it(self):
+        doc = document([entry(ANA, **self.GIVE), entry(BO, **self.GIVE)], feature="kudos", gives=True, send=True)
+        out = self.run_page(self.TYPE + "await view('kudos'); tick(1, false); type(0, 'Mine'); await leave(0); R.msgs = ELS.msgs.html; await press('send');", doc,
+                            "if (path === '/api/team/preview') return [200, { ...DOC, key: 'n'.repeat(64), entries: DOC.entries.map((e, n) => n ? e : { ...e, text: 'Mine' }) }];"
+                            " if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { state: 'done', lines: ['x'] }];")
+        self.assertEqual(out["posts"][0][:2], ["/api/team/preview", {"texts": {ANA: "Mine"}}])
+        self.assertEqual(out["posts"][1][1], {"feature": "kudos", "mode": "send", "key": "n" * 64, "ids": [ANA], "texts": {ANA: "Mine"}})
+        self.assertIn(">Mine</textarea>", out["R"]["msgs"])
+
+    def test_the_box_shows_the_sentence_as_the_server_sends_it(self):
+        out = self.run_page(self.TYPE + "await view('kudos'); type(0, ' Mine,\\n  too '); await leave(0); R.msgs = ELS.msgs.html; R.acts = ELS.acts.html;"
+                            " window.PAGE_AGAIN.run(); await flush(); await flush(); R.again = ELS.msgs.html;", document([entry(ANA, **self.GIVE)], feature="kudos", gives=True, send=True),
+                            "if (path === '/api/team/preview') return [200, { ...DOC, entries: [{ ...DOC.entries[0], text: 'Mine, too' }] }];")
+        self.assertEqual([post[:2] for post in out["posts"]], [["/api/team/preview", {"texts": {ANA: " Mine,\n  too "}}]] * 2)
+        for shown in ("msgs", "again"):
+            self.assertIn(">Mine, too</textarea>", out["R"][shown])
+        self.assertNotIn(" disabled", out["R"]["acts"])
+
+    def test_a_sentence_that_does_not_preview_stops_the_press_and_stays_in_its_box(self):
+        out = self.run_page(self.TYPE + "await view('kudos'); type(0, 'Hi @bo'); await leave(0); R.said = ELS.said.textContent; R.acts = ELS.acts.html; R.msgs = ELS.msgs.html;"
+                            " await press('send');", document([entry(ANA, **self.GIVE)], feature="kudos", gives=True, send=True),
+                            "if (path === '/api/team/preview') return [400, { error: 'A sentence cannot hold @' }];")
+        self.assertEqual((out["R"]["said"], [post[0] for post in out["posts"]]), ("A sentence cannot hold @", ["/api/team/preview"]))
+        self.assertIn(" disabled", out["R"]["acts"])
+        self.assertIn(">Hi @bo</textarea>", out["R"]["msgs"])
+
+    def test_an_edited_sentence_outlives_a_look_at_another_view(self):
+        out = self.run_page(self.TYPE + "await view('kudos'); type(0, 'Mine'); await leave(0); await view('wall'); await view('kudos'); await flush();",
+                            document([entry(ANA, **self.GIVE)], feature="kudos", gives=True, send=True),
+                            "if (path === '/api/team/preview') return [200, DOC]; if (path === '/api/team/wall') return [200, { ...DOC, feature: 'wall', entries: [] }];")
+        self.assertEqual([post[1] for post in out["posts"]], [{"texts": {ANA: "Mine"}}] * 2)
+
+    def test_a_preview_that_read_nothing_says_why_and_keeps_the_sentence(self):
+        for state in ("partial", "down"):
+            out = self.run_page(self.TYPE + "await view('kudos'); type(0, 'Mine'); await leave(0); R.said = ELS.said.textContent; R.msgs = ELS.msgs.html; await press('send');",
+                                document([entry(ANA, **self.GIVE)], feature="kudos", gives=True, send=True),
+                                f"if (path === '/api/team/preview') return [200, {{ ...DOC, state: '{state}', reason: 'HTTP 502', entries: [] }}];")
+            self.assertEqual((out["R"]["said"], [post[0] for post in out["posts"]]), ("HTTP 502", ["/api/team/preview"]))
+            self.assertIn(">Mine</textarea>", out["R"]["msgs"])
+
+    def test_a_refused_give_stays_said_when_its_sentence_is_shown_again(self):
+        out = self.run_page(self.TYPE + "await view('kudos'); type(0, 'Mine'); await leave(0); await press('send'); await flush(); R.said = ELS.said.textContent;",
+                            document([entry(ANA, **self.GIVE)], feature="kudos", gives=True, send=True),
+                            "if (path === '/api/team/preview') return [200, DOC]; if (path === '/api/team/press') return [202, { run: 'r' }];"
+                            " if (path === '/api/team/run') return [200, { state: 'done', lines: ['not given: HTTP 400'] }];")
+        self.assertEqual((out["R"]["said"], [post[0] for post in out["posts"]]), ("not given: HTTP 400", ["/api/team/preview", "/api/team/press", "/api/team/preview"]))
+
     def test_send_shows_only_when_the_feature_may_send(self):
         for send in (False, True):
             out = self.run_page("await view('digest'); R.acts = ELS.acts.html;", document([entry(ANA)], send=send))
@@ -157,7 +243,7 @@ SD = """#!{python}
 import json, os, sys
 with open(os.environ["LOG"], "a") as log: log.write(json.dumps(sys.argv[1:]) + "\\n")
 if sys.argv[1] == "notify": sys.exit(int(os.environ.get("NOTIFY", "0")))
-found = json.loads(os.environ["DOCS"]).get(sys.argv[3].rsplit("/", 1)[1])
+found = json.loads(os.environ["DOCS"]).get(sys.argv[3].rsplit("/", 1)[1].split("?")[0])
 if found is None: sys.exit("sd: no answer")
 print(json.dumps(found))
 """
@@ -181,7 +267,7 @@ class TheCommand(unittest.TestCase):
                 "recap": document([entry("channel")], rows=[self.ROW], period="2026-W36")}
         done, calls = self.run_command("digest", docs=docs)
         self.assertEqual((done.returncode, calls), (0, [
-            ["plugin", "api", "/api/team/digest"], ["plugin", "api", "/api/team/kudos"],
+            ["plugin", "api", "/api/team/digest?job=1"], ["plugin", "api", "/api/team/kudos?job=1"],
             ["notify", "Team: what waits", "2 things wait on you, 2 messages for your press on /team.", "--key", "team:digest:2026-09-09"]]))
         done, calls = self.run_command("recap", docs=docs)
         self.assertEqual(calls[1:], [["notify", "Team: week 2026-W36", "1 pull request merged, 1 message for your press on /team.", "--key", "team:recap:2026-W36"]])

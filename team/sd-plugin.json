@@ -1,15 +1,15 @@
 {
   "prefix": "team",
   "name": "Team",
-  "description": "Wins, badges, a quest and a weekly recap for one contributor, on a Team page with what waits on you, your open work, reviews and rulings, a handoff note and thanks for a review. A teammate is named or gets a message only when they said yes, and a message only when you press.",
+  "description": "Wins, badges, a quest and a weekly recap for one contributor, on a Team page with what waits on you, open work, reviews, rulings, handoffs, thanks tied to a company value and a catalogue of plugins. A teammate is named or gets a message only when they said yes, and a message only when you press.",
   "bin": ["sd-team"],
   "dashboard": {
     "pages": "pages"
   },
   "config": {
     "features": {
-      "description": "The features that are on, comma-separated: digest, recap, handoff, kudos, decisions, wall, load, wins, badges, quest. Unset, the page reads nothing",
-      "pattern": "(?:digest|recap|handoff|kudos|decisions|wall|load|wins|badges|quest)(?: *, *(?:digest|recap|handoff|kudos|decisions|wall|load|wins|badges|quest))*"
+      "description": "The features that are on, comma-separated: digest, recap, handoff, kudos, decisions, wall, load, wins, badges, quest, catalogue. Unset, the page reads nothing",
+      "pattern": "(?:digest|recap|handoff|kudos|decisions|wall|load|wins|badges|quest|catalogue)(?: *, *(?:digest|recap|handoff|kudos|decisions|wall|load|wins|badges|quest|catalogue))*"
     },
     "send": {
       "description": "The features whose press may send; every other press saves a Slack draft, comma-separated",
@@ -22,6 +22,18 @@
     "channel": {
       "description": "The Slack channel id the weekly recap goes to, as C0123456789",
       "pattern": "[CG][A-Z0-9]{6,20}"
+    },
+    "recognition": {
+      "description": "The company's recognition service, for a Give on Kudos. Unset, a thanks is a Slack draft",
+      "pattern": "bonusly"
+    },
+    "recognition_url": {
+      "description": "The recognition service's address, where it is not the service's own",
+      "pattern": "(?:https://[A-Za-z0-9.-]+(?::[0-9]{2,5})?|http://127\\.0\\.0\\.1:[0-9]{2,5})(?:/[A-Za-z0-9._-]+)*"
+    },
+    "recognition_secret": {
+      "description": "The name of the secret that holds your own token for the recognition service; the SD_TEAM_RECOGNITION_TOKEN variable wins over it",
+      "pattern": "[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
     },
     "notion_page": {
       "description": "The Notion page, by id or address, that Publish writes the decision log and the wall's copy under. Everyone who can open it reads them. Unset, the page offers no Publish",

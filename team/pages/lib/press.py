@@ -8,6 +8,8 @@
     deliver   a draft, a message or a comment     `not` puts the old mark back;       as above; a comment's token is
               outside this machine                `unknown` keeps the claim           looked for before a second post
     finish    the mark: drafted, sent, posted     the claim stays                     as above
+    give      `giving`, then a recognition with   a refusal puts the old mark back    none on this page: the operator
+              points in the service, then `given` and a lost answer keeps the claim   looks in the service (`_give`)
 
 A Publish press (sd:15872) claims and finishes in the same way, `publishing` to `published`; `notion.py` holds its steps.
 
@@ -22,7 +24,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import messages, notion, optin, slack_message
+from . import kudos, messages, notion, optin, recognition, slack_message
 
 #: One run at a time, in this process: held from the check until the last message ended.
 _BUSY = threading.Lock()
@@ -30,11 +32,15 @@ _BUSY = threading.Lock()
 RUNS: dict[str, dict] = {}
 KEPT = 20
 MOST = 50
-FIELDS = {"feature", "mode", "key", "ids", "item", "text"}
+FIELDS = {"feature", "mode", "key", "ids", "item", "text", "texts"}
 
 
 class _Stop(Exception):
     """Nothing left the machine for this entry, and why."""
+
+
+class _End(_Stop):
+    """Nothing left for this entry, and nothing would for the rest."""
 
 
 class _Unknown(Exception):
@@ -55,6 +61,9 @@ def _checked(payload: dict) -> dict:
     if (not isinstance(ids, list) or not 0 < len(ids) <= MOST or not all(isinstance(each, str) for each in ids)
             or len(set(ids)) != len(ids)):
         raise ValueError(f"Name between 1 and {MOST} messages, each once.")
+    texts = _texts(payload)
+    if texts and feature != "kudos":
+        raise ValueError("Only a kudos takes a sentence of yours.")
     handoff = feature == "handoff"
     if handoff != (type(payload.get("item")) is int and payload["item"] > 0) or handoff != isinstance(text, str):
         raise ValueError("A handoff names its item and its text, and no other message does.")
@@ -66,7 +75,22 @@ def _checked(payload: dict) -> dict:
             raise ValueError("A handoff goes to its ticket and one person at most.")
         if mode == "draft" and "ticket" in ids:
             raise ValueError("A ticket takes a comment, not a draft: press Send, or skip it.")
-    return {**payload, "text": text}
+    return {**payload, "text": text, "texts": texts}
+
+
+def _texts(payload: dict) -> dict:
+    texts = payload.get("texts", {})
+    if not isinstance(texts, dict) or len(texts) > MOST or not all(isinstance(text, str) for text in texts.values()):
+        raise ValueError("The sentences are not one text for each suggestion.")
+    return texts
+
+
+def preview(payload: dict):
+    """The Kudos document with the operator's sentences in it, whose key covers each one. It writes nothing."""
+    texts = _texts(payload)
+    if set(payload) - {"texts"}:
+        raise ValueError("A preview holds sentences alone.")
+    return lambda connection: messages.build(connection, "kudos", None, texts)
 
 
 def request(payload: dict, principal: str):
@@ -80,13 +104,20 @@ def request(payload: dict, principal: str):
             feature = asked["feature"]
             if asked["mode"] == "send" and not optin.sends(connection, feature):
                 raise ValueError(f"team.send does not hold {feature}: this press can only draft.")
-            shown = messages.build(connection, feature, asked.get("item"))
+            shown = messages.build(connection, feature, asked.get("item"), asked["texts"])
             if shown["key"] != asked["key"]:
                 return 409, {"error": "The messages changed since the page showed them. Read them again, then press."}
             entries = {entry["id"]: entry for entry in shown["entries"] if messages.pressable(feature, entry)}
             if not set(asked["ids"]) <= set(entries):
                 raise ValueError("The press names a message that is not open.")
             chosen = [entries[ident] for ident in asked["ids"]]
+            if shown.get("gives") and asked["mode"] != "send" or asked["mode"] == "send" and not shown["send"]:
+                raise ValueError("This batch is given in the service, not drafted." if shown.get("gives") else "This batch can only be drafted.")
+            if shown.get("gives"):
+                left, points = shown["giving"]["left"], sum(entry["points"] for entry in chosen)
+                if left is None or points > left:
+                    return 409, {"error": f"This batch gives {points} points and you have {'an allowance the service did not name' if left is None else f'{left} left'}. "
+                                          "Skip some, then press again."}
             run = secrets.token_hex(8)
             for old in list(RUNS)[:max(0, len(RUNS) - KEPT + 1)]:
                 RUNS.pop(old, None)
@@ -95,7 +126,7 @@ def request(payload: dict, principal: str):
             threading.Thread(target=_run, args=(path, record, asked, chosen), name=f"team press {run}", daemon=True).start()
             started = True
             RUNS[run] = record  # after the start: a run that never began would read as running for good
-            return 202, {"run": run, "to": [entry["to"] for entry in chosen]}
+            return 202, {"run": run, "to": [entry["to"] + (f" #{entry['tag']} +{entry['points']}" if entry.get("give") else "") for entry in chosen]}
         finally:
             if not started:
                 _BUSY.release()
@@ -109,17 +140,22 @@ def _run(path: Path, record: dict, asked: dict, chosen: list[dict]) -> None:
 
         connection = connect(path)
         try:
-            for entry in chosen:
+            for at, entry in enumerate(chosen, 1):
+                ended = False
                 try:
                     said, failed = _one(connection, asked, entry), False
                 except _Unknown as why:
                     said, failed = f"not known, look {why}", True
                 except _Stop as why:
-                    said, failed = f"not {'posted' if entry['id'] == 'ticket' else 'published' if asked['mode'] == 'publish' else 'sent'}: {why}", True
+                    said, failed = f"not {'posted' if entry['id'] == 'ticket' else 'given' if entry.get('give') else 'published' if asked['mode'] == 'publish' else 'sent'}: {why}", True
+                    ended = isinstance(why, _End)
                 except Exception as error:  # noqa: BLE001 - one entry's failure stops no other, and is named
                     said, failed = f"not known, look there before you press again: {type(error).__name__}", True
                 record["lines"].append(f"{entry['id']}: {said}")
                 record["failed"] |= failed
+                if ended:
+                    record["lines"] += [f"{rest['id']}: not tried" for rest in chosen[at:]]
+                    break
         finally:
             connection.close()
     except Exception as error:  # noqa: BLE001 - the run ends either way, and says why
@@ -149,6 +185,8 @@ def _one(connection, asked: dict, entry: dict) -> str:
     feature, mode = asked["feature"], asked["mode"]
     if mode == "send" and not optin.sends(connection, feature):
         raise _Stop("sending was turned off")
+    if entry.get("give"):
+        return _give(connection, entry)
     new = _questions(connection, entry["id"]) if feature == "decisions" else 0  # before the check: it can take minutes
     if not entry["to"] or messages.destination(connection, feature, entry["id"], asked.get("item")) != entry["to"]:
         raise _Stop("its destination changed after the press")
@@ -174,6 +212,29 @@ def _one(connection, asked: dict, entry: dict) -> str:
     done = "sent" if mode == "send" else "drafted"
     _write(connection, entry, claim, {**claim, "state": done})
     return done
+
+
+def _give(connection, entry: dict) -> str:
+    """Give one recognition. Its claim says `giving` first, and nothing presses over it: a give costs points."""
+    give = entry["give"]
+    try:
+        service, now = recognition.service(connection), kudos.terms(connection, entry["id"])
+    except recognition.Refused as why:
+        raise _Stop(str(why)) from None
+    if now != give:
+        raise _Stop("its person, value, points or service changed after the press")
+    claim = {"state": "giving", "way": "give", "at": _utc().isoformat(), "tag": give["tag"], "points": entry["points"]}
+    _write(connection, entry, entry["was"], claim)
+    try:
+        made = recognition.give(service, give["name"], entry["points"], give["tag"], entry["text"])
+    except recognition.Refused as why:
+        _write(connection, entry, claim, entry["was"])
+        raise (_End if isinstance(why, recognition.BadToken) else _Stop)(str(why)) from None
+    except recognition.Silent as why:
+        _write(connection, entry, claim, {**claim, "state": "unknown", "why": str(why)})
+        raise _Unknown(f"in the service, since this page does not give it again: {why}") from None
+    _write(connection, entry, claim, {**claim, "state": "given", "id": made})
+    return f"given, {entry['points']} points for #{give['tag']}, {made}"
 
 
 def _questions(connection, project: str) -> int:
