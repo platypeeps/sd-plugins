@@ -4,7 +4,7 @@
 // 2026-12-24); one you answered maybe says Maybe. Every value is escaped through markup.js's html`…`; a link is the server's
 // own https one. The document names the calendars that were not read (`unread`, with the core's `state` and `reason`,
 // which the reader draws): an empty agenda says "No event" only for a calendar that was read, a picked area whose
-// calendar was not read says so and shows no tally, and All areas' tally names what is missing (sd:15830). The Range segment
+// calendar was not read says so and shows no tally, and All areas' tally names what is missing (sd:15830). The Range dropdown
 // reads 1 day (today), 7 days or 30; the address holds it as ?range=, and 7 days is no key (sd:15969). Nothing here writes.
 window.PAGE_AREAS = true;
 window.PAGE_FILTER = { '': 'events' };
@@ -15,7 +15,9 @@ window.PAGE_FILTER = { '': 'events' };
   const RANGES = { '24h': 1, '7d': 7, '30d': 30 }, DEFAULT = '7d'; // calendar.py's
   let range = DEFAULT;
   const inDays = n => n === 1 ? '1 day' : `${n} days`;
-  const drawRange = () => put($('range'), window.shell.list.fseg('range', 'Range', Object.keys(RANGES).map(v => ({ v, label: inDays(RANGES[v]), pressed: v === range }))));
+  // The core's one date range (sd:15980); a core older than it has no `range`, and draws the segment as before.
+  const drawRange = () => { const L = window.shell.list, words = Object.keys(RANGES);
+    put($('range'), L.range ? L.range('range', words, range) : L.fseg('range', 'Range', words.map(v => ({ v, label: inDays(RANGES[v]), pressed: v === range })))); };
   const areaName = id => window.shell.view.areas().find(a => a.id === id)?.label || id;
   const dayOf = r => new Date(r.all_day ? `${r.start}T00:00:00` : r.start);
   const ok = d => !Number.isNaN(d.getTime()); // a value that is no date throws in a formatter: such a row says so (sd:15830)
@@ -51,12 +53,16 @@ window.PAGE_FILTER = { '': 'events' };
     const asked = new URLSearchParams(location.search).get('range');
     range = Object.hasOwn(RANGES, asked) ? asked : DEFAULT;
     drawRange();
-    $('range').addEventListener('click', e => {
-      const v = e.target.closest('[data-f="range"]')?.dataset.v; if (!v || v === range) return;
-      range = v; drawRange(); $('range').querySelector('[aria-pressed="true"]')?.focus();
+    const setRange = v => {
+      range = v; drawRange();
       const p = new URLSearchParams(location.search);
       if (range === DEFAULT) p.delete('range'); else p.set('range', range);
       window.shell.url(p); reader.load();
+    };
+    $('range').addEventListener('change', e => { const P = { range }; window.shell.list.pickChange(e, P, () => setRange(P.range)); });
+    $('range').addEventListener('click', e => { // the older core's segment
+      const v = e.target.closest('[data-f="range"]')?.dataset.v; if (!v || v === range) return;
+      setRange(v); $('range').querySelector('[aria-pressed="true"]')?.focus();
     });
     reader = window.shell.read({ source: () => `/api/calendar/agenda${range === DEFAULT ? '' : `?range=${range}`}`, what: 'the calendars',
       adopt: doc => { DOC = doc; ROWS = doc.rows || []; document.body.dataset.observed = doc.read;
