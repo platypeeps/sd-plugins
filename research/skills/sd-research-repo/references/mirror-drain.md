@@ -3,8 +3,10 @@
 Step 8 of the sd-research-repo workflow, for a document that publishes outward.
 
 For a document carrying a `notion=` or `drive=` key, `render` left a request
-in `~/.claude/pending-mirror-syncs/`. Drain it: read each JSON file, mirror
-the request's `content` to the container the request names — through the Notion
+in `~/.claude/pending-mirror-syncs/`. Read each JSON file first. A request
+with a `hold` field is not drained: report its `hold` text and leave the file,
+as it may show a team page's readers a local path. The next render that is
+queued replaces it. Drain each other one: mirror the request's `content` to the container the request names — through the Notion
 connector for `destination: notion`, the Google Workspace connector for
 `destination: drive` — in the shape `references/conventions.md` gives.
 A request that names an existing page or file updates that one. A request

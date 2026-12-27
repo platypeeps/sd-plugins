@@ -31,6 +31,7 @@ from sd_research_publish_delivery import (
 )
 from sd_research_publish_images import notion_diagram, prune_images, render_png
 from sd_research_publish_targets import (
+    TRASH,
     carried_identity,
     delivered_url,
     load_record,
@@ -324,7 +325,8 @@ def enqueue(repo: Path, docs: list[dict[str, Any]],
                     continue
                 failed = drawn(request)
                 if failed:
-                    reports.append("mirror: %s: %s; not queued" % (out, failed))
+                    reports.append("mirror: %s: %s: %s; not queued" % (out, NOT_WRITTEN, failed))
+                    reports += ["mirror: %s: %s" % (out, line) for line in hold_pending(request, path)]
                     continue
                 write_request(path, request, digest)
                 reports += record_queued(name, dict(
@@ -362,9 +364,7 @@ def team_refusal(repo: Path, cfg: dict[str, Any], request: dict[str, Any], pendi
     every text the page shows (`shown`) is held to the same rule here. Refused, not rewritten: only the
     writer knows what the reader gets in its place. The line is the source's
     own, as the request's text has its soft wraps joined. A pending team
-    request of the document that holds one too is named and stays, as
-    `stale_requests` leaves one: a deletion could race a drain. So is one
-    whose diagram holds one, or whose diagram cannot be checked.
+    request of the document that holds one too is held (`hold_pending`).
     """
     found = local_path(shown(request)) if request.get("scope") == "team" else None
     if not found:
@@ -375,20 +375,48 @@ def team_refusal(repo: Path, cfg: dict[str, Any], request: dict[str, Any], pendi
     at = local_path(cfg["content"] if brief else source_text(repo / src))
     where = "%s line %d" % (request["source"] if brief else src, at[0]) if at else "the title or the diagram of %s" % (
         request["source"] if brief else src)
-    lines = ["not queued: %s holds %s, %s. Name the file by its path in the repository" % (where, (at or found)[1], TEAM_REFUSED)]
+    return ["not queued: %s holds %s, %s. Name the file by its path in the repository" % (where, (at or found)[1], TEAM_REFUSED)] + hold_pending(request, pending)
+
+
+def hold_pending(request: dict[str, Any], pending: Path) -> list[str]:
+    """Mark the pending team request that `request` was to replace and did not, and say so (sd:15891).
+
+    `hold` names why: it shows readers a local path, or a diagram whose labels nothing here can read. `upload` sends
+    no image of a held request, so every drain leaves one with a diagram; one with text alone is safe only from a
+    drain that reads the mark, so its line still asks for the deletion. Marked, not deleted: a deletion could race a
+    drain. The next request written in its place carries no mark. A trash request publishes nothing, so none is held.
+    """
+    if not pending.exists():
+        return []
+    by_hand = "Delete it by hand with no drain running"
     held = load_record(pending)
-    if held.get("scope") == "team":
-        # A written request keeps its diagram's image and not the labels drawn in it (`drawn`). The same image as this
-        # request's has this request's labels; any other one was drawn from labels nothing here can read.
-        was, now = (r.get("image") if isinstance(r.get("image"), dict) else {} for r in (held, request))
-        same = bool(was) and was.get("sha256") == now.get("sha256")
-        if local_path(shown(held)) or (same and local_path(str(now.get("svg") or ""))):
-            lines.append("the pending request %s holds one too, and a drain would publish it. "
-                         "Delete it by hand with no drain running" % pending)
-        elif was and not same:
-            lines.append("the pending request %s holds an earlier diagram whose labels were not read, and a drain "
-                         "would publish it. Delete it by hand with no drain running" % pending)
-    return lines
+    if not held:
+        return ["the pending request %s does not read, so what a drain would publish is not known. %s" % (pending, by_hand)]
+    if held.get("scope") != "team" or held.get("action") == TRASH:
+        return []
+    # A written request keeps its diagram's image and not the labels drawn in it (`drawn`). The same image as this
+    # request's has this request's labels; any other one was drawn from labels nothing here can read.
+    was, now = (r.get("image") if isinstance(r.get("image"), dict) else {} for r in (held, request))
+    same = bool(was) and was.get("sha256") == now.get("sha256")
+    found = local_path(shown(held)) or (local_path(str(now.get("svg") or "")) if same else None)
+    if found:
+        why = "holds %s, which a team page shows to readers" % found[1]
+    elif was and not same:
+        why = "holds an earlier diagram whose labels were not read"
+    else:
+        why = str(held.get("hold") or "")
+    if not why:
+        return []
+    line = "the pending request %s %s" % (pending, why)
+    if ENVIRON.get(MIRROR_DRY_RUN):
+        return ["%s; a render would mark it `hold` (%s)" % (line, MIRROR_DRY_RUN)]
+    try:
+        write_request(pending, {**held, "hold": why}, str(held.get("fingerprint") or ""))
+    except OSError as problem:
+        return ["%s. It could not be marked `hold` (%s), so a drain would publish it. %s" % (line, problem.strerror or problem, by_hand)]
+    if not was:
+        return ["%s. It is marked `hold`, but a drain that does not read the mark would publish it. %s" % (line, by_hand)]
+    return ["%s. It is marked `hold`: a drain leaves it, and the next render that is queued replaces it" % line]
 
 
 def wanted_targets(docs: list[dict[str, Any]], home: Path, channels: dict[str, dict[str, str]] | None
@@ -429,8 +457,11 @@ def drawn(request: dict[str, Any]) -> str:
     image = request.get("image")
     if not image:
         return ""
-    svg, png = image.pop("svg"), Path(image["path"])
-    return "" if png.is_file() else render_png(svg, png)
+    png = Path(image["path"])
+    failed = "" if png.is_file() else render_png(image["svg"], png)
+    if not failed:  # a failed one keeps its labels for `hold_pending`
+        del image["svg"]
+    return failed
 
 
 def write_request(path: Path, request: dict[str, Any], digest: str) -> None:

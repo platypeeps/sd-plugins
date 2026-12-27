@@ -2204,22 +2204,82 @@ class SourceUrlTests(Fixture):
         self.assertEqual([line.split(" -> ")[0] for line in self.said(self.TEAM)], ["mirror: queued a"])
         self.assertIn("/opt/tools/bin/x", json.loads((PUBLISH.QUEUE / self.NAME).read_text())["content"])
 
-    def test_a_refused_team_page_names_a_pending_request_that_holds_one_too(self) -> None:
+    HELD = ". It is marked `hold`: a drain leaves it, and the next render that is queued replaces it"
+
+    def test_a_refused_team_page_holds_a_pending_request_that_holds_one_too(self) -> None:
         """A request queued before the refusal existed still holds the path,
-        and the next drain would publish it. It is named and stays, as a
-        request for a channel the repo left stays: a deletion could race a
-        drain. A pending private request is not named."""
+        and the next drain would publish it. It is named, marked and stays
+        (sd:15891): a deletion could race a drain. A pending private request
+        is not named."""
         (self.repo / "10-x" / "a.md").write_text("# A\n\nSee /Users/example/x.\n", encoding="utf-8")
         pending = PUBLISH.QUEUE / self.NAME
         pending.parent.mkdir(parents=True, exist_ok=True)
         for scope, named in (("team", True), ("private", False)):
             with self.subTest(scope=scope):
-                pending.write_text(json.dumps({"repo": str(self.repo), "scope": scope, "destination": "notion",
-                                               "content": "See /Users/example/x."}), encoding="utf-8")
-                also = ("mirror: a: the pending request %s holds one too, and a drain would publish it. "
-                        "Delete it by hand with no drain running" % pending)
+                was = {"repo": str(self.repo), "scope": scope, "destination": "notion",
+                       "content": "See /Users/example/x.", "page": "p1", "fingerprint": "f1"}
+                pending.write_text(json.dumps(was), encoding="utf-8")
+                why = "holds a home-folder path, which a team page shows to readers"
+                also = ("mirror: a: the pending request %s %s. It is marked `hold`, but a drain that does not read the mark "
+                        "would publish it. Delete it by hand with no drain running" % (pending, why))
                 self.assertEqual(self.said(self.TEAM), [self.REFUSED % (3, "a home-folder path")] + [also] * named)
-                self.assertTrue(pending.exists())
+                self.assertEqual(json.loads(pending.read_text()), {**was, "hold": why} if named else was)
+
+    def test_a_held_request_is_replaced_by_the_next_render_that_passes(self) -> None:
+        """sd:15891: the mark is on the request, so the render that replaces it takes the mark with it, and keeps
+        the page id a drain recorded. The same text as the held one is queued again, never "already queued"."""
+        source, pending = self.repo / "10-x" / "a.md", PUBLISH.QUEUE / self.NAME
+        source.write_text("# A\n\nClean.\n", encoding="utf-8")
+        PUBLISH.enqueue(self.repo, self.TEAM)
+        clean = json.loads(pending.read_text())
+        self.assertNotIn("hold", clean)
+        pending.write_text(json.dumps({**clean, "page": "p1", "hold": "holds a home-folder path"}), encoding="utf-8")
+        said = [line for line in PUBLISH.enqueue(self.repo, self.TEAM) if line.startswith("mirror: ")]
+        self.assertEqual(len(said), 1)
+        self.assertTrue(said[0].startswith("mirror: queued a -> "), said)
+        self.assertEqual(json.loads(pending.read_text()), {**clean, "page": "p1"})
+
+    def test_a_hold_that_cannot_be_written_or_read_is_named_and_never_said_to_hold(self) -> None:
+        """Failures: a pending request that does not read is unknown, and a mark that does not land holds nothing."""
+        (self.repo / "10-x" / "a.md").write_text("# A\n\nSee /Users/example/x.\n", encoding="utf-8")
+        pending = PUBLISH.QUEUE / self.NAME
+        pending.parent.mkdir(parents=True, exist_ok=True)
+        pending.write_text("{not json", encoding="utf-8")
+        self.assertEqual(self.said(self.TEAM)[1:], [
+            "mirror: a: the pending request %s does not read, so what a drain would publish is not known. "
+            "Delete it by hand with no drain running" % pending])
+        self.assertEqual(pending.read_text(), "{not json")
+        was = json.dumps({"repo": str(self.repo), "scope": "team", "destination": "notion", "content": "See /Users/example/x."})
+        pending.write_text(was, encoding="utf-8")
+        with patch_family(PUBLISH, "write_request", unittest.mock.Mock(side_effect=OSError(28, "No space left on device"))):
+            [_, line] = self.said(self.TEAM)
+        self.assertIn("could not be marked `hold` (No space left on device), so a drain would publish it. Delete it by hand", line)
+        self.assertEqual(pending.read_text(), was)
+
+    def test_a_dry_run_marks_no_request(self) -> None:
+        (self.repo / "10-x" / "a.md").write_text("# A\n\nSee /Users/example/x.\n", encoding="utf-8")
+        pending = PUBLISH.QUEUE / self.NAME
+        pending.parent.mkdir(parents=True, exist_ok=True)
+        was = json.dumps({"repo": str(self.repo), "scope": "team", "destination": "notion", "content": "See /Users/example/x."})
+        pending.write_text(was, encoding="utf-8")
+        with unittest.mock.patch.dict(PUBLISH.ENVIRON, {PUBLISH.MIRROR_DRY_RUN: "1"}):
+            [_, line] = self.said(self.TEAM)
+        self.assertTrue(line.endswith("; a render would mark it `hold` (SD_MIRROR_DRY_RUN)"), line)
+        self.assertEqual(pending.read_text(), was)
+
+    def test_a_trash_request_carries_no_hold_and_is_never_held(self) -> None:
+        """An untick replaces a held request with one that publishes nothing: a hold on it would keep the copy up."""
+        (self.repo / "10-x" / "a.md").write_text("# A\n\nSee /Users/example/x.\n", encoding="utf-8")
+        pending = PUBLISH.QUEUE / self.NAME
+        pending.parent.mkdir(parents=True, exist_ok=True)
+        pending.write_text(json.dumps({"repo": str(self.repo), "scope": "team", "destination": "notion", "document": "a",
+                                       "title": "In /Users/example/x", "content": "x", "hold": "why"}), encoding="utf-8")
+        state, said = PUBLISH.enqueue_trash(self.repo, "a", "notion", designated="p1")
+        self.assertEqual(state, "queued", said)
+        trash = json.loads(pending.read_text())
+        self.assertNotIn("hold", trash)
+        self.assertEqual(self.said(self.TEAM), [self.REFUSED % (3, "a home-folder path")])
+        self.assertEqual(json.loads(pending.read_text()), trash)
 
     def test_the_path_is_repo_relative_and_quoted(self) -> None:
         (self.repo / "10-x" / "a b.md").write_text("# B\n", encoding="utf-8")
@@ -3593,7 +3653,7 @@ class ArchifyImageTests(ReceiptFixture):
         PUBLISH.enqueue(self.repo, team)
         self.assertEqual(self.request()["scope"], "team")
 
-    def test_a_refused_diagram_names_the_pending_request_that_holds_its_image(self) -> None:
+    def test_a_refused_diagram_holds_the_pending_request_that_holds_its_image(self) -> None:
         """Closing review of sd:15830: a request queued before the check keeps
         the image and its caption, and not the labels drawn in the image. A
         path in a label refused the source and missed the pending copy, which
@@ -3611,17 +3671,18 @@ class ArchifyImageTests(ReceiptFixture):
         legacy = self.request()
         self.assertNotIn("svg", legacy["image"])
         self.assertNotIn("/home/example", json.dumps(legacy))
-        cases = ((legacy["image"], "holds one too, and a drain would publish it"),
-                 (dict(legacy["image"], sha256="0" * 64), "holds an earlier diagram whose labels were not read, and a drain would publish it"),
+        cases = ((legacy["image"], "holds a home-folder path, which a team page shows to readers"),
+                 (dict(legacy["image"], sha256="0" * 64), "holds an earlier diagram whose labels were not read"),
                  (None, ""))
         for image, also in cases:
             with self.subTest(also=also):
                 held = dict(legacy, scope="team", image=image) if image else {k: v for k, v in legacy.items() if k != "image"} | {"scope": "team"}
                 pending.write_text(json.dumps(held), encoding="utf-8")
                 said = [line for line in PUBLISH.enqueue(self.repo, team) if line.startswith("mirror: ")]
-                named = ["mirror: a: the pending request %s %s. Delete it by hand with no drain running" % (pending, also)] if also else []
+                named = ["mirror: a: the pending request %s %s%s" % (pending, also, SourceUrlTests.HELD)] if also else []
                 self.assertEqual(said, [refused] + named)
-                self.assertEqual(json.loads(pending.read_text()), held, "the pending request stays as it was")
+                self.assertEqual(json.loads(pending.read_text()), {**held, "hold": also} if also else held,
+                                 "the pending request stays, and one that may show a path is marked")
 
     def test_a_notion_request_carries_the_image_in_place_of_both_diagrams(self) -> None:
         self.source(ARCHIFY)
@@ -3684,6 +3745,33 @@ class ArchifyImageTests(ReceiptFixture):
         self.assertFalse((PUBLISH.QUEUE / self.NAME).exists())
         self.assertTrue(any("no Chrome found" in line and "not queued" in line for line in reports), reports)
         self.assertFalse(PUBLISH.images().exists() and list(PUBLISH.images().iterdir()))
+        clean = {k: v for k, v in os.environ.items() if k not in ("SD_RESEARCH_TRIGGER", "GIT_EXEC_PATH")}
+        with unittest.mock.patch.dict(os.environ, clean, clear=True):
+            self.assertEqual(PUBLISH.exit_status(reports), 1, "a publish by hand that queued no request says so")
+
+    def test_a_failed_render_holds_the_older_team_request_it_would_have_replaced(self) -> None:
+        """sd:15891: the older request stayed for the next drain, unnamed, with a diagram whose labels nothing here
+        reads. One whose diagram is the new one's was read just now: it is held for a path in it alone."""
+        team = [dict(src="10-x/a.md", out="a", title="A", notion=dict(team=True))]
+        self.source(ARCHIFY)
+        PUBLISH.enqueue(self.repo, team)
+        pending, old = PUBLISH.QUEUE / self.NAME, self.request()
+        self.assertEqual(old["scope"], "team")
+        no_chrome = "mirror: a: the request was not written: no Chrome found; not queued"
+        for label, source, image, also in (
+                ("earlier", ARCHIFY.replace('height="20"/>', 'height="10"/>'), old["image"], "holds an earlier diagram whose labels were not read"),
+                ("same", ARCHIFY + "\nMore.\n", old["image"], ""), ("none", ARCHIFY + "\nMore.\n", None, "")):
+            with self.subTest(label):
+                was = dict(old, image=image) if image else {k: v for k, v in old.items() if k != "image"}
+                pending.write_text(json.dumps(was), encoding="utf-8")
+                for png in PUBLISH.images().glob("*.png"):
+                    png.unlink()
+                self.source(source)
+                with patch_family(PUBLISH, "render_png", lambda svg, png: "no Chrome found"):
+                    said = [line for line in PUBLISH.enqueue(self.repo, team) if line.startswith("mirror: ")]
+                named = ["mirror: a: the pending request %s %s%s" % (pending, also, SourceUrlTests.HELD)] if also else []
+                self.assertEqual(said, [no_chrome] + named)
+                self.assertEqual(self.request(), {**was, "hold": also} if also else was)
 
     def test_a_dry_run_renders_nothing(self) -> None:
         self.source(ARCHIFY)
@@ -3780,6 +3868,15 @@ class UploadTests(ArchifyImageTests):
                 status, said = PUBLISH.upload_image(self.NAME, self.URL, "Bearer t0k", opener=urlopen)
                 self.assertEqual(status, 1, said)
                 self.assertIn("did not confirm", said)
+
+    def test_upload_sends_no_image_of_a_held_request(self) -> None:
+        """sd:15891: the diagram is what the hold could not check, and `upload` is the one way it leaves the machine."""
+        self.queued()
+        (PUBLISH.QUEUE / self.NAME).write_text(json.dumps({**self.request(), "hold": "holds an earlier diagram"}), encoding="utf-8")
+        sent, urlopen = self.opener(self.uploaded())
+        status, said = PUBLISH.upload_image(self.NAME, self.URL, "Bearer t0k", opener=urlopen)
+        self.assertEqual((status, sent), (2, []))
+        self.assertEqual(said, "upload: %s is held, as it holds an earlier diagram; nothing sent" % self.NAME)
 
     def test_upload_refuses_a_url_off_notion(self) -> None:
         self.queued()
