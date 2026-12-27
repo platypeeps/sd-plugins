@@ -120,6 +120,15 @@ class TheScript(unittest.TestCase):
         self.assertEqual(out["posts"][1][1], {"feature": "kudos", "mode": "send", "key": "n" * 64, "ids": [ANA], "texts": {ANA: "Mine"}})
         self.assertIn(">Mine</textarea>", out["R"]["msgs"])
 
+    def test_the_box_shows_the_sentence_as_the_server_sends_it(self):
+        out = self.run_page(self.TYPE + "await view('kudos'); type(0, ' Mine,\\n  too '); await leave(0); R.msgs = ELS.msgs.html; R.acts = ELS.acts.html;"
+                            " window.PAGE_AGAIN.run(); await flush(); await flush(); R.again = ELS.msgs.html;", document([entry(ANA, **self.GIVE)], feature="kudos", gives=True, send=True),
+                            "if (path === '/api/team/preview') return [200, { ...DOC, entries: [{ ...DOC.entries[0], text: 'Mine, too' }] }];")
+        self.assertEqual([post[:2] for post in out["posts"]], [["/api/team/preview", {"texts": {ANA: " Mine,\n  too "}}]] * 2)
+        for shown in ("msgs", "again"):
+            self.assertIn(">Mine, too</textarea>", out["R"][shown])
+        self.assertNotIn(" disabled", out["R"]["acts"])
+
     def test_a_sentence_that_does_not_preview_stops_the_press_and_stays_in_its_box(self):
         out = self.run_page(self.TYPE + "await view('kudos'); type(0, 'Hi @bo'); await leave(0); R.said = ELS.said.textContent; R.acts = ELS.acts.html; R.msgs = ELS.msgs.html;"
                             " await press('send');", document([entry(ANA, **self.GIVE)], feature="kudos", gives=True, send=True),

@@ -45,7 +45,7 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'recap'
       ? html`<label><input type="checkbox" data-n="${String(n)}"${ticked(e) ? html` checked` : ''}${busy ? html` disabled` : ''}> ${who(e)}${goes(e)}</label>` : html`<p><b>${who(e)}</b></p>`}
       ${e.state === 'held' ? html`<p class="why">It may have been given already${e.why ? `: ${e.why}` : ''}. Look in the recognition service: this page does not give it again.</p>` : e.state === 'unknown' ? html`<p class="why">It may have gone already${e.why ? `: ${e.why}` : ''}. Look ${e.id === 'ticket' ? 'on the ticket' : 'in Slack'} before you tick it again.</p>`
         : e.state === 'none' ? html`<p class="why">Not offered: ${e.why}.</p>` : SAID[e.state] ? html`<p class="why">${SAID[e.state]}.</p>` : ''}
-      ${e.tag && open(e) ? html`<label for="own-${String(n)}">Your sentence, one line. Empty it to get the built one back.</label><textarea class="cap-in" id="own-${String(n)}" data-own="${String(n)}" rows="3" maxlength="500"${busy ? html` disabled` : ''}>${SENTENCES[e.id] || e.text}</textarea>` : e.text ? html`<pre tabindex="0">${e.text}</pre>` : ''}</li>`)}`);
+      ${e.tag && open(e) ? html`<label for="own-${String(n)}">Your sentence, one line. Empty it to get the built one back.</label><textarea class="cap-in" id="own-${String(n)}" data-own="${String(n)}" rows="3" maxlength="500"${busy ? html` disabled` : ''}>${(STALE && SENTENCES[e.id]) || e.text}</textarea>` : e.text ? html`<pre tabindex="0">${e.text}</pre>` : ''}</li>`)}`);
     const g = d && d.giving;
     put($('giving'), g ? html`<p>Given from this page in ${g.month}: ${g.by.length ? g.by.map(b => `${b.value}, ${b.points} points in ${b.gives}`).join('; ') : 'nothing'}. ${g.left === null ? 'What you have left was not read' : `${g.left} points left`}, ${g.days} days to the month's end.</p>` : html``);
     const some = entries.some(open);
@@ -71,6 +71,7 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'recap'
   }
 
   // The operator's own sentences go into the document first: a press takes the texts of the last preview alone.
+  // The box then shows the document's text, which is what goes; it keeps an edit as typed only while STALE.
   async function preview() {
     busy = STALE = true; draw();
     try { const doc = await window.shell.post('/api/team/preview', { texts: SENTENCES }); if (VIEW === 'kudos') { DOC = doc; STALE = false; $('said').textContent = 'This is what goes out.'; } }
@@ -97,9 +98,10 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'recap'
 
   document.addEventListener('DOMContentLoaded', () => {
     reader = window.shell.read({ source: () => `/api/team/${VIEW}${VIEW === 'handoff' && item() ? `?item=${encodeURIComponent(item())}` : ''}`, what: 'the messages',
-      adopt: doc => { DOC = doc; STALE = false;
+      adopt: doc => { DOC = doc;
         for (const id of Object.keys(SENTENCES)) if (!doc.entries.some(e => e.id === id && open(e))) delete SENTENCES[id];
-        if (VIEW === 'kudos' && Object.keys(SENTENCES).length && !busy) preview();
+        STALE = VIEW === 'kudos' && Object.keys(SENTENCES).length > 0;
+        if (STALE && !busy) preview();
         document.body.dataset.observed = doc.read;
         if (doc.running && !busy) follow();
         return doc.state === 'off' ? { state: { kind: 'empty', title: 'Off', text: doc.reason } } : {}; },
