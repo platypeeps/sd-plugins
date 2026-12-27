@@ -1,0 +1,9 @@
+/* Flags (sd:15926): the shell's ledger; the words On and Off carry the state, and the weight only helps the eye. */
+.window:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin: 0 0 var(--space-md); }
+.flags .what { min-width: 14rem; }
+.flags .key { font: 400 var(--text-xs)/1.4 var(--font-data); color: var(--color-ink-2); overflow-wrap: anywhere; }
+.flags .when { white-space: nowrap; font: 400 var(--text-xs)/1.4 var(--font-data); color: var(--color-ink-2); }
+.flags .links { text-align: right; white-space: nowrap; }
+.flags .is-on, .flags tr.cause .turned { font-weight: 600; }
+.flags .is-off { color: var(--color-ink-2); }
+#said { white-space: pre-line; overflow-wrap: anywhere; }

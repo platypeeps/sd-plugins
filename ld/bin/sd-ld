@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+__import__("os").environ.pop("SD_LD_WRITE_TOKEN", None)  # first of all: no code of a job may hold the writing token
+
+import os  # noqa: E402
+import shutil  # noqa: E402
+import sys  # noqa: E402
+from pathlib import Path  # noqa: E402
+from types import ModuleType  # noqa: E402
+
+USAGE = """usage: sd-ld sync [--forget]
+
+sync           read the flags and their changes into the workflow database (sd:15926), for a job every 10 minutes
+sync --forget  delete every row the plugin keeps, before you remove it; calls nothing
+
+It runs on the hub alone, and no verb of it changes a flag. Exit 1: a read or a message failed, the service's limit left one out, or flags did not read in full."""
+
+
+def main(argv):
+    if argv not in (["sync"], ["sync", "--forget"]):
+        print(USAGE, file=sys.stderr)
+        return 2
+    named, sd = os.environ.get("SD_PACK"), shutil.which("sd")
+    if not named and not sd:
+        print("sd-ld: set SD_PACK to the sd-workflow checkout: no sd on PATH", file=sys.stderr)
+        return 1
+    pack = Path(named).resolve() if named else Path(sd).resolve().parents[1]
+    sys.path[1:1] = [str(pack / "lib"), str(pack / "lib" / "sd_pack")]
+    # The page's own modules, as the dashboard loads them: a package with no file of its own.
+    package = ModuleType("sd_ld_pages")
+    package.__path__ = [str(Path(__file__).resolve().parents[1] / "pages")]
+    sys.modules[package.__name__] = package
+
+    import sd_db
+    from sd_db.database import default_path, refuse_hub_only
+    from sd_ld_pages.lib import ld_store, ld_sync
+
+    try:
+        path = default_path()
+        refuse_hub_only(path, "sd-ld")
+        connection = sd_db.connect(path)
+        try:
+            if len(argv) == 1:
+                return ld_sync.run(connection)
+            print(f"sd-ld: {ld_store.forget(connection)} rows deleted")
+            return 0
+        finally:
+            connection.close()
+    except (sd_db.SdDbError, OSError) as error:
+        print(f"sd-ld: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

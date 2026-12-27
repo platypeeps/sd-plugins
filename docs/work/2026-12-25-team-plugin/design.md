@@ -479,6 +479,26 @@ Off again: `sd config unset team.features`, one feature less in the list, or `sd
 
 ## Failure table
 
+The steps of one press, as built (`team/pages/lib/press.py`; `notion.py` holds comments, queue and drain).
+Nothing else in the plugin moves state in steps: each view is a read.
+
+| Step | State moved | Failure | Recovery | Test |
+| --- | --- | --- | --- | --- |
+| Check | none | The batch, a destination or a text changed since the page showed it | 409, and no run; the page reads again | `test_a_press_on_a_changed_batch_refuses`, `test_a_publish_after_a_changed_page_refuses` |
+| Start | none; the run is in memory | The run cannot start | No mark is held and the page is free: press again | `test_a_run_that_cannot_start_leaves_the_page_free` |
+| Comments (Decisions) | one question note and one `team:comment:` mark per new comment, in one transaction | The page's comments do not read | The page is not published; the next press reads them again, and a comment with a mark is not asked twice | `test_comments_that_do_not_read_stop_the_publish`, `test_a_comment_is_asked_once` |
+| Claim | the entry's mark: `sending`, `publishing`, or `posting` with a token | The run stops after it | The entry reads as unknown and starts unticked: the operator looks, then ticks it | `test_a_run_cut_off_before_its_record_is_not_known` |
+| Deliver to Slack | a draft or a message | The run never starts, or says "not done" | The old mark comes back: press again | `test_a_run_that_never_started_sent_nothing` |
+| Deliver to Slack | not known | The run gives no clear end | The mark says `unknown`; the same batch refuses a second press; the operator looks in Slack | `test_an_unknown_outcome_is_not_sent_again` |
+| Deliver to a ticket | one comment | The forge gives no answer | The mark keeps the token; the next press looks for it among the comments before it posts | `test_a_handoff_with_no_answer_reads_the_ticket_before_a_second_post`, `test_a_comment_that_never_landed_is_posted_by_the_next_press` |
+| Queue (Publish) | the page's one mirror request | The queue refuses it | No drain starts and the old mark comes back: press again | `test_a_refused_request_starts_no_drain` |
+| Drain (Publish) | the Notion page and the kit's receipt; the request goes | The drain fails | The request stays queued. The old mark comes back and no longer says what the page holds; a later press drains it | `test_a_failed_drain_is_named_and_a_later_press_tries_again` |
+| Drain (Publish) | not known | No end is seen | The mark says `unknown`; the operator looks in Notion | `test_a_drain_that_never_frees_or_never_ends_is_said` |
+| Text goes back (Publish) | the page's one mark, which holds a digest of what the page has | The text is one that the page held before | The entry is open again, and a press writes it | `test_a_page_goes_back_to_a_text_it_held_before` |
+| Record | the mark: `drafted`, `sent`, `posted` or `published` | The run stops before it | The claim stays, as in Claim | `test_a_run_cut_off_before_its_record_is_not_known` |
+
+The cases of every slice, built or not:
+
 | Case | Today | With this | Test |
 | --- | --- | --- | --- |
 | Everything off | No team view exists | Each page answers `off`; no forge, model or queue call; no roster read | `test_with_every_key_unset_nothing_is_read_or_sent` |
@@ -587,6 +607,19 @@ Each slice needs the core as the large merge leaves it. Each has its own switch 
    It adds the line with no name for a review by a person with no line, which needs slice 1's `repositories`.
 
 The solo change is not a slice. The gate that answers the operator first is part of slice 1, and the manifest's description with it.
+
+### As built (slices 1, 3 and 4)
+
+Where the code differs from this page, the code is right:
+
+- **The log has no watermark.** The pack never prunes notes, so the Decisions view reads them again at each open. It holds the newest 200 of a repository.
+- **A page goes out one drain at a time.** Each Notion page is one request in the pack's queue, from this repository's checkout, and its drain ends before the next page is queued.
+- **Comments are read before the write.** The press reads a page's comments first, so a page it cannot read stays as it is.
+  An unchanged page stays pressable, because its comments may be new.
+- **The suggestion is bounded.** It takes the first 10 pulls of the view and 10 paths of each. Past that a row names nobody.
+- **The review badge needs a team area.** With the operator alone, no pull of another person is read.
+- **The badges are those of the last whole week**, Monday to Sunday, as in the recap.
+- **The measurement's figure is not stored.** The recap's text holds the oldest waiting review. Its watermark does not.
 
 ## Acceptance criteria
 

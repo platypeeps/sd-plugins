@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.team_support import ANA, BO, SLUG  # first: it puts the core on the path
+from tests.team_support import ANA, BO, SLUG, optin  # first: it puts the core on the path
 from tests.test_pages import ROOT
 
 from sd_dashboard import v2  # noqa: E402
@@ -94,6 +94,37 @@ class TheScript(unittest.TestCase):
         for state, kind in (("off", "empty"), ("down", "error")):
             out = self.run_page("await view('digest'); R.mine = ELS.mine.hidden; R.out = ELS.out.hidden;", document(state=state, reason="why", key=""))
             self.assertEqual((out["R"], out["states"][-1]["kind"], out["states"][-1]["text"]), ({"mine": True, "out": True}, kind, "why"))
+
+    def test_each_feature_has_a_view_that_says_what_it_shows(self):
+        for feature in optin.FEATURES:
+            out = self.run_page(f"R.views = window.PAGE_VIEWS.map(v => v.id); await view('{feature}'); R.sub = ELS.sub.textContent; R.rows = ELS.rows.html;",
+                                document(feature=feature, item=None, text="", ticket=None))
+            self.assertEqual((sorted(out["R"]["views"]), out["gets"]), (sorted(optin.FEATURES), [f"/api/team/{feature}"]))
+            self.assertTrue(out["R"]["sub"])
+            self.assertNotIn("undefined", out["R"]["rows"])
+
+    def test_the_pages_of_the_log_are_published_and_never_sent(self):
+        url = "https://www.notion.so/x"
+        doc = document([entry("app"), entry("tool", "published", was={"state": "published", "url": url}), entry("web", "unknown"),
+                        entry("bad", "published", was={"state": "published", "url": "javascript:x"})], feature="decisions", send=True)
+        out = self.run_page("await view('decisions'); R.msgs = ELS.msgs.html; R.acts = ELS.acts.html; tick(1, true); await press('publish');", doc,
+                            "if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { run: 'r', state: 'done', lines: ['x'] }];")
+        self.assertEqual(out["posts"][0][1], {"feature": "decisions", "mode": "publish", "key": "k" * 64, "ids": ["app", "tool"]})
+        self.assertIn("Publish to Notion", out["R"]["acts"])
+        self.assertNotIn('data-mode="send"', out["R"]["acts"])
+        self.assertNotIn('data-mode="draft"', out["R"]["acts"])
+        self.assertIn(f'href="{url}"', out["R"]["msgs"])
+        self.assertNotIn("javascript:", out["R"]["msgs"])
+        self.assertIn("Look in Notion before", out["R"]["msgs"])
+
+    def test_the_quest_draws_its_bar_and_a_part_with_no_address_is_text(self):
+        rows = [{"what": "example/app#2", "url": "", "since": "", "why": "not known"}, {"what": "Ship it", "url": "/items/5", "since": "2026-09-01", "why": "done"}]
+        out = self.run_page("await view('quest'); R.bar = [ELS.bar.hidden, ELS.bar.value, ELS.bar.max]; R.rows = ELS.rows.html; R.tally = ELS['mine-tally'].html;"
+                            " DOC = { ...DOC, bar: undefined }; await view('wins'); R.gone = ELS.bar.hidden;",
+                            document(feature="quest", rows=rows, bar={"done": 1, "total": 2}, period="1 of 2 done, 1 not known"))
+        self.assertEqual((out["R"]["bar"], out["R"]["gone"], out["R"]["tally"]), ([False, 1, 2], True, "1 of 2 done, 1 not known"))
+        self.assertIn('<td class="what">example/app#2</td>', out["R"]["rows"])
+        self.assertIn('<a href="/items/5">Ship it</a>', out["R"]["rows"])
 
     def test_no_rule_of_the_page_shows_an_element_it_hides(self):
         """A `display` of the page's own beats the `hidden` attribute, so the handoff's box stood on every view."""

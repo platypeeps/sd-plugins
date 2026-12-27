@@ -309,6 +309,8 @@ class TheOperatorsAnswer(unittest.TestCase):
                 self.events(server, start=datetime.datetime(2026, 2, 20).astimezone(), days=days)
                 # The detailed read and the plain one: a read that asked nothing would pass the loop below unseen.
                 self.assertEqual(server.call.call_count, 2)
+                # The detailed read and the plain one: a read that asked nothing would pass the loop below unseen.
+                self.assertEqual(server.call.call_count, 2)
                 for call in server.call.call_args_list:
                     asked = call.args[1]
                     self.assertEqual((asked["time_min"], asked["time_max"], asked["max_results"]), ("2026-02-20T00:00:00-07:00", end, page.EVENTS))

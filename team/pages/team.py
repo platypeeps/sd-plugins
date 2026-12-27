@@ -1,8 +1,9 @@
-"""Team (sd:15871), at /team: what waits, last week's merged pull requests, thanks for a review, and a handoff.
+"""Team (sd:15871), at /team: what waits, the team's open work and reviews (sd:15870), its rulings (sd:15872), its wins, badges
+and quest (sd:15873), last week's merged pull requests, thanks for a review, and a handoff.
 
 Each view reads one document (`lib/messages.py`) that starts at the gate (`lib/optin.py`): a feature that is off reads
 nothing. The one write is the press (`lib/press.py`), a journal command. No schedule and no command of this plugin
-drafts, sends or posts: `bin/sd-team` tells the operator that something waits, and nothing more."""
+drafts, sends, posts or publishes: `bin/sd-team` tells the operator that something waits, and nothing more."""
 
 from __future__ import annotations
 
@@ -50,10 +51,10 @@ def _what(match, payload) -> str:
 RUN = Settle(lambda answer, record: {"run": answer["run"]} if isinstance(answer.get("run"), str) else None, _look)
 
 PAGE = Page(section="Team", routes=("/team",), html="team.html", item="sd:15871",
-            api=(Api(pattern=r"/api/team/(?:digest|recap|kudos|handoff)", example="/api/team/digest", read=_document, query=True),
+            api=(Api(pattern=r"/api/team/(?:digest|recap|kudos|handoff|decisions|wall|load|wins|badges|quest)", example="/api/team/digest", read=_document, query=True),
                  Api("/api/team/run", _status), Api("/api/team/press", write=_press)),
             commands=(Command(r"/api/team/press", "Team messages", _what, run=RUN),),
             settings=(Setting(optin.ROSTER, "Who agreed to which team feature, one person a line: login=<forge login> "
                               "features=<ids> agreed=<date> how=<words> slack=<member id>. A line without agreed and how "
-                              "does not save.", lines=True, problems=optin.problems),),
+                              "does not save; hide=badges on it shows no badge of theirs.", lines=True, problems=optin.problems),),
             area=Area("message-square", group="Work"))

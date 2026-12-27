@@ -112,7 +112,7 @@ class ThePlugins(unittest.TestCase):
     RAIL = {"/calendar": ("", "Today", "", "", ""), "/demo": None, "/github": ("Work", "", "", "", "b"),
             "/github/checkouts": ("", "Machines", "", "", ""), "/github/repos": ("", "GitHub", "", "", ""),
             "/hoa": ("", "", "", "hoa", "h"), "/home": ("", "", "", "home", "o"), "/koi": ("", "Home", "", "", ""),
-            "/lab": ("", "", "", "", ""), "/mezmo": ("", "", "", "work", ""), "/mws": ("", "", "", "", ""),
+            "/lab": ("", "", "", "", ""), "/ld": None, "/mezmo": ("", "", "", "work", ""), "/mws": ("", "", "", "", ""),
             "/ponytail": ("", "Today", "", "", ""), "/print": ("", "", "", "", ""), "/research": None,
             "/team": ("Work", "", "", "", "")}
 
@@ -143,7 +143,7 @@ class ThePlugins(unittest.TestCase):
                           "/calendar": "Calendar"})
 
     #: What Settings calls each plugin that names itself (sd:15772), in place of its prefix.
-    NAMES = {"calendar": "Calendar", "github": "GitHub", "koi": "Koi", "lab": "Gen-AI lab", "mail": "Mail",
+    NAMES = {"calendar": "Calendar", "github": "GitHub", "koi": "Koi", "lab": "Gen-AI lab", "ld": "Flags", "mail": "Mail",
              "mws": "World Simulator", "print": "3D-Printing", "team": "Team"}
 
     def test_a_plugin_that_names_itself_is_listed_by_that_name(self):
