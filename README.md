@@ -140,6 +140,27 @@ from `sd_dashboard`.
   Decide and Today stay the core's, and find each module in `mail/lib/`
   with `pack_module("sd_mail_*")`.
 
+- `team/`: the Team page, `/team` (sd:15871), in four views. Waiting
+  lists what waits on you, Recap what merged last week, Kudos the
+  reviews of your pull requests with no thanks yet, and Handoff a note
+  for whoever takes a work item next. Each view is off until
+  `team.features` names it (`digest`, `recap`, `kudos`, `handoff`), and
+  with that alone it shows your own rows.
+  - `team.areas` names the areas whose repositories are the team's.
+    Until it is set, nobody else is read and nothing leaves. `home`,
+    `hoa` and `personal` are refused.
+  - `team.roster`, in the plugin's Settings, holds one line for each
+    person who agreed: `login=<forge login> features=<ids>
+    agreed=<date> how=<words> slack=<member id>`. Nobody without a line
+    is named or messaged. Their work shows as "a teammate".
+  - A press on the page saves Slack drafts through one bounded `claude`
+    run each. `team.send` names the features whose press may send, and
+    a handoff's comment on its GitHub ticket needs it. `team.channel`
+    is the recap's Slack channel id.
+  - `sd-team digest` and `sd-team recap` are for a daily and a Monday
+    job: each tells you once that messages wait. No command and no job
+    drafts or sends.
+
 - `demo/`: the Demo page, `/demo` (sd:15419): one page and one config
   key, to try Settings > Plugins' Install, Update and Remove on
   (sd-workflow sd:15418). It shows `demo.greeting` (set it with

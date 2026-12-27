@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- Team (sd:15871), at /team: four views over one surface, each one document of /api/team/<view>. team.js draws them, and
+     its Draft and Send are the page's one write. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Team · system</title>
+<link rel="stylesheet" href="/ui/fonts.css">
+<link rel="stylesheet" href="/ui/tokens.css">
+<script src="/ui/theme.js"></script>
+<script src="/ui/markup.js"></script>
+<link rel="stylesheet" href="/ui/shell.css">
+<link rel="stylesheet" href="/ui/team/team.css">
+</head>
+<body data-page="Team">
+<script src="/ui/icons.js"></script>
+<div class="shell"><main id="main">
+  <header class="head"><div>
+    <h1>Team</h1>
+    <p id="sub">Reading…</p>
+  </div></header>
+  <div class="toolbar" id="toolbar" data-shift><div id="viewswitch"></div></div>
+  <div id="state" hidden></div>
+
+  <form class="pick" id="pick" hidden>
+    <label for="item">Item number</label>
+    <input class="cap-in" id="item" inputmode="numeric" autocomplete="off" pattern="[1-9][0-9]*" required>
+    <button class="btn quiet" type="submit">Show the handoff</button>
+  </form>
+  <section id="mine" aria-labelledby="mine-h" hidden>
+    <div class="sec-head"><h2 id="mine-h"></h2><p class="tally" id="mine-tally"></p></div>
+    <table class="ledger" aria-labelledby="mine-h" data-toolbar="toolbar">
+      <thead><tr><th scope="col">Title</th><th scope="col">Why</th><th scope="col">Since</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+  <section id="out" aria-labelledby="out-h" hidden>
+    <div class="sec-head"><h2 id="out-h">Messages</h2><p class="tally" id="out-tally"></p></div>
+    <div id="ticket"></div>
+    <div id="edit" hidden><label for="text">Handoff text</label><textarea class="cap-in" id="text" rows="12" maxlength="4000"></textarea></div>
+    <ul class="msgs" id="msgs"></ul>
+    <div class="acts" id="acts"></div>
+  </section>
+  <p class="status" id="said" role="status"></p>
+</main></div>
+<script src="/ui/sections.js"></script>
+<script src="/ui/read.js"></script>
+<script src="/ui/commands.js"></script>
+<script src="/ui/team/team.js"></script>
+<script src="/ui/shell.js"></script>
+</body>
+</html>
