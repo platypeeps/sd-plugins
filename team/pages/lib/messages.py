@@ -205,14 +205,15 @@ def _recap(connection, now, people, slugs, alone) -> dict:
 
 
 def _kudos(connection, now, people, slugs, alone) -> dict:
-    since = (now - timedelta(days=7)).date()
+    start = now - timedelta(days=7)
+    since = start.date()  # the forge searches by day, so the first day's early merges are dropped below
     asked = {who["login"]: f"is:pr is:merged author:@me reviewed-by:{who['login']} merged:>={since.isoformat()}{scope(slugs)}"
              for who in people[1:]}
     found = forge_read.read("kudos", asked) if asked and slugs else {}
     entries = []
     for who in people[1:]:
         for _, pull in sorted({pull["url"]: pull for pull in found.get(who["login"], ())}.items()):
-            if slug(pull).lower() in slugs:
+            if slug(pull).lower() in slugs and datetime.fromisoformat(pull["mergedAt"].replace("Z", "+00:00")) > start:
                 ident = f"{who['login']}:{slug(pull).lower()}#{pull['number']}"
                 entries.append(_entry(connection, ident, f"team:kudos:{ident}", who["slack"],
                                       f"Thank you for the review of {name(pull)}.\n{pull['url']}",

@@ -23,6 +23,7 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall',
   const SAID = { drafted: 'Draft saved in Slack', sent: 'Sent', posted: 'Posted on the ticket', published: 'Published' };
   const PAGES = ['decisions', 'wall'];
   let DOC = null, VIEW = 'digest', TICKED = new Map(), TYPED = {}, busy = false, reader = null, SENTENCES = {}, STALE = false;
+  const whole = doc => doc.state === 'read' || doc.state === 'unset';
   const item = () => new URLSearchParams(location.search).get('item') || '';
   // A decision page that holds its text already is still pressed, for the comments on it.
   const open = e => e.state === 'open' || e.state === 'unknown' || (VIEW === 'decisions' && e.state === 'published');
@@ -86,9 +87,14 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall',
 
   // The operator's own sentences go into the document first: a press takes the texts of the last preview alone.
   // The box then shows the document's text, which is what goes; it keeps an edit as typed only while STALE.
-  async function preview() {
+  // A document that was not read whole replaces nothing: the box and its reason stay. `done` is said on success.
+  async function preview(done = '') {
     busy = STALE = true; draw();
-    try { const doc = await window.shell.post('/api/team/preview', { texts: SENTENCES }); if (VIEW === 'kudos') { DOC = doc; STALE = false; $('said').textContent = 'This is what goes out.'; } }
+    try {
+      const doc = await window.shell.post('/api/team/preview', { texts: SENTENCES });
+      if (VIEW === 'kudos' && !whole(doc)) $('said').textContent = doc.reason;
+      else if (VIEW === 'kudos') { DOC = doc; STALE = false; if (done) $('said').textContent = done; }
+    }
     catch (err) { $('said').textContent = err.message; }
     busy = false; draw();
   }
@@ -113,9 +119,9 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall',
   document.addEventListener('DOMContentLoaded', () => {
     reader = window.shell.read({ source: () => `/api/team/${VIEW}${VIEW === 'handoff' && item() ? `?item=${encodeURIComponent(item())}` : ''}`, what: 'the messages',
       adopt: doc => { DOC = doc;
-        for (const id of Object.keys(SENTENCES)) if (!doc.entries.some(e => e.id === id && open(e))) delete SENTENCES[id];
+        if (VIEW === 'kudos' && whole(doc)) for (const id of Object.keys(SENTENCES)) if (!doc.entries.some(e => e.id === id && open(e))) delete SENTENCES[id];
         STALE = VIEW === 'kudos' && Object.keys(SENTENCES).length > 0;
-        if (STALE && !busy) preview();
+        if (STALE && whole(doc) && !busy) preview();
         document.body.dataset.observed = doc.read;
         if (doc.running && !busy) follow();
         return doc.state === 'off' ? { state: { kind: 'empty', title: 'Off', text: doc.reason } } : {}; },
@@ -123,7 +129,7 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall',
     $('item').value = item();
     window.PAGE_AGAIN = { title: 'Read the messages again', run: () => reader.load() };
     $('msgs').addEventListener('input', e => { const n = e.target.dataset.own; if (n !== undefined) SENTENCES[DOC.entries[n].id] = e.target.value; });
-    $('msgs').addEventListener('change', e => { if (e.target.dataset.own !== undefined) return preview();
+    $('msgs').addEventListener('change', e => { if (e.target.dataset.own !== undefined) return preview('This is what goes out.');
       const n = e.target.dataset.n; if (n === undefined) return;
       if (e.target.checked && one(DOC.entries[n])) DOC.entries.filter(one).forEach(x => TICKED.set(tick(x), false));
       TICKED.set(tick(DOC.entries[n]), e.target.checked); draw(); });

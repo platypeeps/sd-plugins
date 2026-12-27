@@ -176,6 +176,12 @@ class TheSuggestion(RecognitionCase):
                 self.assertEqual((entry["points"], entry["state"]), (points, "none" if why else "open"))
                 self.assertIn(why, entry["why"])
 
+    def test_a_review_is_no_deed_after_seven_days(self):
+        for minutes, deeds in ((1, [REVIEW]), (0, [])):
+            self.gh.rows = lambda query, at=NOW - timedelta(days=7) + timedelta(minutes=minutes): [pull(4, mergedAt=at.isoformat())] if login_of(query) == ANA and "reviewed-by:" in query else []
+            forge_read._KEPT.clear()
+            self.assertEqual([entry["id"] for entry in self.view("kudos")["entries"]], deeds)
+
     def test_a_line_with_no_service_name_starts_no_give(self):
         self.thanks(roster=NAMED.replace(" recognition=ana", ""))
         found = self.view("kudos")
@@ -232,6 +238,10 @@ class TheLineWithNoName(RecognitionCase):
         found = self.view("kudos")
         self.assertEqual((found["state"], found["rows"], found["entries"], found["key"]), ("down", [], [], ""))
         self.assertIn("not read", found["reason"])
+
+    def test_a_merge_moment_with_no_zone_is_not_read(self):
+        found = self.found(("User", EVE), merged="2026-09-08T12:00:00")
+        self.assertEqual((found["state"], found["rows"]), ("down", []))
 
     def test_a_line_with_no_name_drops_after_seven_days(self):
         self.assertEqual(len(self.found(("User", EVE), merged=(NOW - timedelta(days=7) + timedelta(minutes=1)).isoformat())["rows"]), 1)
@@ -475,7 +485,7 @@ class TheToken(RecognitionCase):
     def test_no_command_gives_and_no_job_reads_the_token(self):
         command = Path(messages._module().__file__).parents[2] / "bin" / "sd-team"
         self.assertNotIn("RECOGNITION", command.read_text(encoding="utf-8"))
-        self.assertNotIn("press", [line.split('"')[1] for line in command.read_text(encoding="utf-8").splitlines() if "/api/team/press" in line])
+        self.assertNotIn("/press", command.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "sd").write_text(f"#!{sys.executable}\nprint('{{\"state\": \"off\"}}')\n", encoding="utf-8")
             (Path(tmp) / "sd").chmod(0o755)

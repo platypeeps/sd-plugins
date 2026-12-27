@@ -223,7 +223,8 @@ def _reviewers(node) -> dict:
         found = {each["login"].lower() for each in authors if each["__typename"] == "User"} - {node["author"]["login"].lower()}
         if not node["url"].startswith("https://") or type(node["number"]) is not int or not isinstance(node["repository"]["nameWithOwner"], str):
             raise TypeError("a field of another type")
-        datetime.fromisoformat(node["mergedAt"].replace("Z", "+00:00"))
+        if datetime.fromisoformat(node["mergedAt"].replace("Z", "+00:00")).tzinfo is None:
+            raise ValueError("a moment with no zone")
     except (KeyError, TypeError, AttributeError, ValueError):
         raise Unread("the forge's answer lacks a field") from None
     return {**{key: node[key] for key in ("url", "number", "mergedAt", "repository")}, "reviewers": found}

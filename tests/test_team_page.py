@@ -137,6 +137,27 @@ class TheScript(unittest.TestCase):
         self.assertIn(" disabled", out["R"]["acts"])
         self.assertIn(">Hi @bo</textarea>", out["R"]["msgs"])
 
+    def test_an_edited_sentence_outlives_a_look_at_another_view(self):
+        out = self.run_page(self.TYPE + "await view('kudos'); type(0, 'Mine'); await leave(0); await view('wall'); await view('kudos'); await flush();",
+                            document([entry(ANA, **self.GIVE)], feature="kudos", gives=True, send=True),
+                            "if (path === '/api/team/preview') return [200, DOC]; if (path === '/api/team/wall') return [200, { ...DOC, feature: 'wall', entries: [] }];")
+        self.assertEqual([post[1] for post in out["posts"]], [{"texts": {ANA: "Mine"}}] * 2)
+
+    def test_a_preview_that_read_nothing_says_why_and_keeps_the_sentence(self):
+        for state in ("partial", "down"):
+            out = self.run_page(self.TYPE + "await view('kudos'); type(0, 'Mine'); await leave(0); R.said = ELS.said.textContent; R.msgs = ELS.msgs.html; await press('send');",
+                                document([entry(ANA, **self.GIVE)], feature="kudos", gives=True, send=True),
+                                f"if (path === '/api/team/preview') return [200, {{ ...DOC, state: '{state}', reason: 'HTTP 502', entries: [] }}];")
+            self.assertEqual((out["R"]["said"], [post[0] for post in out["posts"]]), ("HTTP 502", ["/api/team/preview"]))
+            self.assertIn(">Mine</textarea>", out["R"]["msgs"])
+
+    def test_a_refused_give_stays_said_when_its_sentence_is_shown_again(self):
+        out = self.run_page(self.TYPE + "await view('kudos'); type(0, 'Mine'); await leave(0); await press('send'); await flush(); R.said = ELS.said.textContent;",
+                            document([entry(ANA, **self.GIVE)], feature="kudos", gives=True, send=True),
+                            "if (path === '/api/team/preview') return [200, DOC]; if (path === '/api/team/press') return [202, { run: 'r' }];"
+                            " if (path === '/api/team/run') return [200, { state: 'done', lines: ['not given: HTTP 400'] }];")
+        self.assertEqual((out["R"]["said"], [post[0] for post in out["posts"]]), ("not given: HTTP 400", ["/api/team/preview", "/api/team/press", "/api/team/preview"]))
+
     def test_send_shows_only_when_the_feature_may_send(self):
         for send in (False, True):
             out = self.run_page("await view('digest'); R.acts = ELS.acts.html;", document([entry(ANA)], send=send))
