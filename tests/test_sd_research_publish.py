@@ -2220,8 +2220,7 @@ class SourceUrlTests(Fixture):
                        "content": "See /Users/example/x.", "page": "p1", "fingerprint": "f1"}
                 pending.write_text(json.dumps(was), encoding="utf-8")
                 why = "holds a home-folder path, which a team page shows to readers"
-                also = ("mirror: a: the pending request %s %s. It is marked `hold`, but a drain that does not read the mark "
-                        "would publish it. Delete it by hand with no drain running" % (pending, why))
+                also = "mirror: a: the pending request %s %s%s" % (pending, why, self.HELD)
                 self.assertEqual(self.said(self.TEAM), [self.REFUSED % (3, "a home-folder path")] + [also] * named)
                 self.assertEqual(json.loads(pending.read_text()), {**was, "hold": why} if named else was)
 
@@ -2255,6 +2254,13 @@ class SourceUrlTests(Fixture):
             [_, line] = self.said(self.TEAM)
         self.assertIn("could not be marked `hold` (No space left on device), so a drain would publish it. Delete it by hand", line)
         self.assertEqual(pending.read_text(), was)
+        # A mark of an earlier render is still in the file, so the write that failed took nothing from it.
+        marked = json.dumps({**json.loads(was), "hold": "holds an earlier diagram whose labels were not read"})
+        pending.write_text(marked, encoding="utf-8")
+        with patch_family(PUBLISH, "write_request", unittest.mock.Mock(side_effect=OSError(28, "No space left on device"))):
+            [_, line] = self.said(self.TEAM)
+        self.assertEqual(line, "mirror: a: the pending request %s holds a home-folder path, which a team page shows to readers%s" % (pending, self.HELD))
+        self.assertEqual(pending.read_text(), marked)
 
     def test_a_dry_run_marks_no_request(self) -> None:
         (self.repo / "10-x" / "a.md").write_text("# A\n\nSee /Users/example/x.\n", encoding="utf-8")

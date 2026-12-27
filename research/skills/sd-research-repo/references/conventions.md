@@ -691,8 +691,8 @@ held to the same rule: `render` queues no team request whose text holds a
 `file://` link (in any case, with or without a host) or a path under a home folder (`/Users/<name>/`, `/home/<name>/`),
 in prose or in code. It names the file and the line; a pending team request that
 holds one too, or an earlier diagram whose labels were not read, is marked
-`hold`. A drain leaves it, `upload` sends no image of it, and the next render
-that is queued replaces it. The same holds whenever a document's render ends
+`hold`. Every drain reads the mark and leaves the request, `upload` sends no
+image of it, and the next render that is queued replaces it. The same holds whenever a document's render ends
 with no new request: its source does not read, its diagram is not drawn, or the
 write fails. A pending request that does not read is named and stays: no drain
 takes it, and it may be work that still waits. Restore access, read it, then

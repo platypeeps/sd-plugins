@@ -385,14 +385,12 @@ def hold_pending(request: dict[str, Any], pending: Path) -> list[str]:
     """Mark the pending team request that `request` was to replace and did not, and say so (sd:15891). `request` is
     empty when it was never made, as its source did not read.
 
-    `hold` names why: it shows readers a local path, or a diagram whose labels nothing here can read. `upload` sends
-    no image of a held request, so every drain leaves one with a diagram; one with text alone is safe only from a
-    drain that reads the mark, so its line still asks for the deletion. Marked, not deleted: a deletion could race a
-    drain. The next request written in its place carries no mark. A trash request publishes nothing, so none is held.
+    `hold` names why: it shows readers a local path, or a diagram whose labels nothing here can read. Every drain reads
+    the mark and leaves the request (pack sd:16001), and `upload` sends no image of one. Marked, not deleted: a
+    deletion could race a drain. A mark an earlier render left holds when this write fails. The next request written in its place carries no mark. A trash request publishes nothing, so none is held.
     """
     if not pending.exists():
         return []
-    by_hand = "Delete it by hand with no drain running"
     held = load_record(pending)
     if not held:
         return ["the pending request %s does not read, so whether it shows readers a local path is not known. No drain "
@@ -416,9 +414,9 @@ def hold_pending(request: dict[str, Any], pending: Path) -> list[str]:
     try:
         write_request(pending, {**held, "hold": why}, str(held.get("fingerprint") or ""))
     except OSError as problem:
-        return ["%s. It could not be marked `hold` (%s), so a drain would publish it. %s" % (line, problem.strerror or problem, by_hand)]
-    if not was:
-        return ["%s. It is marked `hold`, but a drain that does not read the mark would publish it. %s" % (line, by_hand)]
+        if not held.get("hold"):
+            return ["%s. It could not be marked `hold` (%s), so a drain would publish it. "
+                    "Delete it by hand with no drain running" % (line, problem.strerror or problem)]
     return ["%s. It is marked `hold`: a drain leaves it, and the next render that is queued replaces it" % line]
 
 
