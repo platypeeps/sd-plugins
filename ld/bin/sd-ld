@@ -12,7 +12,7 @@ USAGE = """usage: sd-ld sync [--forget]
 sync           read the flags and their changes into the workflow database (sd:15926), for a job every 10 minutes
 sync --forget  delete every row the plugin keeps, before you remove it; calls nothing
 
-It runs on the hub alone, and no verb of it changes a flag. Exit 1: a read or a message failed."""
+It runs on the hub alone, and no verb of it changes a flag. Exit 1: a read or a message failed, or flags did not read in full."""
 
 
 def main(argv):

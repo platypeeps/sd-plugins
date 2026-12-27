@@ -59,7 +59,7 @@ class TheClient(unittest.TestCase):
 class TheHealth(LdCase):
     def found(self, state="read", **envs):
         self.service.flags["proj-alpha"] = [flag(**envs)]
-        self.sync()
+        self.sync(int(state != "read"))
         document = self.view("health")
         self.assertEqual(document["state"], state)
         return [(row["kind"], row["reason"]) for row in document["rows"]]
@@ -99,7 +99,7 @@ class TheHealth(LdCase):
         row, = health.issues(self.connection, NOW)
         self.assertEqual((row["title"], row["state"], row["reason"]), ("Remove the flag New checkout", "open", "off everywhere since 2026-06-01"))
         self.service.fail["GET /api/v2/flags/"] = (500, {}, {})
-        self.sync()
+        self.sync(1)
         row, = health.issues(self.connection, NOW)
         self.assertEqual(row["state"], "partial")
         self.assertIn("from a read that was not whole", row["reason"])

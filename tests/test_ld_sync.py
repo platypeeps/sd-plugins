@@ -65,7 +65,7 @@ class TheRead(LdCase):
         self.sync()
         self.service.flags["proj-alpha"] = self.service.flags["proj-alpha"][1:]
         self.service.fail["offset=50"] = (500, {}, {})
-        self.assertIn("not every page of flags was read: HTTP 500", self.sync())
+        self.assertIn("not every page of flags was read: HTTP 500", self.sync(1))
         self.assertEqual(len(self.rows("ld:flag:")), 60)
         self.assertEqual(self.view("flags")["state"], "partial")
 
@@ -73,7 +73,7 @@ class TheRead(LdCase):
         self.service.flags["proj-alpha"] = [flag("flag-a"), flag("flag-b")]
         self.sync()
         self.service.fail["GET /api/v2/flags/proj-alpha"] = (200, {"items": [flag("flag-a")], "totalCount": 2}, {})
-        self.assertIn("1 flags were read and the service counts 2", self.sync())
+        self.assertIn("1 flags were read and the service counts 2", self.sync(1))
         self.assertEqual(len(self.rows("ld:flag:")), 2)
 
     def test_a_run_stopped_between_pages_leaves_whole_rows(self):
@@ -90,7 +90,7 @@ class TheRead(LdCase):
         broken = flag("flag-b")
         broken["environments"][PROD]["on"] = "yes"
         self.service.flags["proj-alpha"] = [{**flag("flag-a"), "tags": 5}, broken, {"key": 3}, None]
-        self.assertIn("3 flags did not read in full", self.sync())
+        self.assertIn("3 flags did not read in full", self.sync(1))
         self.assertEqual(list(self.rows("ld:flag:")["ld:flag:proj-alpha:flag-b"]["env"]), [ONE, TWO])
 
     def test_a_refused_reading_token_is_down_not_empty(self):
@@ -113,6 +113,12 @@ class TheRead(LdCase):
         self.moment = client.iso(T0 + 6 * MINUTE)
         self.sync()
         self.assertGreater(len(self.service.requests), 1)
+
+    def test_a_flag_read_that_failed_fails_the_run_whatever_comes_after_it(self):
+        self.service.fail[f"flag-statuses/proj-alpha/{ONE}"] = (500, {}, {})
+        self.assertIn(f"no use of a flag in {ONE}: HTTP 500", self.sync(1))
+        self.service.fail["auditlog"] = TOO_MANY
+        self.assertIn("the run stops here", self.sync(1))
 
     def test_the_same_run_twice_writes_the_same_rows(self):
         self.service.entries = [entry("e1", 10)]
