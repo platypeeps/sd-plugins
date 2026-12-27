@@ -9,9 +9,10 @@ from __future__ import annotations
 import re
 from datetime import date
 
-#: What a press may draft or send, and every feature there is: the catalogue is a list alone.
+#: The features whose press drafts or sends a message, those whose press publishes a Notion page (sd:15872), and all.
 SENDS = ("digest", "recap", "handoff", "kudos")
-FEATURES = (*SENDS, "catalogue")
+PUBLISHES = ("decisions", "wall")
+FEATURES = (*SENDS, *PUBLISHES, "load", "wins", "badges", "quest", "catalogue")
 #: The areas that are never the team's, whatever `team.areas` says.
 PRIVATE = frozenset({"home", "hoa", "personal"})
 ROSTER = "team.roster"
@@ -21,8 +22,12 @@ SLACK = re.compile(r"[UW][A-Z0-9]{6,20}")
 #: One word: the service would read a space, a second @ or a # in it as something else.
 SERVICE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 CHANNEL = re.compile(r"[CG][A-Z0-9]{6,20}")
+#: A Notion page: its id, or an address that ends with it.
+PAGE = re.compile(r"(?:https://\S*[/-])?([0-9a-fA-F]{8}-?(?:[0-9a-fA-F]{4}-?){3}[0-9a-fA-F]{12})(?:[?#]\S*)?")
 #: A forge login. `ticket` and `channel` are what a watermark calls its other two destinations (messages.py).
 LOGIN = re.compile(r"(?!(?:ticket|channel)$)[a-z0-9](?:[a-z0-9-]{0,38})")
+#: One part of a quest: an item, or a ticket by its ref (sd:15873).
+PART = re.compile(r"(?:(sd):)?([1-9][0-9]{0,11})|(github):([A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]{0,9})|(jira):([A-Z][A-Z0-9_]+-[1-9][0-9]{0,9})")
 _WORD = re.compile(r"(?:^|\s)([a-z]+)=")
 
 
@@ -32,7 +37,7 @@ def _line(text: str) -> tuple[dict, str]:
     fields = {name: value.strip() for name, value in zip(parts[1::2], parts[2::2])}
     if parts[0].strip() or len(fields) != len(parts) // 2:
         return {}, "not login=… features=… agreed=… how=…, each once"
-    if unknown := sorted(set(fields) - {"login", "features", "agreed", "how", "slack", "recognition"}):
+    if unknown := sorted(set(fields) - {"login", "features", "agreed", "how", "slack", "recognition", "hide"}):
         return {}, f"unknown field {unknown[0]}"
     fields["login"] = fields.get("login", "").lower()
     if not LOGIN.fullmatch(fields["login"]):
@@ -50,7 +55,11 @@ def _line(text: str) -> tuple[dict, str]:
         return {}, "slack is not a member id, as U0123456789"
     if fields.get("recognition") and not SERVICE_NAME.fullmatch(fields["recognition"]):
         return {}, "recognition is not the person's one name in the recognition service, without @"
-    return {"login": fields["login"], "slack": fields.get("slack", ""), "recognition": fields.get("recognition", ""), "features": frozenset(names)}, ""
+    if fields.get("hide", "badges") != "badges":
+        return {}, "hide takes badges alone"
+    # A person who hides their badges has not joined them, whatever `features` says.
+    return {"login": fields["login"], "slack": fields.get("slack", ""), "recognition": fields.get("recognition", ""),
+            "features": frozenset(names) - {fields.get("hide")}}, ""
 
 
 def parse(text: str) -> tuple[list[dict], list[str]]:
@@ -74,11 +83,14 @@ def problems(text: str) -> list[str]:
     return parse(text)[1]
 
 
-def _words(connection, key: str) -> frozenset[str]:
+def _value(connection, key: str) -> str:
     from sd_db import writes
 
-    value = writes.read_settings(connection, [key]).get(key) or ""
-    return frozenset(word.strip() for word in str(value).split(",") if word.strip())
+    return str(writes.read_settings(connection, [key]).get(key) or "")
+
+
+def _words(connection, key: str) -> frozenset[str]:
+    return frozenset(word.strip() for word in _value(connection, key).split(",") if word.strip())
 
 
 def on(connection, feature: str) -> bool:
@@ -95,10 +107,21 @@ def areas(connection) -> frozenset[str]:
 
 def channel(connection) -> str:
     """The recap's channel id, "" for none or for a value that is no id."""
-    from sd_db import writes
-
-    value = str(writes.read_settings(connection, ["team.channel"]).get("team.channel") or "")
+    value = _value(connection, "team.channel")
     return value if CHANNEL.fullmatch(value) else ""
+
+
+def page(connection) -> str:
+    """The id of the Notion page the team's pages go under, "" for none or for a value that names none."""
+    found = PAGE.fullmatch(_value(connection, "team.notion_page"))
+    return found[1] if found else ""
+
+
+def quest(connection) -> list[tuple[str, str]]:
+    """The quest's parts, each `(sd|github|jira, name)` once; none for a value with a part that does not read."""
+    words = [word.strip() for word in _value(connection, "team.quest").split(",") if word.strip()]
+    found = [PART.fullmatch(word) for word in words]
+    return list(dict.fromkeys(("sd", each[2]) if each[2] else ("github", each[4].lower()) if each[4] else ("jira", each[6]) for each in found)) if all(found) else []
 
 
 def roster(connection) -> tuple[list[dict], str]:

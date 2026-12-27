@@ -253,7 +253,8 @@ HELD = "channels: held"
 
 def exit_status(reports: list[str]) -> int:
     """1 for a render run by hand that was held, that refused a team page or
-    that did not write a document's request, else 0.
+    that did not write a document's request, as when its diagram was not drawn,
+    else 0.
 
     The git hook's render exits 0: the commit is made, and the hook reports
     a failed render as a stale dashboard, which this is not.

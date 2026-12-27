@@ -4,7 +4,8 @@
 // 2026-12-24); one you answered maybe says Maybe. Every value is escaped through markup.js's html`…`; a link is the server's
 // own https one. The document names the calendars that were not read (`unread`, with the core's `state` and `reason`,
 // which the reader draws): an empty agenda says "No event" only for a calendar that was read, a picked area whose
-// calendar was not read says so and shows no tally, and All areas' tally names what is missing (sd:15830). The Range segment
+// calendar was not read says so and shows no tally, and All areas' tally names what is missing (sd:15830). A calendar read in part
+// (`short`: a week cut at the limit) draws its rows and no count, and neither does All areas (sd:15920). The Range dropdown
 // reads 1 day (today), 7 days or 30; the address holds it as ?range=, and 7 days is no key (sd:15969). Nothing here writes.
 window.PAGE_AREAS = true;
 window.PAGE_FILTER = { '': 'events' };
@@ -15,7 +16,9 @@ window.PAGE_FILTER = { '': 'events' };
   const RANGES = { '24h': 1, '7d': 7, '30d': 30 }, DEFAULT = '7d'; // calendar.py's
   let range = DEFAULT;
   const inDays = n => n === 1 ? '1 day' : `${n} days`;
-  const drawRange = () => put($('range'), window.shell.list.fseg('range', 'Range', Object.keys(RANGES).map(v => ({ v, label: inDays(RANGES[v]), pressed: v === range }))));
+  // The core's one date range (sd:15980); a core older than it has no `range`, and draws the segment as before.
+  const drawRange = () => { const L = window.shell.list, words = Object.keys(RANGES);
+    put($('range'), L.range ? L.range('range', words, range) : L.fseg('range', 'Range', words.map(v => ({ v, label: inDays(RANGES[v]), pressed: v === range })))); };
   const areaName = id => window.shell.view.areas().find(a => a.id === id)?.label || id;
   const dayOf = r => new Date(r.all_day ? `${r.start}T00:00:00` : r.start);
   const ok = d => !Number.isNaN(d.getTime()); // a value that is no date throws in a formatter: such a row says so (sd:15830)
@@ -23,7 +26,7 @@ window.PAGE_FILTER = { '': 'events' };
   const TIME = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
   const shown = () => ROWS.filter(r => window.shell.view.inArea(r) && (!Q || r.title.toLowerCase().includes(Q)));
   function draw() {
-    const list = shown(), now = Date.now(), pick = window.shell.view.area(), unread = DOC?.unread || [];
+    const list = shown(), now = Date.now(), pick = window.shell.view.area(), unread = DOC?.unread || [], short = DOC?.short || [];
     const lost = !!pick && unread.includes(pick), read = !lost && (DOC?.state === 'read' || DOC?.state === 'partial');
     const missing = read && !pick ? unread.map(areaName) : [];
     let day = '';
@@ -36,12 +39,13 @@ window.PAGE_FILTER = { '': 'events' };
         <td class="links">${r.meet ? html`<a class="ext" href="${r.meet}" target="_blank" rel="noopener noreferrer">Join</a> ` : ''}${r.link ? html`<a class="ext" href="${r.link}" target="_blank" rel="noopener noreferrer">Open</a>` : ''}</td></tr>`; })}`
       : html`<tr class="empty"><td colspan="4">${read ? (missing.length ? 'No event in the calendars that were read.' : DOC.days === 1 ? 'No event today.' : 'No event in these days.') : lost ? `The ${areaName(pick)} calendar was not read.` : DOC ? 'The calendars were not read.' : 'Not read.'}</td></tr>`);
     const declined = list.filter(r => r.response === 'declined').length;
-    put($('tally'), html`${read ? `${list.length} ${list.length === 1 ? 'event' : 'events'} in ${inDays(DOC.days)}${declined ? `, ${declined} declined` : ''}${missing.length ? `; ${missing.join(' and ')} not read` : ''}` : ''}`);
-    // An area whose calendar was not read carries no count, and All areas none while any is unread: the shell draws a
+    const part = pick ? short.includes(pick) : short.length > 0;
+    put($('tally'), html`${read && !part ? `${list.length} ${list.length === 1 ? 'event' : 'events'} in ${inDays(DOC.days)}${declined ? `, ${declined} declined` : ''}${missing.length ? `; ${missing.join(' and ')} not read` : ''}` : ''}`);
+    // An area whose calendar was not read, or read in part, carries no count, and All areas none while any is so: the shell draws a
     // null as the name alone; 0 would say a free week. A document with no state was not read, as the agenda says.
     const none = DOC?.state !== 'read' && DOC?.state !== 'partial';
-    const counts = ROWS.reduce((m, r) => { if (r.area) m[r.area] = (m[r.area] || 0) + 1; return m; }, { '': none || unread.length ? null : ROWS.length });
-    for (const a of none ? window.shell.view.areas().map(x => x.id).filter(Boolean) : unread) counts[a] = null;
+    const counts = ROWS.reduce((m, r) => { if (r.area) m[r.area] = (m[r.area] || 0) + 1; return m; }, { '': none || unread.length || short.length ? null : ROWS.length });
+    for (const a of none ? window.shell.view.areas().map(x => x.id).filter(Boolean) : [...unread, ...short]) counts[a] = null;
     window.shell.view.areaCounts(counts);
   }
   let reader = null;
@@ -51,12 +55,16 @@ window.PAGE_FILTER = { '': 'events' };
     const asked = new URLSearchParams(location.search).get('range');
     range = Object.hasOwn(RANGES, asked) ? asked : DEFAULT;
     drawRange();
-    $('range').addEventListener('click', e => {
-      const v = e.target.closest('[data-f="range"]')?.dataset.v; if (!v || v === range) return;
-      range = v; drawRange(); $('range').querySelector('[aria-pressed="true"]')?.focus();
+    const setRange = v => {
+      range = v; drawRange();
       const p = new URLSearchParams(location.search);
       if (range === DEFAULT) p.delete('range'); else p.set('range', range);
       window.shell.url(p); reader.load();
+    };
+    $('range').addEventListener('change', e => { const P = { range }; window.shell.list.pickChange(e, P, () => setRange(P.range)); });
+    $('range').addEventListener('click', e => { // the older core's segment
+      const v = e.target.closest('[data-f="range"]')?.dataset.v; if (!v || v === range) return;
+      setRange(v); $('range').querySelector('[aria-pressed="true"]')?.focus();
     });
     reader = window.shell.read({ source: () => `/api/calendar/agenda${range === DEFAULT ? '' : `?range=${range}`}`, what: 'the calendars',
       adopt: doc => { DOC = doc; ROWS = doc.rows || []; document.body.dataset.observed = doc.read;

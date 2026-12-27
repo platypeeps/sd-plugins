@@ -110,10 +110,10 @@ class ThePlugins(unittest.TestCase):
 
     #: Where each page sits in the rail (sd:15772): `(group, under, after, realm, key)`; None lists it under Plugins.
     RAIL = {"/calendar": ("", "Today", "", "", ""), "/demo": None, "/github": ("Work", "", "", "", "b"),
-            "/github/checkouts": ("", "GitHub", "", "", ""), "/github/repos": ("", "GitHub", "", "", ""),
+            "/github/checkouts": ("", "Machines", "", "", ""), "/github/repos": ("", "GitHub", "", "", ""),
             "/hoa": ("", "", "", "hoa", "h"), "/home": ("", "", "", "home", "o"), "/koi": ("", "Home", "", "", ""),
-            "/lab": ("", "", "", "", ""), "/mezmo": ("", "", "", "work", ""), "/mws": ("", "", "", "", ""),
-            "/ponytail": ("", "Activity", "", "", ""), "/print": ("", "", "", "", ""), "/research": None,
+            "/lab": ("", "", "", "", ""), "/ld": None, "/mezmo": ("", "", "", "work", ""), "/mws": ("", "", "", "", ""),
+            "/ponytail": ("", "Today", "", "", ""), "/print": ("", "", "", "", ""), "/research": None,
             "/team": ("Work", "", "", "", "")}
 
     def test_each_page_sits_where_the_operator_put_it_in_the_rail(self):
@@ -137,13 +137,13 @@ class ThePlugins(unittest.TestCase):
             for name in filter(None, (page.area.under, page.area.after) if page.area else ()):
                 with self.subTest(route=route, parent=name):
                     self.assertIn(name, sections)
-        # The operator's names (2026-12-24): Ponytail Board under Activity, and each realm page by its plugin's name.
+        # The operator's names (2026-12-24): Ponytail Board, and each realm page by its plugin's name.
         self.assertEqual({route: ours[route].section for route in ("/ponytail", "/mezmo", "/hoa", "/home", "/koi", "/calendar")},
                          {"/ponytail": "Ponytail Board", "/mezmo": "Mezmo", "/hoa": "HOA", "/home": "Home", "/koi": "Koi",
                           "/calendar": "Calendar"})
 
     #: What Settings calls each plugin that names itself (sd:15772), in place of its prefix.
-    NAMES = {"calendar": "Calendar", "github": "GitHub", "koi": "Koi", "lab": "Gen-AI lab", "mail": "Mail",
+    NAMES = {"calendar": "Calendar", "github": "GitHub", "koi": "Koi", "lab": "Gen-AI lab", "ld": "Flags", "mail": "Mail",
              "mws": "World Simulator", "print": "3D-Printing", "team": "Team"}
 
     def test_a_plugin_that_names_itself_is_listed_by_that_name(self):

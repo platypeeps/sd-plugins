@@ -10,7 +10,7 @@
   const dueText = o => o.due_days == null ? 'no due date' : o.due_days < 0 ? `overdue ${plural(-o.due_days, 'day')}` : o.due_days === 0 ? 'due today' : `in ${plural(o.due_days, 'day')}`;
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   let DOC = null, M = null, ASSETS = [], LOTS = [], OB = [], AL = [], CELLS = [];
-  let selected = null, range = 7, selDay = null, zoom = 1, center = null, P = null, ringsDrawn = false;
+  let selected = null, range = '7d', selDay = null, zoom = 1, center = null, P = null, ringsDrawn = false;
   // sd:4967, sd:5286: the Alarms view shows the open events, the acknowledged ones or all (alView); ACKS is why Acknowledge
   // is off, or ''.
   let alView = 'open', ACKS = '';
@@ -400,8 +400,13 @@ let polling = 0;
     { key: 'aquifer', title: 'Aquifer', unit: 'ft', file: 'analog', y: 'aquifer_ft_mean', lo: 'aquifer_ft_min', hi: 'aquifer_ft_max', kind: 'line', src: 'analog-daily.csv' },
   ];
   const TW = 300, TH = 72;
-  // range is days; All is 0 and draws every row the export holds (sd:6689).
-  const rowsOf = s => (DOC ? DOC.mission[s.file] : []).filter(r => num(r[s.y]) && (!s.lo || (num(r[s.lo]) && num(r[s.hi])))).slice(range ? -range : 0);
+  // The spans in days; all is 0 and draws every row the export holds (sd:6689). 1 day is off: the export is daily.
+  const RANGES = { '24h': 1, '7d': 7, '30d': 30, '6mo': 183, '1y': 365, all: 0 };
+  const RANGE_OFF = { '24h': 'Mission exports daily rows; 1 day needs the hourly export' };
+  // The core's one date range (sd:15980); a core older than it has no `range`, and draws a segment.
+  const drawRange = () => { const L = window.shell.list, words = Object.keys(RANGES);
+    put($('range'), L.range ? L.range('range', words, range, RANGE_OFF) : L.fseg('range', 'Range', words.map(v => ({ v, label: v, pressed: v === range, off: RANGE_OFF[v], title: RANGE_OFF[v] })))); };
+  const rowsOf = s => (DOC ? DOC.mission[s.file] : []).filter(r => num(r[s.y]) && (!s.lo || (num(r[s.lo]) && num(r[s.hi])))).slice(-RANGES[range]);
   // sd:4969: the window's min is its lowest daily low and its max its highest daily high (the plotted value on a series with
   // no band); the median is of the plotted daily values, the middle one or the mean of the middle two.
   const lowOf = (s, r) => +r[s.lo || s.y], highOf = (s, r) => +r[s.hi || s.y];
@@ -501,25 +506,26 @@ let polling = 0;
   // ---------- Tasks (sd:4959) ----------
   // build: one table of every open item of the checkout, followups and tasks, where the design had followups alone.
   // hoa_screen ranks them: overdue, due within a week, the rest. The id is its own first column; every column with data sorts
-  // through shell.list, and a third click on the sorted header returns to the rank. Kind narrows the rows; the default is all.
+  // through shell.list, and a third click on the sorted header returns to the rank. Kind narrows the rows; '' is every kind.
   const KINDS = ['followup', 'task'], OB_ST = { sort: '', dir: 1 };
-  let kind = 'all';
+  let kind = '', KIND_BAR = '';
   const OB_COLS = [['item', 'ID', 'num'], ['rank', html`<span class="sr">Urgency</span>`], ['title', 'What'], ['kind', 'Kind', 'hide-sm'],
     ['due', 'Due', 'hide-sm'], ['status', 'Status', 'hide-sm'], ['', html`<span class="sr">Actions</span>`]];
   const OB_BY = { item: o => o.id, rank: o => TASKS().indexOf(o), title: o => o.title.toLowerCase(), kind: o => o.kind, due: o => o.due_days ?? Infinity, status: o => o.status };
   function obRows() {
-    const rows = (obShow === 'all' ? TASKS() : OB).filter(o => kind === 'all' || o.kind === kind), by = OB_BY[OB_ST.sort];
+    const rows = (obShow === 'all' ? TASKS() : OB).filter(o => !kind || o.kind === kind), by = OB_BY[OB_ST.sort];
     return by ? rows.sort((a, b) => { const x = by(a), y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * OB_ST.dir; }) : rows;
   }
   function drawTasks() {
     const C = window.shell.commands, f = DOC?.items, shown = obShow === 'all' ? TASKS() : OB, n = k => shown.filter(o => o.kind === k).length;
     const kinds = [...new Set([...KINDS, ...shown.map(o => o.kind)])].filter(n);
-    if (!kinds.includes(kind)) kind = 'all';
+    if (!kinds.includes(kind)) kind = '';
     // sd:6693: Open | All is the shell's .vseg, the size of every other segment group.
     const seg = (v, word, count) => html`<button type="button" data-f="tasks" data-v="${v}" aria-pressed="${String(obShow === v)}">${word} <span class="n">${String(count)}</span></button>`;
     put($('ob-show'), DOC && !f.error ? html`${seg('open', 'Open', OB.length)}${seg('all', 'All', TASKS().length)}` : html``);
-    // pack sd:7084: no All chip; none pressed is every kind, and a second press on the pressed one clears it.
-    put($('ob-kinds'), html`${kinds.map(k => html`<button class="chip" type="button" data-kind="${k}" aria-pressed="${String(k === kind)}">${k} <b>${n(k)}</b></button>`)}`);
+    // sd:15980: drawn again only when it changed, or a read would close an open list and take the keyboard from it.
+    const bar = kinds.length ? window.shell.list.pick('kind', 'Kind', kinds.map(k => [k, k, n(k)]), kind) : html``;
+    if (String(bar) !== KIND_BAR) { KIND_BAR = String(bar); put($('ob-kinds'), bar); }
     put($('ob-head'), window.shell.list.sortHead(OB_COLS, OB_ST));
     const rows = obRows();
     put($('ob-body'), !DOC ? html`` : f.error ? html`<tr><td colspan="7">${unknownBlock(f.error)}</td></tr>`
@@ -705,12 +711,12 @@ let polling = 0;
       const days = daysOf(sc), at = days.indexOf(selDay), i = at < 0 ? days.length - 1 : at + (e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0);
       selectDay(days[Math.max(0, Math.min(days.length - 1, i))], true, sc.dataset.series);
     });
-    $('range').addEventListener('click', e => {
-      const c = e.target.closest('.chip'); if (!c) return;
-      if (c.getAttribute('aria-disabled') === 'true') { S.toast('Daily data: 24h needs the hourly Mission export.'); return; }
-      range = +c.dataset.range;
-      $('range').querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === c ? 'true' : 'false'));
-      drawTrends();
+    drawRange();
+    const setRange = v => { range = v; drawRange(); drawTrends(); };
+    $('range').addEventListener('change', e => { const P = { range }; S.list.pickChange(e, P, () => setRange(P.range)); });
+    $('range').addEventListener('click', e => { // the older core's segment
+      const v = e.target.closest('[data-f="range"]')?.dataset.v; if (!v || v === range || RANGE_OFF[v]) return;
+      setRange(v); $('range').querySelector('[aria-pressed="true"]')?.focus();
     });
     // sortBy flips a sorted header; a third click, on a descending one, returns to the rank instead.
     $('ob-head').addEventListener('click', e => {
@@ -718,10 +724,7 @@ let polling = 0;
       if (b && OB_ST.sort === b.dataset.sort && OB_ST.dir < 0) { OB_ST.sort = ''; S.list.keepFocus(e, drawTasks); }
       else if (S.list.sortBy(e, OB_ST)) S.list.keepFocus(e, drawTasks);
     });
-    $('ob-kinds').addEventListener('click', e => {
-      const b = e.target.closest('button[data-kind]'); if (!b) return;
-      kind = b.dataset.kind === kind ? 'all' : b.dataset.kind; drawTasks();
-    });
+    $('ob-kinds').addEventListener('change', e => { const P = { kind }; S.list.pickChange(e, P, () => { kind = P.kind; drawTasks(); }); });
     // ---------- Acknowledge (sd:4967) ----------
     // The workflow database's view state, as Designs' Hide: POST /api/hoa/alarm. Undo is the same post with the old value.
     // A 409 (the export no longer holds the event) names the event, and the shell reads again.

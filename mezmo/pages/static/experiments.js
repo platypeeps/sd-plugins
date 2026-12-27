@@ -140,9 +140,10 @@ function linksCell(p) {
 // The selected experiment's Details carry its deck line and Act bar (sd:5747), so they redraw with the row.
 function renderExperiments() {
   if (selected) showProject(selected, false);
-  // A failed read of this plugin's document (EXP.error), or of its runs, hides each linked or drafted project that keeps
-  // no brief: the list is then a part. It says so, and carries no count and no "none" line.
-  const list = briefs(), lost = EXP?.error || EXP?.runs_error || '';
+  // A failed read of this plugin's document (EXP.error) hides each linked or drafted project that keeps no brief, and one of
+  // its runs alone (EXP.runs_error) each drafted one: the links were read (sd:15923). The list is then a part. It says so,
+  // and carries no count and no "none" line.
+  const list = briefs(), lost = EXP?.error || EXP?.runs_error || '', drafts = !EXP?.error;
   put(xpBody, html`${list.map(p => { const x = p.experiment;
     if (!x) return html`<tr data-id="${p.key}" aria-selected="${String(p.key === selected)}"><td class="g g-queued"><span aria-hidden="true">◌</span><span class="sr">${pending(p.key) ? 'draft' : 'linked'}</span></td>
       <td class="what" colspan="4"><button type="button">${p.label}</button><span class="line">${pending(p.key) ? 'A draft waits for Apply' : `Linked to ${linkOf(p.key).title || linkOf(p.key).page}`}; this checkout keeps no status brief yet.</span></td><td class="acts">${shell.commands.rowActions(p.key, { icons: true })}</td></tr>`;
@@ -158,12 +159,12 @@ function renderExperiments() {
       <td class="acts">${shell.commands.rowActions(p.key, { icons: true })}</td></tr>`; })}`);
   // The tally counts what it names: a brief is a row with one, and a draft's or a link's row is counted apart.
   const held = list.filter(p => p.experiment).length, stale = list.filter(p => p.experiment?.stale).length, asks = list.reduce((n, p) => n + (p.experiment?.asks_total || 0), 0);
-  put(document.getElementById('xp-tally'), list.length ? html`<span>${plural(held, 'brief')}</span><span>${stale} stale</span><span>${plural(asks, 'ask')}</span>${list.length > held ? html`<span>${list.length - held} with no brief</span>` : ''}${lost ? html`<span>links and drafts not read: ${lost}</span>` : ''}${CUT ? html`<span>${plural(CUT, 'project')} not read: the Research board cut ${CUT === 1 ? 'it' : 'them'} from its list</span>` : ''}${BUILD_UNREAD ? html`<span>last deck build not read: ${BUILD_UNREAD}</span>` : ''}` : html``);
+  put(document.getElementById('xp-tally'), list.length ? html`<span>${plural(held, 'brief')}</span><span>${stale} stale</span><span>${plural(asks, 'ask')}</span>${list.length > held ? html`<span>${list.length - held} with no brief</span>` : ''}${lost ? html`<span>${drafts ? 'drafts' : 'links and drafts'} not read: ${lost}</span>` : ''}${CUT ? html`<span>${plural(CUT, 'project')} not read: the Research board cut ${CUT === 1 ? 'it' : 'them'} from its list</span>` : ''}${BUILD_UNREAD ? html`<span>last deck build not read: ${BUILD_UNREAD}</span>` : ''}` : html``);
   const empty = document.getElementById('xp-empty');
   empty.hidden = !!list.length;
   put(empty, html`${UNREAD ? `The status briefs were not read: ${UNREAD}. The Research plugin reads them.` : !LOADED ? 'Reading the status briefs…'
     // The board drops whole projects past its size budget (`cut`): a row missing for that reason is not read, and said so.
-    : lost ? `The links and the drafts were not read: ${lost}. A linked or drafted project that keeps no status brief is not listed.`
+    : lost ? `The ${drafts ? '' : 'links and the '}drafts were not read: ${lost}. A ${drafts ? '' : 'linked or '}drafted project that keeps no status brief is not listed.`
     : CUT ? `No listed checkout keeps a status brief, and ${plural(CUT, 'project')} ${CUT === 1 ? 'was' : 'were'} not read: the Research board cut ${CUT === 1 ? 'it' : 'them'} from its list.`
     : 'No checkout keeps a status brief: 30-brief/BRIEF-status.md, in the research standard\'s six sections.'}`);
   // A board that answered an error, or cut projects from its list, was not read whole, and neither is a list whose links

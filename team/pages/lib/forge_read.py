@@ -1,6 +1,6 @@
-"""The team plugin's one forge read (sd:15871): searches under the operator's own forge login, kept in memory alone.
+"""The team plugin's forge read (sd:15871): searches under the operator's own forge login, kept in memory alone.
 
-The query asks for no login, so none can reach a page, a log or the database: whose a pull request is comes from the
+The query of a list asks for no login, so none can reach a page, a log or the database: whose a pull request is comes from the
 search that found it. A search that failed, that the forge cut short, or whose answer lacks a field raises `Unread`:
 the caller says "not read", never "nothing waits". The answer stays ten minutes in this process and never on disk; `read_at` says how old it is."""
 
@@ -17,6 +17,8 @@ TIMEOUT = 30
 PAGE = 100
 #: The forge gives at most this many results of one search: more is a cut read.
 MOST = 1000
+#: The most pull requests one suggestion read takes, and the paths of each.
+PULLS, PATHS = 10, 10
 QUERY = """query($q: String!, $n: Int!, $after: String) { search(query: $q, type: ISSUE, first: $n, after: $after) {
   issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { url number title
     repository { nameWithOwner } reviewDecision mergeable mergeStateStatus isDraft createdAt mergedAt
@@ -26,6 +28,14 @@ QUERY = """query($q: String!, $n: Int!, $after: String) { search(query: $q, type
 REVIEWERS = """query($q: String!, $n: Int!, $after: String) { search(query: $q, type: ISSUE, first: $n, after: $after) {
   issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { url number mergedAt author { login }
     repository { nameWithOwner } reviews(first: 100) { nodes { author { __typename login } } } } } } }"""
+#: What a badge reads of a person's own pull request, and of one they reviewed (sd:15873). The second one names whom each
+#: request asked: a login that is not the person's own ends in `_reviewed`, and no caller sees it.
+_DEED = """query($q: String!, $n: Int!, $after: String%s) { search(query: $q, type: ISSUE, first: $n, after: $after) {
+  issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { repository { nameWithOwner } %s } } } }"""
+OWN = _DEED % ("", "title body additions deletions commits(last: 100) { totalCount nodes { commit { statusCheckRollup { state } } } }")
+REVIEWED = _DEED % (", $who: String!", """reviews(first: 100, author: $who) { nodes { submittedAt } }
+    timelineItems(last: 100, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent {
+      createdAt requestedReviewer { ... on User { login } } } } }""")
 #: One entry per feature, `(searches, at, rows, moment)`: another set of searches drops what the last one held, so a person who
 #: left the roster is gone from memory at the next read.
 _KEPT: dict[str, tuple] = {}
@@ -35,10 +45,10 @@ class Unread(Exception):
     """A search with no whole answer, and why in one line."""
 
 
-def _page(search: str, after: str | None, shape: str = QUERY) -> dict:
-    argv = ["gh", "api", "graphql", "-f", f"query={shape}", "-f", f"q={search}", "-F", f"n={PAGE}"]
+def _ask(*fields: str) -> dict:
+    """The forge's answer to one query, its `data` an object and no error in it."""
     try:
-        done = subprocess.run([*argv, *(["-f", f"after={after}"] if after else [])], stdin=subprocess.DEVNULL,  # noqa: S603
+        done = subprocess.run(["gh", "api", "graphql", *fields], stdin=subprocess.DEVNULL,  # noqa: S603
                               capture_output=True, text=True, timeout=TIMEOUT, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Unread(f"gh gave no answer: {type(error).__name__}") from None
@@ -46,10 +56,20 @@ def _page(search: str, after: str | None, shape: str = QUERY) -> dict:
         raise Unread(((done.stderr.strip() or "gh gave no reason").splitlines()[-1])[:200])
     try:
         answer = json.loads(done.stdout)
-        found = answer["data"]["search"]
-        whole = (not answer.get("errors") and type(found["issueCount"]) is int and isinstance(found["nodes"], list)
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict) or answer.get("errors") or not isinstance(answer.get("data"), dict):
+        raise Unread("the forge's answer does not read")
+    return answer["data"]
+
+
+def _page(search: str, after: str | None, shape: str, size: int, who: str) -> dict:
+    data = _ask("-f", f"query={shape}", "-f", f"q={search}", "-F", f"n={size}", *(["-f", f"after={after}"] if after else []), *(["-f", f"who={who}"] if who else []))
+    try:
+        found = data["search"]
+        whole = (type(found["issueCount"]) is int and isinstance(found["nodes"], list)
                  and type(found["pageInfo"]["hasNextPage"]) is bool)
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (KeyError, TypeError):
         whole = False
     if not whole:
         raise Unread("the forge's answer does not read")
@@ -66,11 +86,11 @@ def _pull(node) -> dict:
     return node
 
 
-def search(query: str, shape: str = QUERY, make=_pull) -> list[dict]:
+def search(query: str, shape: str = QUERY, make=_pull, size: int = PAGE, who: str = "") -> list[dict]:
     """Every pull request `query` finds, each as `make` reads its node."""
     rows, after = [], None
     while True:
-        found = _page(query, after, shape)
+        found = _page(query, after, shape, size, who)
         rows += [make(node) for node in found["nodes"]]
         if max(found["issueCount"], len(rows)) > MOST:
             raise Unread(f"the forge cut the answer short: {found['issueCount']} pull requests")
@@ -84,19 +104,115 @@ def search(query: str, shape: str = QUERY, make=_pull) -> list[dict]:
             raise Unread("the forge's answer has no next page where it names one")
 
 
-def read(feature: str, searches: dict, shape: str = QUERY, make=_pull) -> dict:
-    """`{name: rows}` for `searches`, `{name: query}`; `Unread` when any one has no whole answer."""
+def _kept(feature: str, asked: tuple, make):
+    """`make()`, or its answer to the same question of less than ten minutes ago."""
     from sd_db import writes
 
-    asked, held = tuple(sorted(searches.items())), _KEPT.get(feature)
+    held = _KEPT.get(feature)
     if held and held[0] == asked and time.monotonic() - held[1] < KEEP_SECONDS:
         return held[2]
     _KEPT.pop(feature, None)
     moment = writes.now()
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        rows = dict(zip(searches, pool.map(lambda query: search(query, shape, make), searches.values())))
-    _KEPT[feature] = (asked, time.monotonic(), rows, moment)
-    return rows
+    found = make()
+    _KEPT[feature] = (asked, time.monotonic(), found, moment)
+    return found
+
+
+def read(feature: str, searches: dict, shape: str = QUERY, make=_pull) -> dict:
+    """`{name: rows}` for `searches`, `{name: query}`; `Unread` when any one has no whole answer."""
+    def found():
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return dict(zip(searches, pool.map(lambda query: search(query, shape, make), searches.values())))
+
+    return _kept(feature, tuple(sorted(searches.items())), found)
+
+
+def _own(node) -> dict:
+    try:
+        states = [(each["commit"]["statusCheckRollup"] or {}).get("state") for each in node["commits"]["nodes"]]
+        if not (all(isinstance(each, str) for each in (node["title"], node["body"], node["repository"]["nameWithOwner"]))
+                and all(type(each) is int for each in (node["additions"], node["deletions"], node["commits"]["totalCount"]))
+                and all(each is None or isinstance(each, str) for each in states)):
+            raise TypeError("a field of another type")
+    except (KeyError, TypeError, AttributeError):
+        raise Unread("the forge's answer lacks a field") from None
+    return node
+
+
+def _reviewed(node, who: str) -> dict:
+    """The moments `who` was asked for a review and gave one; every other person's request ends here."""
+    from sd_db import pr_attention
+
+    try:
+        asked = [each["createdAt"] for each in node["timelineItems"]["nodes"] if ((each["requestedReviewer"] or {}).get("login") or "").lower() == who.lower()]
+        given = [each["submittedAt"] for each in node["reviews"]["nodes"]]
+        if not all(pr_attention._moment(each) for each in asked + given) or not isinstance(node["repository"]["nameWithOwner"], str):
+            raise TypeError("a moment that does not read")
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise Unread("the forge's answer lacks a field") from None
+    return {"repository": node["repository"], **{key: [datetime.fromisoformat(each) for each in some] for key, some in (("asked", asked), ("given", given))}}
+
+
+def deeds(own: dict, reviewed: dict) -> tuple[dict, dict]:
+    """`{login: pull requests}` of what each person merged, and of what they reviewed with the moments of it."""
+    def make():
+        me = ""
+        if reviewed:
+            try:
+                me = _ask("-f", "query=query { viewer { login } }")["viewer"]["login"]
+            except (KeyError, TypeError):
+                raise Unread("the forge did not say who you are") from None
+
+        def reviews(login):
+            who = me if login == "@me" else login
+            return search(reviewed[login], REVIEWED, lambda node: _reviewed(node, who), 25, who)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return (dict(zip(own, pool.map(lambda login: search(own[login], OWN, _own, 25), own))), dict(zip(reviewed, pool.map(reviews, reviewed))))
+
+    return _kept("badges", (tuple(own.items()), tuple(reviewed.items())), make)
+
+
+def knows(pulls: list[dict], logins: list[str]) -> dict[str, str]:
+    """`{url: login}`: which of `logins` wrote the most commits on the paths each pull request changes, "" for none of
+    them. The counts stay here: no view shows a figure about a person."""
+    # shortcut: the first PULLS pull requests and PATHS paths of each, page through them when a suggestion misleads.
+    pulls = pulls[:PULLS]
+    return _kept("knows", (tuple(pull["url"] for pull in pulls), tuple(logins)), lambda: _knows(pulls, logins))
+
+
+def _knows(pulls: list[dict], logins: list[str]) -> dict[str, str]:
+    def text(value: str) -> str:
+        return json.dumps(value, ensure_ascii=False)
+
+    def repository(at: int, inside: str) -> str:
+        owner, _, title = pulls[at]["repository"]["nameWithOwner"].partition("/")
+        return f"p{at}: repository(owner: {text(owner)}, name: {text(title)}) {{ {inside} }}"
+
+    data = _ask("-f", "query=query { " + " ".join(
+        [f"u{n}: user(login: {text(login)}) {{ id }}" for n, login in enumerate(logins)]
+        + [repository(at, f"pullRequest(number: {pull['number']}) {{ files(first: {PATHS}) {{ nodes {{ path }} }} }}")
+           for at, pull in enumerate(pulls)]) + " }")
+    try:
+        ids = [data[f"u{n}"]["id"] for n in range(len(logins))]
+        paths = [[node["path"] for node in data[f"p{at}"]["pullRequest"]["files"]["nodes"]] for at in range(len(pulls))]
+        if not all(isinstance(each, str) for each in [*ids, *(path for some in paths for path in some)]):
+            raise TypeError("a path or an id is no text")
+        if not any(paths):
+            return {}
+        data = _ask("-f", "query=query { " + " ".join(
+            repository(at, "defaultBranchRef { target { ... on Commit { " + " ".join(
+                f"u{n}_{each}: history(path: {text(path)}, author: {{id: {text(ids[n])}}}) {{ totalCount }}"
+                for n in range(len(ids)) for each, path in enumerate(some)) + " } } }")
+            for at, some in enumerate(paths) if some) + " }")
+        found = {}
+        for at, some in enumerate(paths):
+            tip = data[f"p{at}"]["defaultBranchRef"]["target"] if some else {}
+            counts = [sum(tip[f"u{n}_{each}"]["totalCount"] for each in range(len(some))) for n in range(len(ids))]
+            found[pulls[at]["url"]] = logins[counts.index(max(counts))] if max(counts) else ""
+        return found
+    except (KeyError, TypeError):
+        raise Unread("the forge's answer lacks a field") from None
 
 
 def _reviewers(node) -> dict:

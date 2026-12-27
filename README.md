@@ -78,7 +78,8 @@ from `sd_dashboard`.
   an account that was not read.
 
 - `github/`: the GitHub page, `/github`, with Repos, `/github/repos`,
-  and Checkouts, `/github/checkouts`, listed under it: pull requests,
+  listed under it, and Checkouts, `/github/checkouts`, listed under the
+  core's Machines: pull requests,
   contributions, Dependabot alerts and branch protection; every
   registered repo and its settings; this machine's worktrees, merged
   branches and missing checkouts. The reads and writes are still the
@@ -94,6 +95,32 @@ from `sd_dashboard`.
   archive folder. Both keys are optional; the page names an archive
   that is unset and a folder that does not read.
 
+- `ld/`: the Flags page, `/ld` (sd:15926): LaunchDarkly's feature
+  flags per environment, who changed one and when, flags to remove, the
+  changes in the minutes before an incident, and the flag of each train
+  that lands dark. `ld.projects` and `ld.environments` name what to
+  read; until both are set, nothing is called and no row is kept.
+  - `sd-ld sync` reads the flags and the changes into the workflow
+    database, for a job every 10 minutes on the hub. The pages read
+    those rows, so they work on every machine. A change's row holds the
+    member's name for 30 days, and never a mail address.
+  - Two tokens, each a secret in your vault. `ld.read_secret` names the
+    one that reads, which needs a role that changes nothing.
+    `ld.write_secret` names the one that turns a flag on or off, which
+    one confirmed press alone reads. A process that has
+    `SD_LD_READ_TOKEN` or `SD_LD_WRITE_TOKEN` uses that. Export the
+    writing one in no shell profile.
+  - Turn on and Turn off work on the hub with `ld.flip` on. The dialog
+    shows the flag, the environment, from and to, and in production
+    (`ld.production`) it asks for the flag's key, typed. Anywhere else
+    the same press shows a text to copy and a link. No job and no
+    command turns a flag on or off.
+  - `/ld?at=<time>&minutes=<n>#view=incident` is the link for an
+    incident's page. `ld.notify` names the environments whose on and
+    off changes go to your notification channels.
+  - Before `sd plugin remove ld`, run `sd-ld sync --forget`: it deletes
+    the rows. Then revoke the two tokens in the service.
+
 - `mws/`: the World Simulator page, `/mws`: the simulator studio's
   runs, jobs and experiments, read from the studio's own API on the
   loopback address. Start and Stop are the buttons of the studio's
@@ -103,7 +130,7 @@ from `sd_dashboard`.
   (`work/simulator` unset).
 
 - `ponytail/`: the Ponytail Board page, `/ponytail`, listed under
-  Activity: the board the Ponytail coding plugin writes. The page
+  Today: the board the Ponytail coding plugin writes. The page
   reads nothing of its own: the core serves the board as a pinned
   document of the root `ponytail` in the dashboard's
   `documents.conf`. It has no key.
@@ -140,13 +167,31 @@ from `sd_dashboard`.
   Decide and Today stay the core's, and find each module in `mail/lib/`
   with `pack_module("sd_mail_*")`.
 
-- `team/`: the Team page, `/team` (sd:15871), in five views. Waiting
-  lists what waits on you, Recap what merged last week, Kudos the
-  reviews of your pull requests with no thanks yet, Handoff a note
-  for whoever takes a work item next, and Catalogue the plugins and
-  skills of your registered plugin repositories. Each view is off until
-  `team.features` names it (`digest`, `recap`, `kudos`, `handoff`,
-  `catalogue`), and with that alone it shows your own rows.
+- `team/`: the Team page, `/team` (sd:15871), one view per feature.
+  Each is off until `team.features` names it, and with that alone it
+  shows your own rows.
+  - `digest`: Waiting, what waits on you.
+  - `wall`: Wall, the items and pull requests worked on now, landing or
+    blocked, and on whom each one waits (sd:15870).
+  - `load`: Reviews, each review queue beside its person, and for your
+    own pull request who of the joined knows the changed paths best. The
+    page asks nobody for a review: you do, on GitHub.
+  - `decisions`: Decisions, every ruling of the areas with the question
+    it answered, past the 7 days of Decide (sd:15872).
+  - `wins`: Wins, what merged in the last 7 days, by whom (sd:15873).
+  - `badges`: Badges, the kinds each person earned last week: green at
+    the first try, a fix with its failing test, net lines deleted, and
+    with a team, a review answered within the hour. A kind is no count,
+    and people stand in login order. `hide=badges` on a roster line
+    leaves that person out.
+  - `quest`: Quest, one goal and its bar. `team.quest` names its items
+    and tickets, as `sd:12`, `github:owner/name#3` or `jira:KEY-4`. A
+    ticket this machine has no row for shows as not known.
+  - `recap`, `kudos`, `handoff`: what merged last week, the reviews of
+    your pull requests with no thanks yet, and a note for whoever takes
+    a work item next.
+  - `catalogue`: Catalogue, the plugins and skills of your registered
+    plugin repositories (sd:15874).
   - `team.areas` names the areas whose repositories are the team's.
     Until it is set, nobody else is read and nothing leaves. `home`,
     `hoa` and `personal` are refused.
@@ -179,9 +224,18 @@ from `sd_dashboard`.
     `tests/fixtures/skill_evals/`. It asks no model, so a skill with no
     recorded answers is "not measured" or "not scored". No store holds
     an install count, so that column says "not known".
+  - Publish writes the log as one Notion page per project, and the wall
+    as one more, under `team.notion_page`: a page's id or address. Each
+    person who can open that page reads them. It needs the `research/`
+    plugin, whose queue and drain write the page. A publish of a project
+    first reads the comments on its page. Each becomes one question on
+    Decide, with no author.
   - `sd-team digest` and `sd-team recap` are for a daily and a Monday
     job: each tells you once that messages wait. No command and no job
     drafts or sends.
+  - For one contributor, `sd config set team.features
+    wins,recap,badges,quest` is the whole setup. The recap also holds
+    the badges and the quest's bar when those two are on.
 
 - `demo/`: the Demo page, `/demo` (sd:15419): one page and one config
   key, to try Settings > Plugins' Install, Update and Remove on
@@ -210,7 +264,7 @@ keeps those parts in the core.
 
 The cutover is one core change (sd:11260): the core registers no
 `/hoa` or `/home` page of its own. Before it, the dashboard skips a
-plugin's page and Health names the collision. After it, both pages
+plugin's page and Machines names the collision. After it, both pages
 serve from here. `tests/test_cutover.py` runs that cutover on the
 core's own server and requests every route.
 
@@ -233,7 +287,7 @@ sd:14967 the core keeps no Home reader and no HOA sweep realm either:
 Home's `PAGE` declares the tile's Read state action
 (`home.sensor_read`) and the `/home/assistant` link, and HOA's its
 sweep's reader (sd:15164). Home needs a core that has sd:14967; an
-older one skips the plugin, and Health names why.
+older one skips the plugin, and Machines names why.
 
 A core change that drops one of these first fails
 `tests/test_cutover.py` here.

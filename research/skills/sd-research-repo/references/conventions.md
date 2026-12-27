@@ -690,7 +690,15 @@ Never build the line from the request's `repo` or `rendered` paths. The body is
 held to the same rule: `render` queues no team request whose text holds a
 `file://` link (in any case, with or without a host) or a path under a home folder (`/Users/<name>/`, `/home/<name>/`),
 in prose or in code. It names the file and the line; a pending team request that
-holds one too is named and stays, for the operator to delete with no drain running.
+holds one too, or an earlier diagram whose labels were not read, is marked
+`hold`. Every drain reads the mark and leaves the request, `upload` sends no
+image of it, and the next render that is queued replaces it. The same holds when
+the queue step ends with no new request: a diagram is not drawn, or the write
+fails. A render that stops before that step, as when a document's source file is
+missing, marks nothing: restore the source and render again before you drain that
+document's request. A pending request that does not read is named and stays: no drain
+takes it, and it may be work that still waits. Restore access, read it, then
+decide.
 
 **Notion.** It round-trips tables, fenced code blocks (ASCII diagrams
 included), blockquotes, and nested lists faithfully; write an empty table cell

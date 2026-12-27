@@ -1,4 +1,4 @@
-"""One press of the team page (sd:15871): a batch of drafts or sends the operator confirmed, run one after another.
+"""One press of the team page (sd:15871): a batch of drafts, sends or pages the operator confirmed, run one after another.
 
     step      state moved                         a stop or failure there             what recovers it
     check     nothing                             400, 404 or 409, and no run         the page reads again
@@ -11,6 +11,8 @@
     give      `giving`, then a recognition with   a refusal puts the old mark back    none on this page: the operator
               points in the service, then `given` and a lost answer keeps the claim   looks in the service (`_give`)
 
+A Publish press (sd:15872) claims and finishes in the same way, `publishing` to `published`; `notion.py` holds its steps.
+
 The key a press returns covers every destination, text and mark, so a press sent twice, or after a change, is refused.
 Before each message the settings are read again: a feature turned off, or a line that went, stops the rest."""
 
@@ -22,7 +24,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import kudos, messages, optin, recognition, slack_message
+from . import kudos, messages, notion, optin, recognition, slack_message
 
 #: One run at a time, in this process: held from the check until the last message ended.
 _BUSY = threading.Lock()
@@ -51,8 +53,9 @@ def _utc() -> datetime:
 
 def _checked(payload: dict) -> dict:
     feature, mode, ids, text = (payload.get(name) for name in ("feature", "mode", "ids", "text"))
-    if set(payload) - FIELDS or feature not in optin.SENDS or mode not in tuple(slack_message.TOOL):
-        raise ValueError("Name one feature and draft or send.")
+    modes = ("publish",) if feature in optin.PUBLISHES else tuple(slack_message.TOOL) if feature in optin.SENDS else ()
+    if set(payload) - FIELDS or mode not in modes:
+        raise ValueError("Name one feature and draft or send, or publish for a page.")
     if not isinstance(payload.get("key"), str) or not re.fullmatch(r"[0-9a-f]{64}", payload["key"]):
         raise ValueError("The press holds no key of a shown batch.")
     if (not isinstance(ids, list) or not 0 < len(ids) <= MOST or not all(isinstance(each, str) for each in ids)
@@ -104,7 +107,7 @@ def request(payload: dict, principal: str):
             shown = messages.build(connection, feature, asked.get("item"), asked["texts"])
             if shown["key"] != asked["key"]:
                 return 409, {"error": "The messages changed since the page showed them. Read them again, then press."}
-            entries = {entry["id"]: entry for entry in shown["entries"] if entry["state"] in messages.OPEN}
+            entries = {entry["id"]: entry for entry in shown["entries"] if messages.pressable(feature, entry)}
             if not set(asked["ids"]) <= set(entries):
                 raise ValueError("The press names a message that is not open.")
             chosen = [entries[ident] for ident in asked["ids"]]
@@ -144,7 +147,7 @@ def _run(path: Path, record: dict, asked: dict, chosen: list[dict]) -> None:
                 except _Unknown as why:
                     said, failed = f"not known, look {why}", True
                 except _Stop as why:
-                    said, failed = f"not {'posted' if entry['id'] == 'ticket' else 'given' if entry.get('give') else 'sent'}: {why}", True
+                    said, failed = f"not {'posted' if entry['id'] == 'ticket' else 'given' if entry.get('give') else 'published' if asked['mode'] == 'publish' else 'sent'}: {why}", True
                     ended = isinstance(why, _End)
                 except Exception as error:  # noqa: BLE001 - one entry's failure stops no other, and is named
                     said, failed = f"not known, look there before you press again: {type(error).__name__}", True
@@ -184,19 +187,28 @@ def _one(connection, asked: dict, entry: dict) -> str:
         raise _Stop("sending was turned off")
     if entry.get("give"):
         return _give(connection, entry)
+    new = _questions(connection, entry["id"]) if feature == "decisions" else 0  # before the check: it can take minutes
     if not entry["to"] or messages.destination(connection, feature, entry["id"], asked.get("item")) != entry["to"]:
         raise _Stop("its destination changed after the press")
     if entry["id"] == "ticket":
         return _comment(connection, asked, entry)
-    claim = {"state": "sending", "at": _utc().isoformat()}
+    claim = {"state": "publishing" if mode == "publish" else "sending", "at": _utc().isoformat(),
+             **({"held": entry["held"]} if mode == "publish" else {})}
     _write(connection, entry, entry["was"], claim)
-    ended, why = slack_message.deliver(mode, entry["to"], asked["text"] or entry["text"])
+    if mode == "publish":
+        ended, why = notion.publish(connection, feature, entry["id"], entry["to"], entry["text"])
+    else:
+        ended, why = slack_message.deliver(mode, entry["to"], asked["text"] or entry["text"])
     if ended == "not":
-        _write(connection, entry, claim, entry["was"])
+        # A page's request may stay queued and land later: the old mark comes back, and no longer says what the page holds.
+        _write(connection, entry, claim, {**entry["was"], "held": ""} if mode == "publish" and entry["was"] else entry["was"])
         raise _Stop(why)
     if ended == "unknown":
         _write(connection, entry, claim, {**claim, "state": "unknown", "why": why})
-        raise _Unknown(f"in Slack before you press again: {why}")
+        raise _Unknown(f"in {'Notion' if mode == 'publish' else 'Slack'} before you press again: {why}")
+    if mode == "publish":
+        _write(connection, entry, claim, {**claim, "state": "published", "url": why})
+        return "published" + (f", {new} new question{'' if new == 1 else 's'} from its comments" if new else "")
     done = "sent" if mode == "send" else "drafted"
     _write(connection, entry, claim, {**claim, "state": done})
     return done
@@ -223,6 +235,18 @@ def _give(connection, entry: dict) -> str:
         raise _Unknown(f"in the service, since this page does not give it again: {why}") from None
     _write(connection, entry, claim, {**claim, "state": "given", "id": made})
     return f"given, {entry['points']} points for #{give['tag']}, {made}"
+
+
+def _questions(connection, project: str) -> int:
+    from . import rulings
+
+    found = rulings.log(connection, False).get(project)
+    if found is None:
+        raise _Stop("the project left the team's areas after the press")
+    try:
+        return notion.ask(connection, project, list(dict.fromkeys(row["item"] for row in found["rows"])))
+    except notion.Unread as why:
+        raise _Stop(f"its comments were not read: {why}") from None
 
 
 def _comment(connection, asked: dict, entry: dict) -> str:

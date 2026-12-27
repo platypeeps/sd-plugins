@@ -73,6 +73,8 @@ def _read(read):
 
 
 SIGNALS = ("traces", "metrics", "logs")
+#: A file's signal: the whole first word of its name, so `logstash.json` is no log (sd:15842).
+SIGNAL = re.compile(rf"({'|'.join(SIGNALS)})(?![A-Za-z0-9])")
 #: The days the chart shows; the totals count every file.
 DAYS = 30
 RAW = "~/.local/share/system/telemetry/raw"
@@ -88,7 +90,8 @@ def folder(path: str) -> dict:
         return {**out, "state": "unknown", "reason": f"{type(error).__name__}: {error.strerror or error}"}
     newest, days = 0.0, {}
     for name, stat in entries:
-        signal = next((s for s in SIGNALS if name.startswith(s)), "other")
+        found = SIGNAL.match(name)
+        signal = found[1] if found else "other"
         day = time.strftime("%Y-%m-%d", time.localtime(stat.st_mtime))
         row = days.setdefault(day, {"day": day, "files": 0, **{s: 0 for s in (*SIGNALS, "other")}})
         row[signal] += stat.st_size

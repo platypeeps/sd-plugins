@@ -1,4 +1,4 @@
-"""The team plugin's four messages (sd:15871): what each holds, for whom, and what became of it.
+"""The team plugin's documents and its four messages (sd:15871): what each holds, for whom, and what became of it.
 
 `build` answers one document for the page, the job and the press alike, so a press checks the same texts the operator
 saw. A text is built in code, from the operator's database and the forge read. Its people come from the gate
@@ -23,6 +23,10 @@ TITLE, TEXT = 160, 4000
 OPEN = ("open", "unknown")
 NEEDS_AREAS = ("These are your own rows alone. Set team.areas to the areas whose repositories are the team's: until "
                "then nobody else is read and nothing leaves.")
+
+
+#: A home-folder path or a `file:` address; a web address (group 1) is matched whole and stays.
+LOCAL = re.compile(r"""(https?://[^\s|)<>"',]+)|(?i:file)://\S*|(?<![\w.~/-])(?i:file):\S+|/(?:Users|home)/\S+""")
 
 
 class NoItem(Exception):
@@ -55,12 +59,12 @@ def name(pull: dict) -> str:
     return f"{line(pull['title'])} ({slug(pull)}#{pull['number']})"
 
 
-def capped(head: str, rows: list[str]) -> str:
+def capped(head: str, rows: list[str], most: int = TEXT) -> str:
     """`head` and as many rows as one message holds; the last line says how many it leaves out."""
     kept, size = [], len(head) + 40
     for row in rows:
         size += len(row) + 1
-        if size > TEXT:
+        if size > most:
             break
         kept.append(row)
     more = len(rows) - len(kept)
@@ -78,17 +82,32 @@ def mark(connection, key: str) -> dict | None:
     return body if isinstance(body, dict) else {"state": "not readable"}
 
 
-def _entry(connection, ident: str, key: str, to: str, text: str, missing: str = "") -> dict:
+def _entry(connection, ident: str, key: str, to: str, text: str, missing: str = "", held: str = "") -> dict:
     """One message as the page and the press read it. `state` is `open`, `unknown`, what a finished mark says, or
-    `none` with `why`: nothing to send, or nowhere to send it."""
+    `none` with `why`: nothing to send, or nowhere to send it. A page published with another text than `held` is open."""
     was = mark(connection, key)
     state = was.get("state") if was else "open"
-    if state not in ("open", "drafted", "sent", "posted", "given"):
+    if state not in ("open", "drafted", "sent", "posted", "given", "published"):
         state = "unknown"
+    if state == "published" and was.get("held") != held:
+        state = "open"
     if state in OPEN and missing:
         state = "none"
-    return {"id": ident, "to": to, "text": text, "mark": key, "was": was, "state": state,
+    return {"id": ident, "to": to, "text": text, "mark": key, "was": was, "held": held, "state": state,
             "why": missing if state == "none" else (was or {}).get("why", "")}
+
+
+def page_entry(connection, feature: str, ident: str, text: str) -> dict:
+    """One Notion page as a message (sd:15872). Its one mark holds what the page has, as a digest of text and place, so
+    another text is open again, and so is an earlier one. No address of this machine is in it: the kit refuses such a page."""
+    text, to = LOCAL.sub(lambda found: found[1] or "(a local path)", text), optin.page(connection)
+    held = hashlib.sha256(f"{to}\n{text}".encode("utf-8")).hexdigest()[:16]
+    return _entry(connection, ident, f"team:{feature}:{ident}", to, text, "" if to else "team.notion_page is not set to a Notion page", held)
+
+
+def pressable(feature: str, entry: dict) -> bool:
+    """Whether a press may take the entry. A decision page that holds its text already is still pressed for its comments."""
+    return entry["state"] in OPEN or feature == "decisions" and entry["state"] == "published"
 
 
 def _whose(connection, feature: str) -> tuple[list[dict], frozenset, bool]:
@@ -98,15 +117,20 @@ def _whose(connection, feature: str) -> tuple[list[dict], frozenset, bool]:
     return optin.people(connection, feature), slugs, alone
 
 
-def _scope(slugs) -> str:
+def scope(slugs) -> str:
     return "".join(f" user:{owner}" for owner in sorted({each.split("/")[0] for each in slugs}))
+
+
+def parts(slugs) -> list[str]:
+    """The search terms that name every one of `slugs`, 20 repositories a search."""
+    return ["".join(f" repo:{each}" for each in sorted(slugs)[at:at + 20]) for at in range(0, len(slugs), 20)]
 
 
 def _digest(connection, now, people, slugs, alone) -> dict:
     from sd_dashboard import decisions
     from sd_db import pr_attention, reads
 
-    asked = {(who["login"], why): query.replace("@me", who["login"]) + _scope(slugs)
+    asked = {(who["login"], why): query.replace("@me", who["login"]) + scope(slugs)
              for who in people for why, query in pr_attention.SEARCHES}
     # With a team area set and no repository in one, a search would be narrowed to nothing: it is not made.
     found = forge_read.read("digest", asked) if alone or slugs else {}
@@ -144,24 +168,27 @@ def week(now: datetime) -> tuple[str, datetime, datetime]:
     return f"{year}-W{number:02d}", start, end
 
 
-def _recap(connection, now, people, slugs, alone) -> dict:
-    period, start, end = week(now)
-    merged = f"is:pr is:merged merged:{start.isoformat()}..{(end - timedelta(seconds=1)).isoformat()}"
-    asked = {who["login"]: f"{merged} author:{who['login']}{_scope(slugs)}" for who in people}
-    parts = [sorted(slugs)[at:at + 20] for at in range(0, len(slugs), 20)]
-    for at, part in enumerate(parts):
-        inside = "".join(f" repo:{each}" for each in part)
-        asked[f"all {at}"] = merged + inside
-        asked[f"waits {at}"] = f"is:pr is:open draft:false review:required{inside}"
-    found = forge_read.read("recap", asked) if alone or slugs else {}
+def landed(feature: str, merged: str, people, slugs, alone, more: dict | None = None) -> tuple[list[dict], dict]:
+    """What the search `merged` finds in the team's repositories, the oldest first, each once with whose it is; and all that
+    was found, with the searches of `more`."""
+    asked = {who["login"]: f"{merged} author:{who['login']}{scope(slugs)}" for who in people}
+    asked.update({f"all {at}": merged + inside for at, inside in enumerate(parts(slugs))}, **(more or {}))
+    found = forge_read.read(feature, asked) if alone or slugs else {}
     # A search by a repository's old name answers with the one that has it now, which may be nobody's on the team.
     found = {key: [pull for pull in each if alone or slug(pull).lower() in slugs] for key, each in found.items()}
     by = {pull["url"]: "me" if who["login"] == optin.ME else who["login"] for who in reversed(people) for pull in found.get(who["login"], ())}
     pulls = {pull["url"]: pull for key, rows in found.items() if key == optin.ME and alone or key.startswith("all ")
              for pull in rows if pull["mergedAt"]}
-    pulls = sorted(pulls.values(), key=lambda pull: (pull["mergedAt"], pull["url"]))
-    rows = [{"what": name(pull), "url": pull["url"], "since": day(pull["mergedAt"]), "why": f"by {by.get(pull['url'], 'a teammate')}"}
-            for pull in pulls]
+    return [{"what": name(pull), "url": pull["url"], "since": day(pull["mergedAt"]), "why": f"by {by.get(pull['url'], 'a teammate')}"}
+            for pull in sorted(pulls.values(), key=lambda pull: (pull["mergedAt"], pull["url"]))], found
+
+
+def _recap(connection, now, people, slugs, alone) -> dict:
+    from . import engage
+
+    period, start, end = week(now)
+    rows, found = landed("recap", f"is:pr is:merged merged:{start.isoformat()}..{(end - timedelta(seconds=1)).isoformat()}", people, slugs, alone,
+                         {f"waits {at}": f"is:pr is:open draft:false review:required{inside}" for at, inside in enumerate(parts(slugs))})
     waits = min((pull for key, each in found.items() if key.startswith("waits ") for pull in each),
                 key=lambda pull: (pull["createdAt"], pull["url"]), default=None)
     entries = []
@@ -170,6 +197,7 @@ def _recap(connection, now, people, slugs, alone) -> dict:
         head = f"Week {period}, {start.date().isoformat()} to {last}: {len(rows)} pull request{'' if len(rows) == 1 else 's'} merged."
         if waits:
             head += f"\nThe oldest open review: {name(waits)}, open since {day(waits['createdAt'])}\n  {waits['url']}"
+        head = "\n".join([head, *engage.recap(connection, now, people)])
         entries = [_entry(connection, "channel", f"team:recap:channel:{period}", to,
                           capped(head, [f"- {row['what']} {row['why']}\n  {row['url']}" for row in rows]) if rows or waits else "",
                           "nothing merged and no review waits" if not (rows or waits) else "" if to else "team.channel is not set")]
@@ -178,7 +206,7 @@ def _recap(connection, now, people, slugs, alone) -> dict:
 
 def _kudos(connection, now, people, slugs, alone) -> dict:
     since = (now - timedelta(days=7)).date()
-    asked = {who["login"]: f"is:pr is:merged author:@me reviewed-by:{who['login']} merged:>={since.isoformat()}{_scope(slugs)}"
+    asked = {who["login"]: f"is:pr is:merged author:@me reviewed-by:{who['login']} merged:>={since.isoformat()}{scope(slugs)}"
              for who in people[1:]}
     found = forge_read.read("kudos", asked) if asked and slugs else {}
     entries = []
@@ -199,10 +227,10 @@ def _note(item, notes) -> str:
         found = [note for note in notes if note["kind"] == kind and note["body"].strip() and (kind != "question" or not note["resolved_at"])]
         return [f"- {line(note['body'].split(chr(10) + 'Option:')[0], 300)}" for note in found[-most:]]
 
-    parts = [f"Handoff: {line(item['title'])}", f"State: {line(item['status']).replace('_', ' ')}"]
+    text = [f"Handoff: {line(item['title'])}", f"State: {line(item['status']).replace('_', ' ')}"]
     for title, rows in (("Open questions:", said("question", 5)), ("Decisions:", said("decision", 5)), ("Last notes:", said("comment", 3))):
-        parts += [title, *rows] if rows else []
-    return "\n".join(parts)
+        text += [title, *rows] if rows else []
+    return "\n".join(text)
 
 
 def _handoff(connection, now, people, slugs, alone, number: int | None) -> dict:
@@ -249,6 +277,8 @@ def build(connection, feature: str, item: int | None = None, texts: dict | None 
         from . import catalogue
 
         return {**out, "state": "read", "reason": "", **catalogue.build(connection)}
+    from . import engage, rulings, work  # they read this module's texts
+
     now = _now()
     people, slugs, alone = _whose(connection, feature)
     unread = optin.roster(connection)[1] if optin.areas(connection) else ""
@@ -268,7 +298,8 @@ def build(connection, feature: str, item: int | None = None, texts: dict | None 
         elif feature == "handoff":
             out.update(_handoff(connection, now, people, slugs, alone, item))
         else:
-            out.update({"digest": _digest, "recap": _recap}[feature](connection, now, people, slugs, alone))
+            out.update({"digest": _digest, "recap": _recap, "wall": work.wall, "load": work.load,
+                        "decisions": rulings.decisions, "wins": engage.wins, "badges": engage.badges, "quest": engage.quest}[feature](connection, now, people, slugs, alone))
     except forge_read.Unread as problem:
         return {**out, "state": "down", "reason": f"The forge was not read: {problem}. What waits is not known."}
     except NoItem as problem:
@@ -281,6 +312,11 @@ def destination(connection, feature: str, ident: str, item: int | None) -> str:
     """Where an entry goes by the settings as they are now, "" for nowhere: read again before each message."""
     from sd_db import forge, reads, tickets
 
+    if feature in optin.PUBLISHES:
+        from . import rulings
+
+        ours = optin.on(connection, feature) and not _whose(connection, feature)[2] and (feature == "wall" or ident in rulings.log(connection, False))
+        return optin.page(connection) if ours else ""
     if ident == "channel":
         return optin.channel(connection) if feature == "recap" and optin.on(connection, feature) and not _whose(connection, feature)[2] else ""
     if ident == "ticket":
