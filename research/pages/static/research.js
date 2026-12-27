@@ -392,7 +392,7 @@ function light(svg, g) {
 function watchMap(el) {
   const source = e => e.target.closest('.esrc[data-i]'), open = e => { const g = source(e); if (g) selectSource(+g.dataset.i, true); return !!g; };
   for (const type of ['pointerover', 'focusin']) el.addEventListener(type, e => { const g = source(e); if (g) light(g.closest('svg'), g); });
-  for (const type of ['pointerout', 'focusout']) el.addEventListener(type, e => { const g = source(e); if (g) light(g.closest('svg'), type === 'pointerout' && document.activeElement?.closest?.('.esrc[data-i]') || null); });
+  for (const type of ['pointerout', 'focusout']) el.addEventListener(type, e => { const g = source(e); if (g) light(g.closest('svg'), type === 'pointerout' && document.activeElement?.closest('.esrc[data-i]')); });
   el.addEventListener('click', open);
   el.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && open(e)) e.preventDefault(); });
 }
