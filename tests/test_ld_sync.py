@@ -195,6 +195,32 @@ class TheChanges(LdCase):
         self.service.entries = [entry("e1", -10, environment=ONE)]
         self.set("ld.environments", f"{ONE}, {PROD}")
         self.moment = client.iso(T0 + 20 * MINUTE)
+    def test_rows_of_before_the_key_held_the_project_are_moved_and_none_doubles(self):
+        self.set("ld.notify", PROD)
+        self.sync()
+        self.service.entries = [entry("e1", -5), entry("e2", -6), entry("e3", -7)]
+        self.moment = client.iso(T0 + 10 * MINUTE)
+        self.sync()
+        whole = self.rows("ld:change:")
+        self.assertEqual([row.get("told") for row in whole.values()], [True] * 3)
+        # As the reader before stored them: no project in a key, no scope in the history's row. e2 was not told yet,
+        # and e3 is doubled already, by one run of the reader that had the new key and no move.
+        for ident, row in (("e1", whole[f"ld:change:e1:proj-alpha:{FLAG}"]), ("e2", {**whole[f"ld:change:e2:proj-alpha:{FLAG}"], "told": False}),
+                           ("e3", whole[f"ld:change:e3:proj-alpha:{FLAG}"])):
+            store.put(self.connection, f"ld:change:{ident}:{FLAG}", {**row, "id": f"{ident}:{FLAG}"})
+        store.drop(self.connection, [f"ld:change:{ident}:proj-alpha:{FLAG}" for ident in ("e1", "e2")])
+        e3 = f"ld:change:e3:proj-alpha:{FLAG}"
+        store.put(self.connection, e3, {name: value for name, value in whole[e3].items() if name != "told"})
+        kept = self.rows("ld:changes")["ld:changes"]
+        store.put(self.connection, "ld:changes", {"windows": [], "top": kept["top"], "first": NOW, "at": kept["at"], "state": "read", "reason": ""})
+        self.told.clear()
+        self.moment = client.iso(T0 + 20 * MINUTE)
+        self.sync()
+        self.assertEqual({key: row.get("told") for key, row in self.rows("ld:change:").items()},
+                         {**dict.fromkeys(whole, True), f"ld:change:e2:proj-alpha:{FLAG}": False})
+        self.assertEqual(len(self.view("changes")["rows"]), 3)
+        self.assertEqual(self.told, [], "told once already, or from before this reader's first run")
+
         self.sync()
         self.assertEqual(len(self.told), 1)
 

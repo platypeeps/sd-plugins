@@ -73,10 +73,26 @@ def _settle(connection, row: dict) -> None:
                                        "the service's change history names this press."})
 
 
+def _rekey(connection) -> None:
+    """Move each change stored before its key held the project (sd:15926) to that key, what was told with it: the read
+    would else store it a second time. One transaction, so a stop leaves every row where it was."""
+    from sd_db.database import transaction
+
+    # shortcut: every run looks at each row, drop this once no database holds such a row: KEEP_DAYS after its upgrade.
+    with transaction(connection):
+        for key, row in ld_store.rows(connection, "ld:change:").items():
+            ident, project, flag = str(row.get("id")).split(":")[0], row.get("project"), row.get("flag")
+            if project and flag and row["id"] == f"{ident}:{flag}":
+                new = f"{ident}:{project}:{flag}"
+                ld_store.put(connection, f"ld:change:{new}", {**row, **(ld_store.row(connection, f"ld:change:{new}") or {}), "id": new})
+                ld_store.drop(connection, [key])
+
+
 def sync(connection, held: dict, token: str) -> tuple[str, str]:
     """Read what is new, a bounded number of pages; `(state, reason)`. An `LdError` leaves the windows that remain."""
     from sd_db.database import transaction
 
+    _rekey(connection)
     now = ld_client.now()
     top = ld_client.ms(now)
     kept = ld_store.row(connection, "ld:changes") or {}
