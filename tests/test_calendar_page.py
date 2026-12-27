@@ -156,7 +156,7 @@ class TheAgenda(unittest.TestCase):
                          ("partial", ["personal"], f"Not every calendar was read: {down[0][1]}."))
         free = self.agenda(([], "personal: your answers were not read: Stub: no"), down[1])
         self.assertEqual((free["state"], free["rows"], free["unread"]), ("partial", [], ["work"]))
-        self.assertEqual(self.agenda(([], ""), ([], "")), {"read": self.READ.now, "state": "read", "reason": "", "unread": [], "days": 7, "rows": []})
+        self.assertEqual(self.agenda(([], ""), ([], "")), {"read": self.READ.now, "state": "read", "reason": "", "unread": [], "short": [], "days": 7, "rows": []})
 
     def test_a_missing_client_module_is_each_realms_problem_line_and_no_exception(self):
         """sd:15830: a machine without the checkout that holds the workspace client gets a problem, not a server error."""
@@ -292,8 +292,8 @@ class TheOperatorsAnswer(unittest.TestCase):
         self.assertEqual((len(rows), why), (page.EVENTS, "work: only the first 250 events were read"))
         with mock.patch.object(page, "_events", side_effect=lambda realm, start, days: (rows, why) if realm == "work" else ([], "")):
             doc = page._read(SimpleNamespace(connection=None, now="2026-01-05T15:00:00Z", parameters={}))
-        self.assertEqual((doc["state"], doc["reason"], doc["unread"], len(doc["rows"])),
-                         ("partial", "Not everything was read: work: only the first 250 events were read.", [], page.EVENTS))
+        self.assertEqual((doc["state"], doc["reason"], doc["unread"], doc["short"], len(doc["rows"])),
+                         ("partial", "Not everything was read: work: only the first 250 events were read.", [], ["work"], page.EVENTS))
         # One event under the limit is a whole read.
         rows, why = self.events(Server(detailed=answer(page.EVENTS - 1, True), plain=answer(page.EVENTS - 1)))
         self.assertEqual((len(rows), why), (page.EVENTS - 1, ""))
@@ -535,6 +535,17 @@ class TheScript(unittest.TestCase):
         self.assertEqual(len(re.findall(r"<tr data-id=", out["R"]["rows"])), len(ROWS))
         self.assertEqual(out["R"]["said"] and (out["R"]["said"]["kind"], out["R"]["said"]["title"], out["R"]["said"]["text"]),
                          ("partial", "Partly read", reason))
+
+    def test_a_calendar_read_in_part_shows_its_rows_and_no_count(self):
+        """sd:15920: a week cut at the limit still said "50 events in 7 days" and counted its area, as a whole week."""
+        doc = {"read": "2026-01-05T15:00:00Z", "state": "partial", "unread": [], "short": ["work"], "days": 7, "rows": ROWS,
+               "reason": "Not everything was read: work: only the first 250 events were read."}
+        out = self.run_page("R.n = OUT.areaCounts['']; R.all = [ELS.rows.html, ELS.tally.html];"
+                            " window.shell.view.areaSet('work'); await flush(); R.work = [ELS.rows.html, ELS.tally.html];"
+                            " window.shell.view.areaSet('personal'); await flush(); R.personal = ELS.tally.html;", doc)["R"]
+        self.assertEqual(out["n"], {"all": None, "personal": 2, "work": None})
+        self.assertEqual([(html.count("<tr data-id="), tally) for html, tally in (out["all"], out["work"])], [(4, ""), (2, "")])
+        self.assertEqual(out["personal"], "2 events in 7 days", "a calendar that was read whole keeps its count")
 
     def test_calendars_that_were_not_read_say_so_and_show_no_free_week_and_no_tally(self):
         """sd:15830: an empty agenda is "No event" only when a calendar was read; a document without that state is not one."""
