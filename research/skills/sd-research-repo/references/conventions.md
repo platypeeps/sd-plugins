@@ -692,9 +692,11 @@ held to the same rule: `render` queues no team request whose text holds a
 in prose or in code. It names the file and the line; a pending team request that
 holds one too, or an earlier diagram whose labels were not read, is marked
 `hold`. Every drain reads the mark and leaves the request, `upload` sends no
-image of it, and the next render that is queued replaces it. The same holds whenever a document's render ends
-with no new request: its source does not read, its diagram is not drawn, or the
-write fails. A pending request that does not read is named and stays: no drain
+image of it, and the next render that is queued replaces it. The same holds when
+the queue step ends with no new request: a diagram is not drawn, or the write
+fails. A render that stops before that step, as when a document's source file is
+missing, marks nothing: restore the source and render again before you drain that
+document's request. A pending request that does not read is named and stays: no drain
 takes it, and it may be work that still waits. Restore access, read it, then
 decide.
 
