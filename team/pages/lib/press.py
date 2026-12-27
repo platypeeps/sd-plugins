@@ -45,7 +45,7 @@ def _utc() -> datetime:
 
 def _checked(payload: dict) -> dict:
     feature, mode, ids, text = (payload.get(name) for name in ("feature", "mode", "ids", "text"))
-    if set(payload) - FIELDS or feature not in optin.FEATURES or mode not in tuple(slack_message.TOOL):
+    if set(payload) - FIELDS or feature not in optin.SENDS or mode not in tuple(slack_message.TOOL):
         raise ValueError("Name one feature and draft or send.")
     if not isinstance(payload.get("key"), str) or not re.fullmatch(r"[0-9a-f]{64}", payload["key"]):
         raise ValueError("The press holds no key of a shown batch.")

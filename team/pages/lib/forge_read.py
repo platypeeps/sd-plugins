@@ -1,4 +1,4 @@
-"""The team plugin's one forge read (sd:15871): searches under the operator's own forge login, kept in memory alone.
+"""The team plugin's forge read (sd:15871): searches under the operator's own forge login, kept in memory alone.
 
 The query asks for no login, so none can reach a page, a log or the database: whose a pull request is comes from the
 search that found it. A search that failed, that the forge cut short, or whose answer lacks a field raises `Unread`:
@@ -16,6 +16,8 @@ TIMEOUT = 30
 PAGE = 100
 #: The forge gives at most this many results of one search: more is a cut read.
 MOST = 1000
+#: The most pull requests one suggestion read takes, and the paths of each.
+PULLS, PATHS = 10, 10
 QUERY = """query($q: String!, $n: Int!, $after: String) { search(query: $q, type: ISSUE, first: $n, after: $after) {
   issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { url number title
     repository { nameWithOwner } reviewDecision mergeable mergeStateStatus isDraft createdAt mergedAt
@@ -29,10 +31,10 @@ class Unread(Exception):
     """A search with no whole answer, and why in one line."""
 
 
-def _page(search: str, after: str | None) -> dict:
-    argv = ["gh", "api", "graphql", "-f", f"query={QUERY}", "-f", f"q={search}", "-F", f"n={PAGE}"]
+def _ask(*fields: str) -> dict:
+    """The forge's answer to one query, its `data` an object and no error in it."""
     try:
-        done = subprocess.run([*argv, *(["-f", f"after={after}"] if after else [])], stdin=subprocess.DEVNULL,  # noqa: S603
+        done = subprocess.run(["gh", "api", "graphql", *fields], stdin=subprocess.DEVNULL,  # noqa: S603
                               capture_output=True, text=True, timeout=TIMEOUT, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Unread(f"gh gave no answer: {type(error).__name__}") from None
@@ -40,10 +42,20 @@ def _page(search: str, after: str | None) -> dict:
         raise Unread(((done.stderr.strip() or "gh gave no reason").splitlines()[-1])[:200])
     try:
         answer = json.loads(done.stdout)
-        found = answer["data"]["search"]
-        whole = (not answer.get("errors") and type(found["issueCount"]) is int and isinstance(found["nodes"], list)
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict) or answer.get("errors") or not isinstance(answer.get("data"), dict):
+        raise Unread("the forge's answer does not read")
+    return answer["data"]
+
+
+def _page(search: str, after: str | None) -> dict:
+    data = _ask("-f", f"query={QUERY}", "-f", f"q={search}", "-F", f"n={PAGE}", *(["-f", f"after={after}"] if after else []))
+    try:
+        found = data["search"]
+        whole = (type(found["issueCount"]) is int and isinstance(found["nodes"], list)
                  and type(found["pageInfo"]["hasNextPage"]) is bool)
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (KeyError, TypeError):
         whole = False
     if not whole:
         raise Unread("the forge's answer does not read")
@@ -78,19 +90,69 @@ def search(query: str) -> list[dict]:
             raise Unread("the forge's answer has no next page where it names one")
 
 
-def read(feature: str, searches: dict) -> dict:
-    """`{name: rows}` for `searches`, `{name: query}`; `Unread` when any one has no whole answer."""
+def _kept(feature: str, asked: tuple, make):
+    """`make()`, or its answer to the same question of less than ten minutes ago."""
     from sd_db import writes
 
-    asked, held = tuple(sorted(searches.items())), _KEPT.get(feature)
+    held = _KEPT.get(feature)
     if held and held[0] == asked and time.monotonic() - held[1] < KEEP_SECONDS:
         return held[2]
     _KEPT.pop(feature, None)
     moment = writes.now()
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        rows = dict(zip(searches, pool.map(search, searches.values())))
-    _KEPT[feature] = (asked, time.monotonic(), rows, moment)
-    return rows
+    found = make()
+    _KEPT[feature] = (asked, time.monotonic(), found, moment)
+    return found
+
+
+def read(feature: str, searches: dict) -> dict:
+    """`{name: rows}` for `searches`, `{name: query}`; `Unread` when any one has no whole answer."""
+    def make():
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return dict(zip(searches, pool.map(search, searches.values())))
+
+    return _kept(feature, tuple(sorted(searches.items())), make)
+
+
+def knows(pulls: list[dict], logins: list[str]) -> dict[str, str]:
+    """`{url: login}`: which of `logins` wrote the most commits on the paths each pull request changes, "" for none of
+    them. The counts stay here: no view shows a figure about a person."""
+    # shortcut: the first PULLS pull requests and PATHS paths of each, page through them when a suggestion misleads.
+    pulls = pulls[:PULLS]
+    return _kept("knows", (tuple(pull["url"] for pull in pulls), tuple(logins)), lambda: _knows(pulls, logins))
+
+
+def _knows(pulls: list[dict], logins: list[str]) -> dict[str, str]:
+    def text(value: str) -> str:
+        return json.dumps(value, ensure_ascii=False)
+
+    def repository(at: int, inside: str) -> str:
+        owner, _, title = pulls[at]["repository"]["nameWithOwner"].partition("/")
+        return f"p{at}: repository(owner: {text(owner)}, name: {text(title)}) {{ {inside} }}"
+
+    data = _ask("-f", "query=query { " + " ".join(
+        [f"u{n}: user(login: {text(login)}) {{ id }}" for n, login in enumerate(logins)]
+        + [repository(at, f"pullRequest(number: {pull['number']}) {{ files(first: {PATHS}) {{ nodes {{ path }} }} }}")
+           for at, pull in enumerate(pulls)]) + " }")
+    try:
+        ids = [data[f"u{n}"]["id"] for n in range(len(logins))]
+        paths = [[node["path"] for node in data[f"p{at}"]["pullRequest"]["files"]["nodes"]] for at in range(len(pulls))]
+        if not all(isinstance(each, str) for each in [*ids, *(path for some in paths for path in some)]):
+            raise TypeError("a path or an id is no text")
+        if not any(paths):
+            return {}
+        data = _ask("-f", "query=query { " + " ".join(
+            repository(at, "defaultBranchRef { target { ... on Commit { " + " ".join(
+                f"u{n}_{each}: history(path: {text(path)}, author: {{id: {text(ids[n])}}}) {{ totalCount }}"
+                for n in range(len(ids)) for each, path in enumerate(some)) + " } } }")
+            for at, some in enumerate(paths) if some) + " }")
+        found = {}
+        for at, some in enumerate(paths):
+            tip = data[f"p{at}"]["defaultBranchRef"]["target"] if some else {}
+            counts = [sum(tip[f"u{n}_{each}"]["totalCount"] for each in range(len(some))) for n in range(len(ids))]
+            found[pulls[at]["url"]] = logins[counts.index(max(counts))] if max(counts) else ""
+        return found
+    except (KeyError, TypeError):
+        raise Unread("the forge's answer lacks a field") from None
 
 
 def read_at(feature: str) -> str:

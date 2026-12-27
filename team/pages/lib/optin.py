@@ -9,7 +9,9 @@ from __future__ import annotations
 import re
 from datetime import date
 
-FEATURES = ("digest", "recap", "handoff", "kudos")
+#: The features whose press drafts or sends a message, and the ones that only show (sd:15870).
+SENDS = ("digest", "recap", "handoff", "kudos")
+FEATURES = (*SENDS, "wall", "load")
 #: The areas that are never the team's, whatever `team.areas` says.
 PRIVATE = frozenset({"home", "hoa", "personal"})
 ROSTER = "team.roster"

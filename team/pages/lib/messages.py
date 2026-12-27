@@ -1,4 +1,4 @@
-"""The team plugin's four messages (sd:15871): what each holds, for whom, and what became of it.
+"""The team plugin's documents and its four messages (sd:15871): what each holds, for whom, and what became of it.
 
 `build` answers one document for the page, the job and the press alike, so a press checks the same texts the operator
 saw. A text is built in code, from the operator's database and the forge read. Its people come from the gate
@@ -98,15 +98,20 @@ def _whose(connection, feature: str) -> tuple[list[dict], frozenset, bool]:
     return optin.people(connection, feature), slugs, alone
 
 
-def _scope(slugs) -> str:
+def scope(slugs) -> str:
     return "".join(f" user:{owner}" for owner in sorted({each.split("/")[0] for each in slugs}))
+
+
+def parts(slugs) -> list[str]:
+    """The search terms that name every one of `slugs`, 20 repositories a search."""
+    return ["".join(f" repo:{each}" for each in sorted(slugs)[at:at + 20]) for at in range(0, len(slugs), 20)]
 
 
 def _digest(connection, now, people, slugs, alone) -> dict:
     from sd_dashboard import decisions
     from sd_db import pr_attention, reads
 
-    asked = {(who["login"], why): query.replace("@me", who["login"]) + _scope(slugs)
+    asked = {(who["login"], why): query.replace("@me", who["login"]) + scope(slugs)
              for who in people for why, query in pr_attention.SEARCHES}
     # With a team area set and no repository in one, a search would be narrowed to nothing: it is not made.
     found = forge_read.read("digest", asked) if alone or slugs else {}
@@ -147,10 +152,8 @@ def week(now: datetime) -> tuple[str, datetime, datetime]:
 def _recap(connection, now, people, slugs, alone) -> dict:
     period, start, end = week(now)
     merged = f"is:pr is:merged merged:{start.isoformat()}..{(end - timedelta(seconds=1)).isoformat()}"
-    asked = {who["login"]: f"{merged} author:{who['login']}{_scope(slugs)}" for who in people}
-    parts = [sorted(slugs)[at:at + 20] for at in range(0, len(slugs), 20)]
-    for at, part in enumerate(parts):
-        inside = "".join(f" repo:{each}" for each in part)
+    asked = {who["login"]: f"{merged} author:{who['login']}{scope(slugs)}" for who in people}
+    for at, inside in enumerate(parts(slugs)):
         asked[f"all {at}"] = merged + inside
         asked[f"waits {at}"] = f"is:pr is:open draft:false review:required{inside}"
     found = forge_read.read("recap", asked) if alone or slugs else {}
@@ -178,7 +181,7 @@ def _recap(connection, now, people, slugs, alone) -> dict:
 
 def _kudos(connection, now, people, slugs, alone) -> dict:
     since = (now - timedelta(days=7)).date()
-    asked = {who["login"]: f"is:pr is:merged author:@me reviewed-by:{who['login']} merged:>={since.isoformat()}{_scope(slugs)}"
+    asked = {who["login"]: f"is:pr is:merged author:@me reviewed-by:{who['login']} merged:>={since.isoformat()}{scope(slugs)}"
              for who in people[1:]}
     found = forge_read.read("kudos", asked) if asked and slugs else {}
     entries = []
@@ -199,10 +202,10 @@ def _note(item, notes) -> str:
         found = [note for note in notes if note["kind"] == kind and note["body"].strip() and (kind != "question" or not note["resolved_at"])]
         return [f"- {line(note['body'].split(chr(10) + 'Option:')[0], 300)}" for note in found[-most:]]
 
-    parts = [f"Handoff: {line(item['title'])}", f"State: {line(item['status']).replace('_', ' ')}"]
+    text = [f"Handoff: {line(item['title'])}", f"State: {line(item['status']).replace('_', ' ')}"]
     for title, rows in (("Open questions:", said("question", 5)), ("Decisions:", said("decision", 5)), ("Last notes:", said("comment", 3))):
-        parts += [title, *rows] if rows else []
-    return "\n".join(parts)
+        text += [title, *rows] if rows else []
+    return "\n".join(text)
 
 
 def _handoff(connection, now, people, slugs, alone, number: int | None) -> dict:
@@ -245,6 +248,8 @@ def build(connection, feature: str, item: int | None = None) -> dict:
            "period": "", "rows": [], "entries": [], "send": False, "key": ""}
     if not optin.on(connection, feature):
         return out
+    from . import work  # it reads this module's texts
+
     now = _now()
     people, slugs, alone = _whose(connection, feature)
     unread = optin.roster(connection)[1] if optin.areas(connection) else ""
@@ -260,7 +265,7 @@ def build(connection, feature: str, item: int | None = None) -> dict:
         if feature == "handoff":
             out.update(_handoff(connection, now, people, slugs, alone, item))
         else:
-            out.update({"digest": _digest, "recap": _recap, "kudos": _kudos}[feature](connection, now, people, slugs, alone))
+            out.update({"digest": _digest, "recap": _recap, "kudos": _kudos, "wall": work.wall, "load": work.load}[feature](connection, now, people, slugs, alone))
     except forge_read.Unread as problem:
         return {**out, "state": "down", "reason": f"The forge was not read: {problem}. What waits is not known."}
     except NoItem as problem:

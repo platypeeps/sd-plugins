@@ -1,15 +1,15 @@
 {
   "prefix": "team",
   "name": "Team",
-  "description": "Adds the Team page: what waits on you, last week's merged pull requests, a handoff note for a work item and thanks for a review. It works for you alone; a teammate gets a message only when they said yes, and only when you press.",
+  "description": "Adds the Team page: what waits on you, the open work and reviews of your team's repositories, last week's merged pull requests, a handoff note for a work item and thanks for a review. It works for you alone; a teammate gets a message only when they said yes, and only when you press.",
   "bin": ["sd-team"],
   "dashboard": {
     "pages": "pages"
   },
   "config": {
     "features": {
-      "description": "The features that are on, comma-separated: digest, recap, handoff, kudos. Unset, the page reads nothing",
-      "pattern": "(?:digest|recap|handoff|kudos)(?: *, *(?:digest|recap|handoff|kudos))*"
+      "description": "The features that are on, comma-separated: digest, recap, handoff, kudos, wall, load. Unset, the page reads nothing",
+      "pattern": "(?:digest|recap|handoff|kudos|wall|load)(?: *, *(?:digest|recap|handoff|kudos|wall|load))*"
     },
     "send": {
       "description": "The features whose press may send; every other press saves a Slack draft, comma-separated",

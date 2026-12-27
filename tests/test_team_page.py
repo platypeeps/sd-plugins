@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.team_support import ANA, BO, SLUG  # first: it puts the core on the path
+from tests.team_support import ANA, BO, SLUG, optin  # first: it puts the core on the path
 from tests.test_pages import ROOT
 
 from sd_dashboard import v2  # noqa: E402
@@ -94,6 +94,14 @@ class TheScript(unittest.TestCase):
         for state, kind in (("off", "empty"), ("down", "error")):
             out = self.run_page("await view('digest'); R.mine = ELS.mine.hidden; R.out = ELS.out.hidden;", document(state=state, reason="why", key=""))
             self.assertEqual((out["R"], out["states"][-1]["kind"], out["states"][-1]["text"]), ({"mine": True, "out": True}, kind, "why"))
+
+    def test_each_feature_has_a_view_that_says_what_it_shows(self):
+        for feature in optin.FEATURES:
+            out = self.run_page(f"R.views = window.PAGE_VIEWS.map(v => v.id); await view('{feature}'); R.sub = ELS.sub.textContent; R.rows = ELS.rows.html;",
+                                document(feature=feature, item=None, text="", ticket=None))
+            self.assertEqual((sorted(out["R"]["views"]), out["gets"]), (sorted(optin.FEATURES), [f"/api/team/{feature}"]))
+            self.assertTrue(out["R"]["sub"])
+            self.assertNotIn("undefined", out["R"]["rows"])
 
     def test_no_rule_of_the_page_shows_an_element_it_hides(self):
         """A `display` of the page's own beats the `hidden` attribute, so the handoff's box stood on every view."""

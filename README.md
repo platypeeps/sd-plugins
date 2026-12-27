@@ -167,12 +167,18 @@ from `sd_dashboard`.
   Decide and Today stay the core's, and find each module in `mail/lib/`
   with `pack_module("sd_mail_*")`.
 
-- `team/`: the Team page, `/team` (sd:15871), in four views. Waiting
-  lists what waits on you, Recap what merged last week, Kudos the
-  reviews of your pull requests with no thanks yet, and Handoff a note
-  for whoever takes a work item next. Each view is off until
-  `team.features` names it (`digest`, `recap`, `kudos`, `handoff`), and
-  with that alone it shows your own rows.
+- `team/`: the Team page, `/team` (sd:15871), one view per feature.
+  Each is off until `team.features` names it, and with that alone it
+  shows your own rows.
+  - `digest`: Waiting, what waits on you.
+  - `wall`: Wall, the items and pull requests worked on now, landing or
+    blocked, and on whom each one waits (sd:15870).
+  - `load`: Reviews, each review queue beside its person, and for your
+    own pull request who of the joined knows the changed paths best. The
+    page asks nobody for a review: you do, on GitHub.
+  - `recap`, `kudos`, `handoff`: what merged last week, the reviews of
+    your pull requests with no thanks yet, and a note for whoever takes
+    a work item next.
   - `team.areas` names the areas whose repositories are the team's.
     Until it is set, nobody else is read and nothing leaves. `home`,
     `hoa` and `personal` are refused.
