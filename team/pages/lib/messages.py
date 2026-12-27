@@ -25,6 +25,10 @@ NEEDS_AREAS = ("These are your own rows alone. Set team.areas to the areas whose
                "then nobody else is read and nothing leaves.")
 
 
+#: A home-folder path or a `file:` address; a web address (group 1) is matched whole and stays.
+LOCAL = re.compile(r"""(https?://[^\s|)<>"',]+)|(?i:file)://\S*|(?<![\w.~/-])(?i:file):\S+|/(?:Users|home)/\S+""")
+
+
 class NoItem(Exception):
     """The item a handoff names is none the team may hand over."""
 
@@ -55,12 +59,12 @@ def name(pull: dict) -> str:
     return f"{line(pull['title'])} ({slug(pull)}#{pull['number']})"
 
 
-def capped(head: str, rows: list[str]) -> str:
+def capped(head: str, rows: list[str], most: int = TEXT) -> str:
     """`head` and as many rows as one message holds; the last line says how many it leaves out."""
     kept, size = [], len(head) + 40
     for row in rows:
         size += len(row) + 1
-        if size > TEXT:
+        if size > most:
             break
         kept.append(row)
     more = len(rows) - len(kept)
@@ -83,12 +87,25 @@ def _entry(connection, ident: str, key: str, to: str, text: str, missing: str = 
     `none` with `why`: nothing to send, or nowhere to send it."""
     was = mark(connection, key)
     state = was.get("state") if was else "open"
-    if state not in ("open", "drafted", "sent", "posted"):
+    if state not in ("open", "drafted", "sent", "posted", "published"):
         state = "unknown"
     if state in OPEN and missing:
         state = "none"
     return {"id": ident, "to": to, "text": text, "mark": key, "was": was, "state": state,
             "why": missing if state == "none" else (was or {}).get("why", "")}
+
+
+def page_entry(connection, feature: str, ident: str, text: str) -> dict:
+    """One Notion page as a message (sd:15872). Its mark holds the text and the place, so another text is open again. No
+    address of this machine is in it: the kit refuses a team page with one."""
+    text, to = LOCAL.sub(lambda found: found[1] or "(a local path)", text), optin.page(connection)
+    held = hashlib.sha256(f"{to}\n{text}".encode("utf-8")).hexdigest()[:16]
+    return _entry(connection, ident, f"team:{feature}:{ident}:{held}", to, text, "" if to else "team.notion_page is not set to a Notion page")
+
+
+def pressable(feature: str, entry: dict) -> bool:
+    """Whether a press may take the entry. A decision page that holds its text already is still pressed for its comments."""
+    return entry["state"] in OPEN or feature == "decisions" and entry["state"] == "published"
 
 
 def _whose(connection, feature: str) -> tuple[list[dict], frozenset, bool]:
@@ -248,7 +265,7 @@ def build(connection, feature: str, item: int | None = None) -> dict:
            "period": "", "rows": [], "entries": [], "send": False, "key": ""}
     if not optin.on(connection, feature):
         return out
-    from . import work  # it reads this module's texts
+    from . import rulings, work  # they read this module's texts
 
     now = _now()
     people, slugs, alone = _whose(connection, feature)
@@ -265,7 +282,8 @@ def build(connection, feature: str, item: int | None = None) -> dict:
         if feature == "handoff":
             out.update(_handoff(connection, now, people, slugs, alone, item))
         else:
-            out.update({"digest": _digest, "recap": _recap, "kudos": _kudos, "wall": work.wall, "load": work.load}[feature](connection, now, people, slugs, alone))
+            out.update({"digest": _digest, "recap": _recap, "kudos": _kudos, "wall": work.wall, "load": work.load,
+                        "decisions": rulings.decisions}[feature](connection, now, people, slugs, alone))
     except forge_read.Unread as problem:
         return {**out, "state": "down", "reason": f"The forge was not read: {problem}. What waits is not known."}
     except NoItem as problem:
@@ -278,6 +296,11 @@ def destination(connection, feature: str, ident: str, item: int | None) -> str:
     """Where an entry goes by the settings as they are now, "" for nowhere: read again before each message."""
     from sd_db import forge, reads, tickets
 
+    if feature in optin.PUBLISHES:
+        from . import rulings
+
+        ours = optin.on(connection, feature) and not _whose(connection, feature)[2] and (feature == "wall" or ident in rulings.log(connection, False))
+        return optin.page(connection) if ours else ""
     if ident == "channel":
         return optin.channel(connection) if feature == "recap" and optin.on(connection, feature) and not _whose(connection, feature)[2] else ""
     if ident == "ticket":

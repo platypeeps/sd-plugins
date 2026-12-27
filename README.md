@@ -176,6 +176,8 @@ from `sd_dashboard`.
   - `load`: Reviews, each review queue beside its person, and for your
     own pull request who of the joined knows the changed paths best. The
     page asks nobody for a review: you do, on GitHub.
+  - `decisions`: Decisions, every ruling of the areas with the question
+    it answered, past the 7 days of Decide (sd:15872).
   - `recap`, `kudos`, `handoff`: what merged last week, the reviews of
     your pull requests with no thanks yet, and a note for whoever takes
     a work item next.
@@ -190,6 +192,12 @@ from `sd_dashboard`.
     run each. `team.send` names the features whose press may send, and
     a handoff's comment on its GitHub ticket needs it. `team.channel`
     is the recap's Slack channel id.
+  - Publish writes the log as one Notion page per project, and the wall
+    as one more, under `team.notion_page`: a page's id or address. Each
+    person who can open that page reads them. It needs the `research/`
+    plugin, whose queue and drain write the page. A publish of a project
+    first reads the comments on its page. Each becomes one question on
+    Decide, with no author.
   - `sd-team digest` and `sd-team recap` are for a daily and a Monday
     job: each tells you once that messages wait. No command and no job
     drafts or sends.

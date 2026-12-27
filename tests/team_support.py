@@ -29,7 +29,7 @@ optin, forge_read, messages, press, slack = (live("team", name) for name in ("op
 
 NOW = datetime(2026, 9, 9, 12, 0).astimezone()  # a Wednesday
 ANA, BO, CY = "ana-example", "bo-example", "cy-example"
-ALL = "digest,recap,handoff,kudos,wall,load"
+ALL = "digest,recap,handoff,kudos,decisions,wall,load"
 ROSTER = "\n".join(f"login={login} features={ALL} agreed=2026-09-01 how=said yes in chat slack=U0000000{n}"
                    for n, login in enumerate((ANA, BO, CY), 1))
 SLUG = "example/app"

@@ -103,6 +103,20 @@ class TheScript(unittest.TestCase):
             self.assertTrue(out["R"]["sub"])
             self.assertNotIn("undefined", out["R"]["rows"])
 
+    def test_the_pages_of_the_log_are_published_and_never_sent(self):
+        url = "https://www.notion.so/x"
+        doc = document([entry("app"), entry("tool", "published", was={"state": "published", "url": url}), entry("web", "unknown"),
+                        entry("bad", "published", was={"state": "published", "url": "javascript:x"})], feature="decisions", send=True)
+        out = self.run_page("await view('decisions'); R.msgs = ELS.msgs.html; R.acts = ELS.acts.html; tick(1, true); await press('publish');", doc,
+                            "if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { run: 'r', state: 'done', lines: ['x'] }];")
+        self.assertEqual(out["posts"][0][1], {"feature": "decisions", "mode": "publish", "key": "k" * 64, "ids": ["app", "tool"]})
+        self.assertIn("Publish to Notion", out["R"]["acts"])
+        self.assertNotIn('data-mode="send"', out["R"]["acts"])
+        self.assertNotIn('data-mode="draft"', out["R"]["acts"])
+        self.assertIn(f'href="{url}"', out["R"]["msgs"])
+        self.assertNotIn("javascript:", out["R"]["msgs"])
+        self.assertIn("Look in Notion before", out["R"]["msgs"])
+
     def test_no_rule_of_the_page_shows_an_element_it_hides(self):
         """A `display` of the page's own beats the `hidden` attribute, so the handoff's box stood on every view."""
         css, page = ((TEAM / "pages" / name).read_text(encoding="utf-8") for name in ("static/team.css", "team.html"))

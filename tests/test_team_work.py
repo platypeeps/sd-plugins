@@ -150,7 +150,7 @@ class TheReviewLoad(TeamCase):
         self.knows((1, 1))
         for view in ("wall", "load"):
             found = self.view(view)
-            self.assertEqual((found["entries"], found["send"]), ([], False))
+            self.assertEqual(([entry["id"] for entry in found["entries"]], found["send"]), (["wall"] if view == "wall" else [], False))
             self.assertEqual(self.push(found, [BO])[0], 400)
         self.assertFalse([argv for argv in self.gh.argvs if any("mutation" in each for each in argv)])
         self.assertEqual((self.claude.runs, self.tickets.posts), ([], []))

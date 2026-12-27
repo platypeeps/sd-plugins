@@ -8,8 +8,8 @@
   },
   "config": {
     "features": {
-      "description": "The features that are on, comma-separated: digest, recap, handoff, kudos, wall, load. Unset, the page reads nothing",
-      "pattern": "(?:digest|recap|handoff|kudos|wall|load)(?: *, *(?:digest|recap|handoff|kudos|wall|load))*"
+      "description": "The features that are on, comma-separated: digest, recap, handoff, kudos, decisions, wall, load. Unset, the page reads nothing",
+      "pattern": "(?:digest|recap|handoff|kudos|decisions|wall|load)(?: *, *(?:digest|recap|handoff|kudos|decisions|wall|load))*"
     },
     "send": {
       "description": "The features whose press may send; every other press saves a Slack draft, comma-separated",
@@ -22,6 +22,10 @@
     "channel": {
       "description": "The Slack channel id the weekly recap goes to, as C0123456789",
       "pattern": "[CG][A-Z0-9]{6,20}"
+    },
+    "notion_page": {
+      "description": "The Notion page, by id or address, that Publish writes the decision log and the wall's copy under. Everyone who can open it reads them. Unset, the page offers no Publish",
+      "pattern": "(?:https://\\S*[/-])?([0-9a-fA-F]{8}-?(?:[0-9a-fA-F]{4}-?){3}[0-9a-fA-F]{12})(?:[?#]\\S*)?"
     }
   }
 }

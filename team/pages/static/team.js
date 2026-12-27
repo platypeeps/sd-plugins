@@ -1,27 +1,31 @@
 // Team (sd:15871): one surface, a view per feature, each /api/team/<view>'s document drawn the same way: the operator's own rows, then
 // one message per person, channel or ticket with a box that skips it. Draft and Send post the ids that stay ticked with the
 // document's key, so the server refuses a batch that is not the one shown. A message whose outcome is not known starts
-// unticked: the operator looks first. Every value is escaped through markup.js's html`…`.
+// unticked: the operator looks first. The decision log and the wall go to Notion pages instead, by one Publish (sd:15872). Every value is escaped through markup.js's html`…`.
 window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall', label: 'Wall' }, { id: 'load', label: 'Reviews' },
+  { id: 'decisions', label: 'Decisions' },
   { id: 'recap', label: 'Recap' }, { id: 'kudos', label: 'Kudos' }, { id: 'handoff', label: 'Handoff' }];
 (() => {
   const { html, put } = window.markup;
   const $ = id => document.getElementById(id);
   const SUB = { digest: 'What waits on you, and on each teammate who said yes.', wall: 'What is worked on now, and what it waits on.',
     load: 'Pull requests that wait for a review, with who could review yours.', recap: 'What merged last week, for the team\'s channel.',
+    decisions: 'What was ruled, with the question it answered.',
     kudos: 'Reviews of your merged pull requests that have no thanks yet.', handoff: 'A note for whoever takes a work item next.' };
-  const MINE = { digest: 'Waiting on you', wall: 'Open work', load: 'Waiting for a review', recap: 'Merged last week' };
-  const NONE = { digest: 'Nothing waits on you.', wall: 'No open work.', load: 'No review waits.', recap: 'Nothing merged.' };
-  const SAID = { drafted: 'Draft saved in Slack', sent: 'Sent', posted: 'Posted on the ticket' };
+  const MINE = { digest: 'Waiting on you', wall: 'Open work', load: 'Waiting for a review', decisions: 'Rulings', recap: 'Merged last week' };
+  const NONE = { digest: 'Nothing waits on you.', wall: 'No open work.', load: 'No review waits.', decisions: 'No ruling yet.', recap: 'Nothing merged.' };
+  const SAID = { drafted: 'Draft saved in Slack', sent: 'Sent', posted: 'Posted on the ticket', published: 'Published' };
+  const PAGES = ['decisions', 'wall'];
   let DOC = null, VIEW = 'digest', TICKED = new Map(), TYPED = {}, busy = false, reader = null;
   const item = () => new URLSearchParams(location.search).get('item') || '';
-  const open = e => e.state === 'open' || e.state === 'unknown';
+  // A decision page that holds its text already is still pressed, for the comments on it.
+  const open = e => e.state === 'open' || e.state === 'unknown' || (VIEW === 'decisions' && e.state === 'published');
   // A tick belongs to the message as it was shown: another text, state or attempt (the mark's `at`) starts from its default.
   const tick = e => `${VIEW}|${item()}|${e.id}|${e.state}|${e.was && e.was.at}|${e.to}|${e.text}`;
   // A handoff goes to its ticket and one person at most, whom the operator picks.
   const one = e => VIEW === 'handoff' && e.id !== 'ticket';
   const ticked = e => open(e) && (TICKED.has(tick(e)) ? TICKED.get(tick(e)) : e.state === 'open' && !one(e));
-  const who = e => (e.id === 'channel' ? 'The team\'s channel' : e.id === 'ticket' ? `The ticket ${e.to.replace('github:', '')}` : e.id.split(':')[0]);
+  const who = e => (VIEW === 'wall' ? 'The page Team wall' : VIEW === 'decisions' ? `The page Decisions: ${e.id}` : e.id === 'channel' ? 'The team\'s channel' : e.id === 'ticket' ? `The ticket ${e.to.replace('github:', '')}` : e.id.split(':')[0]);
   const chosen = mode => (DOC ? DOC.entries : []).filter(e => ticked(e) && !(mode === 'draft' && e.id === 'ticket')).map(e => e.id);
 
   function draw() {
@@ -40,11 +44,12 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall',
     if ($('text').value !== text) $('text').value = text;
     put($('msgs'), html`${entries.map((e, n) => html`<li>${open(e)
       ? html`<label><input type="checkbox" data-n="${String(n)}"${ticked(e) ? html` checked` : ''}${busy ? html` disabled` : ''}> ${who(e)}</label>` : html`<p><b>${who(e)}</b></p>`}
-      ${e.state === 'unknown' ? html`<p class="why">It may have gone already${e.why ? `: ${e.why}` : ''}. Look ${e.id === 'ticket' ? 'on the ticket' : 'in Slack'} before you tick it again.</p>`
-        : e.state === 'none' ? html`<p class="why">Not offered: ${e.why}.</p>` : SAID[e.state] ? html`<p class="why">${SAID[e.state]}.</p>` : ''}
+      ${e.state === 'unknown' ? html`<p class="why">It may have gone already${e.why ? `: ${e.why}` : ''}. Look ${e.id === 'ticket' ? 'on the ticket' : PAGES.includes(VIEW) ? 'in Notion' : 'in Slack'} before you tick it again.</p>`
+        : e.state === 'none' ? html`<p class="why">Not offered: ${e.why}.</p>` : SAID[e.state] ? html`<p class="why">${SAID[e.state]}${((e.was && e.was.url) || '').startsWith('https://') ? html`: <a class="ext" href="${e.was.url}" target="_blank" rel="noopener noreferrer">open the page</a>` : ''}.${VIEW === 'decisions' ? ' Tick it to read its comments again.' : ''}</p>` : ''}
       ${e.text ? html`<pre tabindex="0">${e.text}</pre>` : ''}</li>`)}`);
-    const some = entries.some(open);
-    put($('acts'), some ? html`<button class="btn quiet" type="button" data-mode="draft"${busy || !chosen('draft').length ? html` disabled` : ''}>Save Slack drafts</button>
+    const some = entries.some(open), pages = PAGES.includes(VIEW);
+    $('out-h').textContent = pages ? 'Notion pages' : 'Messages';
+    put($('acts'), some && pages ? html`<button class="btn" type="button" data-mode="publish"${busy || !chosen('publish').length ? html` disabled` : ''}>Publish to Notion</button>` : some ? html`<button class="btn quiet" type="button" data-mode="draft"${busy || !chosen('draft').length ? html` disabled` : ''}>Save Slack drafts</button>
       ${d.send ? html`<button class="btn" type="button" data-mode="send"${busy || !chosen('send').length ? html` disabled` : ''}>Send now</button>` : ''}` : html``);
     put($('out-tally'), html`${some ? `${chosen('send').length} of ${entries.filter(open).length} ticked` : ''}`);
   }
@@ -57,7 +62,7 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall',
       try { run = await window.shell.getJSON('/api/team/run'); }
       catch (err) { $('said').textContent = `The run was not read: ${err.message}. It goes on; reload the page to see its end.`; break; }
       if (run.state !== 'running') { $('said').textContent = note + (run.lines.join('\n') || 'No run is known here.'); break; }
-      $('said').textContent = ['Working through the messages…', ...run.lines].join('\n');
+      $('said').textContent = [PAGES.includes(VIEW) ? 'Writing the pages. One takes some minutes…' : 'Working through the messages…', ...run.lines].join('\n');
       await new Promise(done => setTimeout(done, 3000));
     }
     busy = false;

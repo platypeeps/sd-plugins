@@ -1,4 +1,4 @@
-"""The team wall and the review load (sd:15870): what is worked on, and on whom it waits. Nothing here goes out.
+"""The team wall and the review load (sd:15870): what is worked on, and on whom it waits. The wall has a Notion copy (sd:15872).
 
 Whose a pull request is, and whom it asks for a review, comes from the search that found it, one per person the gate
 answers. Every other one shows as work: "a teammate" wrote it, "a reviewer" has it. No figure is about one person."""
@@ -6,7 +6,7 @@ answers. Every other one shows as work: "a teammate" wrote it, "a reviewer" has 
 from __future__ import annotations
 
 from . import forge_read, optin
-from .messages import day, line, name, parts, scope, slug
+from .messages import capped, day, line, name, page_entry, parts, scope, slug
 
 LANDING = ("pending", "running", "tripped")
 REVIEW = "is:pr is:open draft:false archived:false"
@@ -68,7 +68,11 @@ def wall(connection, now, people, slugs, alone) -> dict:
         why = [f"by {(by.get(pull['url']) or ['a teammate'])[0]}", *(["draft"] if pull["isDraft"] else []),
                *([f"waits on {', '.join(waits)}"] if waits else []), *(pr_attention.LABELS[state] for state in pr_attention.states(pull, "author"))]
         rows.append({"what": name(pull), "url": pull["url"], "since": day(pull["createdAt"]), "why": ", ".join(why)})
-    return {"period": now.date().isoformat(), "rows": _items(connection, now, alone) + rows}
+    rows = _items(connection, now, alone) + rows
+    text = capped("Open work, the oldest pull request first. \"me\" is the person who publishes this page.\n",
+                  [f"- {row['what']}: {row['why']}, since {row['since']}" + (f" {row['url']}" if row["url"].startswith("https://") else "") for row in rows]
+                  or ["Nothing is open."], 30000)
+    return {"period": now.date().isoformat(), "rows": rows, "entries": [] if alone else [page_entry(connection, "wall", "wall", text)]}
 
 
 def load(connection, now, people, slugs, alone) -> dict:
