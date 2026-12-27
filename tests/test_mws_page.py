@@ -288,7 +288,7 @@ class TheScript(unittest.TestCase):
                   + "\nconst COUNTS = {}; window.shell.view = { ...(window.shell.view || {}), count: (id, n) => { COUNTS[id] = n; } };\n"
                   + f"location.search = {json.dumps(search)}; window.shell.url = p => {{ OUT.url = String(p); location.search = OUT.url && '?' + OUT.url; }};\n"
                   + "function clearTimeout() {}\n"  # the stand-in has none; the page clears its follow-up timer on each draw
-                  + f"\nANSWER = path => [200, {json.dumps(answers)}[path]];\n" + MWS_JS
+                  + f"\nANSWER = path => [200, {json.dumps(answers)}[path.split('?')[0]]];\n" + MWS_JS
                   + "\nvar R = {};\n(async () => { try {\n(DOC_LISTENERS.DOMContentLoaded || []).forEach(f => f());\nawait flush();\n"
                   + body + "\n} catch (e) { OUT.error = String(e) + ' ' + e.stack; } })();\n"
                   + "function run() { OUT.R = R; OUT.toasts = []; return JSON.stringify(OUT); }\n")
@@ -393,7 +393,7 @@ class TheScript(unittest.TestCase):
         for doc in (self.FAR, {**self.FAR, "state": "down", "reason": "The studio on far does not answer.", "runs": []}):
             out = self.run_page(doc, answer + "R.studio = ELS.studio.html;", search="?studio=far")["studio"]
             self.assertNotIn("data-act", out)
-            self.assertIn("on far is started there", out)
+            self.assertIn("on far is started there", out); self.assertIn(doc["base"], out)
 
 
 if __name__ == "__main__":
