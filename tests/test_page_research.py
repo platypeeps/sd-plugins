@@ -1429,6 +1429,15 @@ R.again = OUT.areaCounts.projects; R.picked = OUT.picked;""")
         self.assertIn('<p class="why"><a href="/mezmo?row=research%2Falpha#view=experiments">Its experiment, deck and Slides</a> are on Mezmo.</p>',
                       out["R"]["det"])
         self.assertNotIn("/mezmo", out["R"]["none"])
+        # sd:15919: the Mezmo page lists the checkouts of `work` alone, so a link for any other one, or for one whose
+        # area was not read, opened another experiment or none.
+        for area in ("personal", None):
+            with self.subTest(area=area):
+                self.doc["projects"][0]["area"] = area
+                answer = f"(path) => path === '/api/research/page' ? [200, {json.dumps(self.doc)}] : [404, {{ error: 'none' }}]"
+                other = self.run_page("select('research/alpha', false); R.det = ELS.details.html;", answer=answer)["R"]["det"]
+                self.assertIn("<h2>Alpha</h2>", other)
+                self.assertNotIn("/mezmo", other)
         for gone in ("<h3>Deck</h3>", "<h3>Experiment</h3>"):
             self.assertNotIn(gone, out["R"]["det"])
         for gone in ("view-experiments", "xp-rows", "refresh-exp", "draft-exp"):
@@ -1444,6 +1453,8 @@ R.again = OUT.areaCounts.projects; R.picked = OUT.picked;""")
                                  "asks": [{"who": "Owners", "what": "Review #1"}, {"who": "Docs", "what": "Review #2"}, {"who": "QA", "what": "Run it"}],
                                  "asks_total": 3}
         rows[1]["experiment"] = {"error": "30-brief/BRIEF-status.md exceeds the bounded read size.", "deck": False, "built": ""}
+        for row in rows:
+            row["area"] = "work"  # as `research._board` places each checkout
         return json.dumps(self.doc)
 
     def test_sources_and_claim_map_pick_their_project_in_their_heads(self):

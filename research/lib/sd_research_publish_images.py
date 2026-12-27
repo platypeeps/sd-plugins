@@ -185,6 +185,8 @@ def upload_image(name: str, url: str, authorization: str, *,
     if not authorization.strip() or any(ch in authorization for ch in "\r\n"):
         return 2, "upload: the authorization is empty or spans lines"
     request = load_record(QUEUE / name)
+    if request.get("hold"):  # `hold_pending`
+        return 2, "upload: %s is held, as it %s; nothing sent" % (name, request["hold"])
     data, refused = upload_file(name, request.get("image"))
     if refused:
         return 2, refused

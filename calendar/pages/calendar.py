@@ -151,22 +151,26 @@ def _read(read):
     days = RANGES.get((read.parameters.get("range") or [""])[0], DAYS)
     now = datetime.datetime.fromisoformat(read.now.replace("Z", "+00:00")).astimezone()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    rows, problems, unread = [], [], []
+    rows, problems, unread, short = [], [], [], []
     for realm in REALMS:
         found, why = _events(realm, start, days)
         if found is None:
             unread.append(realm)
         else:
             rows += found
+            if why:
+                short.append(realm)
         if why:
             problems.append(why)
     rows.sort(key=lambda row: _when(row["start"]))
     # The core's read state (its docs/plugins.md, Read state), which the page's reader draws. `unread` names each realm
     # with no rows here because it was not read: an empty agenda is a free week only for a calendar that was (sd:15830).
+    # `short` names each realm read in part, its week cut, an event line lost or its answers not read: its rows are drawn
+    # with no count, which would name the declined ones too (sd:15920).
     none = len(unread) == len(REALMS)
     lead = "No calendar was read" if none else "Not every calendar was read" if unread else "Not everything was read"
     return {"read": read.now, "state": "down" if none else "partial" if problems else "read",
-            "reason": f"{lead}: {'; '.join(problems)}." if problems else "", "unread": unread, "days": days, "rows": rows}
+            "reason": f"{lead}: {'; '.join(problems)}." if problems else "", "unread": unread, "short": short, "days": days, "rows": rows}
 
 
 PAGE = Page(section="Calendar", routes=("/calendar",), html="calendar.html", item="sd:15772",

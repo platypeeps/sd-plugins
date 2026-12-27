@@ -67,6 +67,8 @@ def already_queued(path: Path, receipt: Path, wanted: str,
     """
     if path.exists():
         pending = load_record(path)
+        if pending.get("hold"):  # no drain takes it (sd:15891): this render passed, and replaces it
+            return ""
         if pending.get("fingerprint") != wanted:
             return ""
         if any(pending.get(field) != value for field, value in identity.items()):
@@ -276,7 +278,7 @@ def delivered_main(argv: list[str]) -> int:
 #: What a trash request drops from the mirror request it replaces: the text
 #: and the paths a mirror reads. The container stays, for a drain that finds
 #: the copy by its pointer.
-TRASH_DROPS = ("content", "image", "rendered", "markdown", "revision", "fingerprint", "action")
+TRASH_DROPS = ("content", "image", "rendered", "markdown", "revision", "fingerprint", "action", "hold")
 
 
 def enqueue_trash(repo: Path, document: str, destination: str, *, designated: str = "",

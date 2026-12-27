@@ -131,6 +131,15 @@ class TheMirrorDrain(unittest.TestCase):
         self.assertIn("Never delete the request by hand", text)
         self.assertNotIn("delete the request only after", text.lower())
 
+    def test_a_held_request_is_never_drained(self):
+        """sd:15891: the mark holds only while the drain's own page names it, and before anything is mirrored."""
+        text = " ".join(read(SKILL / "references" / "mirror-drain.md").split())
+        self.assertIn("A request with a `hold` field is not drained", text)
+        self.assertLess(text.find("`hold` field"), text.find("mirror the request's `content`"))
+        self.assertIn("A file that does not read, or that is not one JSON object, is not drained either: name it, and publish "
+                      "none of its text.", text)
+        self.assertLess(text.find("is not drained either"), text.find("mirror the request's `content`"))
+
 
 class TheAgents(unittest.TestCase):
     def test_the_verifier_returns_the_five_verdicts_of_sd_fact_check(self):
