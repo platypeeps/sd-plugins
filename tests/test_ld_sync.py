@@ -28,7 +28,7 @@ class TheRead(LdCase):
 
     def test_a_ticket_pattern_that_does_not_read_is_named_and_nothing_is_called(self):
         self.set("ld.ticket_pattern", "ABC-[0-9")
-        self.assertIn("off: ld.ticket_pattern is not a regular expression", self.sync())
+        self.assertIn("off: ld.ticket_pattern is not a regular expression", self.sync(1))
         self.assertEqual((self.service.requests, self.rows("ld:")), ([], {}))
         self.assertEqual(self.view("flags")["state"], "unset")
 
@@ -104,10 +104,10 @@ class TheRead(LdCase):
 
     def test_a_rate_limit_stops_the_run_and_is_not_retried_in_it(self):
         self.service.fail["GET"] = TOO_MANY
-        self.assertIn("limit resets at 2026-09-09T12:05:00.000Z", self.sync())
+        self.assertIn("limit resets at 2026-09-09T12:05:00.000Z", self.sync(1))
         self.assertEqual(len(self.service.requests), 1)
         self.moment = client.iso(T0 + 4 * MINUTE)
-        self.assertIn("nothing was read", self.sync())
+        self.assertIn("nothing was read", self.sync(1))
         self.assertEqual(len(self.service.requests), 1)
         self.service.fail.clear()
         self.moment = client.iso(T0 + 6 * MINUTE)
@@ -119,6 +119,13 @@ class TheRead(LdCase):
         self.assertIn(f"no use of a flag in {ONE}: HTTP 500", self.sync(1))
         self.service.fail["auditlog"] = TOO_MANY
         self.assertIn("the run stops here", self.sync(1))
+
+    def test_a_limit_at_any_read_fails_the_run(self):
+        for part in (f"flag-statuses/proj-alpha/{ONE}", "GET /api/v2/flags/", "auditlog"):
+            with self.subTest(part=part):
+                self.service.fail = {part: TOO_MANY}
+                store.drop(self.connection, ["ld:limit"])
+                self.assertIn("the run stops here", self.sync(1))
 
     def test_the_same_run_twice_writes_the_same_rows(self):
         self.service.entries = [entry("e1", 10)]
@@ -188,13 +195,6 @@ class TheChanges(LdCase):
                           ("e4", "proj-alpha", PROD), ("e4", "proj-beta", PROD)})
         self.assertEqual(self.told, [], "what was before it was named is no news")
 
-    def test_a_new_environment_holds_back_no_message_of_the_others(self):
-        self.set("ld.environments", ONE)
-        self.set("ld.notify", ONE)
-        self.sync()
-        self.service.entries = [entry("e1", -10, environment=ONE)]
-        self.set("ld.environments", f"{ONE}, {PROD}")
-        self.moment = client.iso(T0 + 20 * MINUTE)
     def test_rows_of_before_the_key_held_the_project_are_moved_and_none_doubles(self):
         self.set("ld.notify", PROD)
         self.sync()
@@ -221,6 +221,13 @@ class TheChanges(LdCase):
         self.assertEqual(len(self.view("changes")["rows"]), 3)
         self.assertEqual(self.told, [], "told once already, or from before this reader's first run")
 
+    def test_a_new_environment_holds_back_no_message_of_the_others(self):
+        self.set("ld.environments", ONE)
+        self.set("ld.notify", ONE)
+        self.sync()
+        self.service.entries = [entry("e1", -10, environment=ONE)]
+        self.set("ld.environments", f"{ONE}, {PROD}")
+        self.moment = client.iso(T0 + 20 * MINUTE)
         self.sync()
         self.assertEqual(len(self.told), 1)
 

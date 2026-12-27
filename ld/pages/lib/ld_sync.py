@@ -1,7 +1,7 @@
 """What `sd-ld sync` does (sd:15926), every 10 minutes on the hub: read the flags and the changes, prune, and notify.
 
     step      state moved                       a stop or failure there          what recovers it
-    limit     `ld:limit`                        a 429 ends the run               the first run after the reset
+    limit     `ld:limit`                        a 429 ends the run, exit 1       the first run after the reset; exit 1 until then
     flags     `ld:flag:`, one page at a time    a page fails, the count differs  exit 1, no row deleted; the next run reads all
     record    `ld:read:<project>`               the run stops before it          the views show the last read's age
     changes   `ld:change:` and its window       the run stops, a page fails      the window left is read by the next run
@@ -112,16 +112,16 @@ def _notify(connection, held: dict) -> bool:
 
 
 def run(connection, say=print) -> int:
-    """One run; its exit code: 1 when a read or a message failed or a project's flags did not read in full, else 0, a
-    limit reached among it."""
+    """One run; its exit code. 0: the plugin is off, or every flag read in full and every message went. 1: a read or a
+    message failed, the service's limit left a read out, or a setting is wrong."""
     held, now = ld_store.settings(connection), ld_client.now()
     if held["unset"]:
         say(f"sd-ld: off: {held['unset']}")
-        return 0
+        return int(all(held[kind] for kind in ld_store.SCOPE))  # both are set, so another setting stops every read
     limited = (ld_store.row(connection, "ld:limit") or {}).get("until", "")
     if limited > now:
         say(f"sd-ld: the service's limit resets at {limited}: nothing was read")
-        return 0
+        return 1
     token, why = ld_client.reading_token(connection)
 
     def record(project: str, state: str, reason: str) -> None:
@@ -152,7 +152,7 @@ def run(connection, say=print) -> int:
             if error.status == 429:
                 ld_store.put(connection, "ld:limit", {"until": error.until})
                 say(f"sd-ld: the service's limit resets at {error.until}: the run stops here")
-                return int(failed)
+                return 1
             failed = True
     ld_changes.prune(connection)
     return int(not _notify(connection, held) or failed)
