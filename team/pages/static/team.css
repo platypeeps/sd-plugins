@@ -1,0 +1,12 @@
+/* Team (sd:15871): a message is the shell's panel with its text in the well, as the World Simulator's panel is. */
+.pick:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin: 0 0 var(--space-md); }
+#edit:not([hidden]) { display: grid; gap: var(--space-2xs); margin: 0 0 var(--space-sm); }
+#edit textarea { width: 100%; }
+#mine + #out:not([hidden]) { margin-top: var(--space-lg); }
+.msgs { display: grid; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
+.msgs > li { display: grid; gap: var(--space-xs); min-width: 0; padding: var(--space-md); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-panel); }
+.msgs label { display: flex; align-items: center; gap: var(--space-xs); min-height: var(--row-touch); }
+.msgs p { margin: 0; }
+.msgs pre { margin: 0; padding: var(--space-xs); max-height: 16rem; overflow: auto; background: var(--color-well); font: 400 var(--text-xs)/1.45 var(--font-data); white-space: pre-wrap; overflow-wrap: anywhere; }
+.acts { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-top: var(--space-sm); }
+#said { white-space: pre-line; overflow-wrap: anywhere; }

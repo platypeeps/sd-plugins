@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""sd-team digest | recap: build the team page's messages and tell the operator, once a day or week, that they wait.
+
+For a job (sd:15871). It drafts nothing, sends nothing to anyone else and starts no model: the operator presses on /team.
+What it tells holds counts and no title. Exit 1 when a read or the notice failed: nothing said is not nothing waits."""
+
+import json
+import subprocess
+import sys
+
+
+def read(feature):
+    done = subprocess.run(["sd", "plugin", "api", f"/api/team/{feature}"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+    document = json.loads(done.stdout) if done.returncode == 0 else {"state": "down", "reason": done.stderr.strip()[-300:]}
+    if document["state"] == "down":
+        print(f"sd-team: {feature} was not read: {document['reason']}", file=sys.stderr)
+        return None
+    return document
+
+
+def count(number, what):
+    return f"{number} {what}{'' if number == 1 else 's'}"
+
+
+def main(argv):
+    if argv not in (["digest"], ["recap"]):
+        print("usage: sd-team digest | recap", file=sys.stderr)
+        return 2
+    verb = argv[0]
+    found = [read(feature) for feature in (("digest", "kudos") if verb == "digest" else ("recap",))]
+    held = [document for document in found if document and document["state"] != "off"]
+    rows, waits = (sum(numbers) for numbers in (
+        [len(document["rows"]) for document in held],
+        [sum(entry["state"] == "open" for entry in document["entries"]) for document in held]))
+    failed = None in found
+    if not rows and not waits:
+        print(f"sd-team: {verb}: " + ("not all was read" if failed else "nothing waits"))
+        return int(failed)
+    period = next(document["period"] for document in held)
+    body = (f"{count(rows, 'thing')} {'waits' if rows == 1 else 'wait'} on you" if verb == "digest" else f"{count(rows, 'pull request')} merged") + f", {count(waits, 'message')} for your press on /team."
+    told = subprocess.run(["sd", "notify", "Team: what waits" if verb == "digest" else f"Team: week {period}", body, "--key", f"team:{verb}:{period}"],
+                          stdin=subprocess.DEVNULL, timeout=300)
+    return told.returncode or int(failed)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
+        print(f"sd-team: not read: {type(error).__name__}: {error}"[:300], file=sys.stderr)
+        sys.exit(1)

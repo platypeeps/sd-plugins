@@ -1,0 +1,170 @@
+"""The Team page's script under JavaScriptCore, and `sd-team` against a stand-in `sd` (sd:15871)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.team_support import ANA, BO, SLUG  # first: it puts the core on the path
+from tests.test_pages import ROOT
+
+from sd_dashboard import v2  # noqa: E402
+from test_v2_read import READ_SHELL  # type: ignore[import-not-found]  # noqa: E402
+from test_v2_tasks import SHELL, STAND_IN  # type: ignore[import-not-found]  # noqa: E402
+from test_v2_today import OSASCRIPT  # type: ignore[import-not-found]  # noqa: E402
+
+MARKUP_JS = (Path(v2.__file__).resolve().parent / "static" / "markup.js").read_text(encoding="utf-8")
+TEAM = ROOT / "team"
+
+
+def entry(ident, state="open", **over):
+    return {"id": ident, "to": "U00000001", "text": "Waiting <b>", "mark": "m", "was": None, "state": state, "why": "", **over}
+
+
+def document(entries=(), **over):
+    return {"feature": "digest", "state": "read", "reason": "", "period": "2026-09-09", "rows": [], "entries": list(entries), "send": False,
+            "key": "k" * 64, "running": False, "read": "2026-09-09T12:00:00Z", **over}
+
+
+class TheScript(unittest.TestCase):
+    def run_page(self, body, doc, answers="", search=""):
+        """`answers` are cases before the document's: `if (path === …) return [status, answer];`."""
+        script = (STAND_IN + MARKUP_JS + "\nconst mk = window.markup.html;\n" + SHELL + "window.shell.row = () => null;\n" + READ_SHELL
+                  + f"\nlocation.search = {json.dumps(search)}; location.assign = u => {{ OUT.went = u; }}; var DOC = {json.dumps(doc)};"
+                  + f"\nANSWER = (path, body) => {{ {answers} return [200, DOC]; }};\n"
+                  + (TEAM / "pages" / "static" / "team.js").read_text(encoding="utf-8")
+                  + "\nvar R = {};\nconst view = async id => { document.dispatchEvent(new CustomEvent('shell:view', { detail: { id } })); await flush(); };"
+                  + "\nconst press = async mode => { ELS.acts.listeners.click.forEach(f => f({ target: { closest: () => ({ dataset: { mode } }) } })); await flush(); await flush(); };"
+                  + "\nconst tick = (n, checked) => ELS.msgs.listeners.change.forEach(f => f({ target: { dataset: { n: String(n) }, checked } }));"
+                  + "\n(async () => { try {\n(DOC_LISTENERS.DOMContentLoaded || []).forEach(f => f());\n" + body
+                  + "\n} catch (e) { OUT.error = String(e) + ' ' + e.stack; } })();\n"
+                  + "function run() { OUT.R = R; OUT.toasts = []; return JSON.stringify(OUT); }\n")
+        done = subprocess.run([OSASCRIPT, "-l", "JavaScript", "-e", script], capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertIsNone(out["error"])
+        return out
+
+    def test_a_press_posts_the_ticked_messages_with_the_key_of_what_was_shown(self):
+        doc = document([entry(ANA), entry(BO), entry("cy-example", "unknown"), entry("di-example", "drafted"), entry("ed-example", "none", why="no slack id")])
+        out = self.run_page("await view('digest'); R.msgs = ELS.msgs.html; tick(1, false); await press('draft'); R.said = ELS.said.textContent;",
+                            doc, "if (path === '/api/team/press') return [202, { run: 'r' }]; "
+                                 "if (path === '/api/team/run') return [200, { run: 'r', state: 'done', lines: ['ana-example: drafted'] }];")
+        self.assertEqual([post[:2] for post in out["posts"]], [["/api/team/press", {"feature": "digest", "mode": "draft", "key": "k" * 64, "ids": [ANA]}]])
+        self.assertEqual(out["R"]["said"], "ana-example: drafted")
+        self.assertEqual(out["gets"], ["/api/team/digest", "/api/team/run", "/api/team/digest"])
+        rows = out["R"]["msgs"].split("<li>")[1:]
+        self.assertEqual([("checkbox" in row, " checked" in row) for row in rows], [(True, True), (True, True), (True, False), (False, False), (False, False)])
+        self.assertIn("Waiting &lt;b&gt;", rows[0])
+        self.assertIn("It may have gone already", rows[2])
+        self.assertIn("Not offered: no slack id.", rows[4])
+
+    def test_send_shows_only_when_the_feature_may_send(self):
+        for send in (False, True):
+            out = self.run_page("await view('digest'); R.acts = ELS.acts.html;", document([entry(ANA)], send=send))
+            self.assertEqual('data-mode="send"' in out["R"]["acts"], send)
+            self.assertIn('data-mode="draft"', out["R"]["acts"])
+
+    def test_a_refused_press_says_why_and_reads_the_messages_again(self):
+        out = self.run_page("await view('digest'); await press('draft'); R.said = ELS.said.textContent; R.acts = ELS.acts.html;",
+                            document([entry(ANA)]), "if (path === '/api/team/press') return [409, { error: 'The messages changed.' }];")
+        self.assertEqual((out["R"]["said"], out["gets"]), ("The messages changed.", ["/api/team/digest", "/api/team/digest"]))
+        self.assertNotIn("disabled", out["R"]["acts"])
+
+    def test_a_press_with_no_readable_answer_does_not_say_it_failed(self):
+        out = self.run_page("await view('digest'); await press('draft'); R.said = ELS.said.textContent;", document([entry(ANA)]),
+                            "if (path === '/api/team/press') return [202, new Error('cut')]; if (path === '/api/team/run') return [200, { run: '', state: 'none', lines: [] }];")
+        self.assertIn("got no answer", out["R"]["said"])
+        self.assertEqual(len(out["posts"]), 1)
+
+    def test_a_feature_that_is_off_or_unread_shows_no_empty_list(self):
+        for state, kind in (("off", "empty"), ("down", "error")):
+            out = self.run_page("await view('digest'); R.mine = ELS.mine.hidden; R.out = ELS.out.hidden;", document(state=state, reason="why", key=""))
+            self.assertEqual((out["R"], out["states"][-1]["kind"], out["states"][-1]["text"]), ({"mine": True, "out": True}, kind, "why"))
+
+    def test_no_rule_of_the_page_shows_an_element_it_hides(self):
+        """A `display` of the page's own beats the `hidden` attribute, so the handoff's box stood on every view."""
+        css, page = ((TEAM / "pages" / name).read_text(encoding="utf-8") for name in ("static/team.css", "team.html"))
+        hides = {f"#{found}" for found in re.findall(r'id="([a-z]+)"[^>]* hidden', page)} | {".pick"}
+        for selector, body in re.findall(r"^([^/{}\n]+) \{([^}]*)\}", css, re.M):
+            if "display:" in body:
+                self.assertNotIn(selector, hides)
+
+    def test_a_handoff_goes_to_the_ticket_and_the_one_person_the_operator_ticks(self):
+        doc = document([entry("ticket", to="github:example/app#12"), entry(ANA), entry(BO)], feature="handoff", item=5, text="x", ticket=None, send=True)
+        out = self.run_page("const ticks = () => ELS.msgs.html.split('<li>').slice(1).map(row => row.includes(' checked'));"
+                            " await view('handoff'); R.first = ticks(); tick(1, true); R.ana = ticks(); tick(2, true); R.bo = ticks();", doc, search="?item=5")
+        self.assertEqual(out["R"], {"first": [True, False, False], "ana": [True, True, False], "bo": [True, False, True]})
+
+    def test_the_handoff_sends_the_edited_text_and_drafts_to_no_ticket(self):
+        doc = document([entry("ticket", to="github:example/app#12", text=""), entry(BO, text="")], feature="handoff", item=5, text="Built text", send=True,
+                       ticket={"name": f"{SLUG}#12", "url": "https://github.com/example/app/issues/12", "why": ""})
+        out = self.run_page("await view('handoff'); R.text = ELS.text.value; ELS.text.value = 'Mine'; ELS.text.listeners.input.forEach(f => f({ target: ELS.text }));"
+                            " tick(1, true); await press('draft'); await press('send'); R.kept = ELS.text.value; ELS.item.value = '7';"
+                            " ELS.pick.listeners.submit.forEach(f => f({ preventDefault() {} }));", doc,
+                            "if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { state: 'done', lines: ['x'] }];", "?item=5")
+        self.assertEqual(out["gets"][0], "/api/team/handoff?item=5")
+        self.assertEqual([(post[1]["mode"], post[1]["ids"], post[1]["item"], post[1]["text"]) for post in out["posts"]],
+                         [("draft", [BO], 5, "Mine"), ("send", ["ticket", BO], 5, "Mine")])
+        self.assertEqual((out["R"]["text"], out["R"]["kept"], out["went"]), ("Built text", "Mine", "/team?item=7#view=handoff"))
+
+
+SD = """#!{python}
+import json, os, sys
+with open(os.environ["LOG"], "a") as log: log.write(json.dumps(sys.argv[1:]) + "\\n")
+if sys.argv[1] == "notify": sys.exit(int(os.environ.get("NOTIFY", "0")))
+found = json.loads(os.environ["DOCS"]).get(sys.argv[3].rsplit("/", 1)[1])
+if found is None: sys.exit("sd: no answer")
+print(json.dumps(found))
+"""
+
+
+class TheCommand(unittest.TestCase):
+    def run_command(self, *argv, docs=None, **environ):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "sd").write_text(SD.format(python=sys.executable), encoding="utf-8")
+            (Path(tmp) / "sd").chmod(0o755)
+            log = Path(tmp) / "log"
+            log.touch()
+            done = subprocess.run([sys.executable, str(TEAM / "bin" / "sd-team"), *argv], capture_output=True, text=True, timeout=60, check=False,
+                                  env={"PATH": f"{tmp}{os.pathsep}/usr/bin:/bin", "LOG": str(log), "DOCS": json.dumps(docs or {}), **environ})
+            return done, [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+    ROW = {"what": "A secret title", "url": "https://example.test", "since": "2026-09-01", "why": "x"}
+
+    def test_the_command_drafts_sends_and_queues_nothing(self):
+        docs = {"digest": document([entry(ANA), entry(BO, "drafted")], rows=[self.ROW] * 2), "kudos": document([entry("x")]),
+                "recap": document([entry("channel")], rows=[self.ROW], period="2026-W36")}
+        done, calls = self.run_command("digest", docs=docs)
+        self.assertEqual((done.returncode, calls), (0, [
+            ["plugin", "api", "/api/team/digest"], ["plugin", "api", "/api/team/kudos"],
+            ["notify", "Team: what waits", "2 things wait on you, 2 messages for your press on /team.", "--key", "team:digest:2026-09-09"]]))
+        done, calls = self.run_command("recap", docs=docs)
+        self.assertEqual(calls[1:], [["notify", "Team: week 2026-W36", "1 pull request merged, 1 message for your press on /team.", "--key", "team:recap:2026-W36"]])
+        self.assertNotIn("secret", json.dumps(calls) + done.stdout)
+
+    def test_what_was_not_read_is_no_nothing_waits(self):
+        off, down = document(state="off"), document(state="down", reason="gh: HTTP 502")
+        for docs, code, said in (({"digest": down, "kudos": off}, 1, "HTTP 502"), ({"kudos": off}, 1, "no answer"), ({"digest": off, "kudos": off}, 0, "nothing waits"),
+                                 ({"digest": document(), "kudos": down}, 1, "not all was read")):
+            with self.subTest(said=said):
+                done, calls = self.run_command("digest", docs=docs)
+                self.assertEqual(done.returncode, code)
+                self.assertIn(said, done.stdout + done.stderr)
+                self.assertNotIn("notify", [call[0] for call in calls])
+
+    def test_a_notice_that_did_not_go_fails_and_another_verb_is_refused(self):
+        self.assertEqual(self.run_command("recap", docs={"recap": document(rows=[self.ROW])}, NOTIFY="1")[0].returncode, 1)
+        for argv in ((), ("send",), ("digest", "--send")):
+            done, calls = self.run_command(*argv)
+            self.assertEqual((done.returncode, calls), (2, []))
+
+
+if __name__ == "__main__":
+    unittest.main()

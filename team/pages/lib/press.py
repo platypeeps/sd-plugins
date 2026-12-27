@@ -1,0 +1,207 @@
+"""One press of the team page (sd:15871): a batch of drafts or sends the operator confirmed, run one after another.
+
+    step      state moved                         a stop or failure there             what recovers it
+    check     nothing                             400, 404 or 409, and no run         the page reads again
+    start     nothing; the run is in memory       the run is gone with the process    no mark is held: press again
+    claim     the entry's mark: `sending`, or     nothing left the machine yet, but   the entry reads `unknown`: an
+              `posting` with a token              that is not known afterwards        operator looks, then ticks it
+    deliver   a draft, a message or a comment     `not` puts the old mark back;       as above; a comment's token is
+              outside this machine                `unknown` keeps the claim           looked for before a second post
+    finish    the mark: drafted, sent, posted     the claim stays                     as above
+
+The key a press returns covers every destination, text and mark, so a press sent twice, or after a change, is refused.
+Before each message the settings are read again: a feature turned off, or a line that went, stops the rest."""
+
+from __future__ import annotations
+
+import re
+import secrets
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from . import messages, optin, slack_message
+
+#: One run at a time, in this process: held from the check until the last message ended.
+_BUSY = threading.Lock()
+#: The latest runs, by id. A dashboard that restarted holds none, and says so.
+RUNS: dict[str, dict] = {}
+KEPT = 20
+MOST = 50
+FIELDS = {"feature", "mode", "key", "ids", "item", "text"}
+
+
+class _Stop(Exception):
+    """Nothing left the machine for this entry, and why."""
+
+
+def _utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _checked(payload: dict) -> dict:
+    feature, mode, ids, text = (payload.get(name) for name in ("feature", "mode", "ids", "text"))
+    if set(payload) - FIELDS or feature not in optin.FEATURES or mode not in slack_message.TOOL:
+        raise ValueError("Name one feature and draft or send.")
+    if not isinstance(payload.get("key"), str) or not re.fullmatch(r"[0-9a-f]{64}", payload["key"]):
+        raise ValueError("The press holds no key of a shown batch.")
+    if (not isinstance(ids, list) or not 0 < len(ids) <= MOST or not all(isinstance(each, str) for each in ids)
+            or len(set(ids)) != len(ids)):
+        raise ValueError(f"Name between 1 and {MOST} messages, each once.")
+    handoff = feature == "handoff"
+    if handoff != (type(payload.get("item")) is int and payload["item"] > 0) or handoff != isinstance(text, str):
+        raise ValueError("A handoff names its item and its text, and no other message does.")
+    if handoff:
+        text = "".join(c for c in text.replace("\r\n", "\n") if c in "\n\t" or c.isprintable() or c == "\u200b").strip()
+        if not 0 < len(text) <= messages.TEXT:
+            raise ValueError(f"A handoff's text holds between 1 and {messages.TEXT} characters.")
+        if len(set(ids) - {"ticket"}) > 1:
+            raise ValueError("A handoff goes to its ticket and one person at most.")
+        if mode == "draft" and "ticket" in ids:
+            raise ValueError("A ticket takes a comment, not a draft: press Send, or skip it.")
+    return {**payload, "text": text}
+
+
+def request(payload: dict, principal: str):
+    asked = _checked(payload)
+
+    def press(connection):
+        if not _BUSY.acquire(blocking=False):
+            return 409, {"error": "A batch is running. Wait for its end, then press again."}
+        started = False
+        try:
+            feature = asked["feature"]
+            if asked["mode"] == "send" and not optin.sends(connection, feature):
+                raise ValueError(f"team.send does not hold {feature}: this press can only draft.")
+            shown = messages.build(connection, feature, asked.get("item"))
+            if shown["key"] != asked["key"]:
+                return 409, {"error": "The messages changed since the page showed them. Read them again, then press."}
+            entries = {entry["id"]: entry for entry in shown["entries"] if entry["state"] in messages.OPEN}
+            if not set(asked["ids"]) <= set(entries):
+                raise ValueError("The press names a message that is not open.")
+            chosen = [entries[ident] for ident in asked["ids"]]
+            run = secrets.token_hex(8)
+            for old in list(RUNS)[:max(0, len(RUNS) - KEPT + 1)]:
+                RUNS.pop(old, None)
+            RUNS[run] = {"run": run, "feature": feature, "state": "running", "failed": False, "lines": []}
+            path = Path(connection.execute("PRAGMA database_list").fetchone()[2])
+            threading.Thread(target=_run, args=(path, run, asked, chosen), name=f"team press {run}", daemon=True).start()
+            started = True
+            return 202, {"run": run, "to": [entry["to"] for entry in chosen]}
+        finally:
+            if not started:
+                _BUSY.release()
+
+    return press
+
+
+def _run(path: Path, run: str, asked: dict, chosen: list[dict]) -> None:
+    record = RUNS[run]
+    try:
+        from sd_db import connect
+
+        connection = connect(path)
+        try:
+            for entry in chosen:
+                try:
+                    said, failed = _one(connection, asked, entry), False
+                except _Stop as why:
+                    said, failed = f"not {'posted' if entry['id'] == 'ticket' else 'sent'}: {why}", True
+                except Exception as error:  # noqa: BLE001 - one entry's failure stops no other, and is named
+                    said, failed = f"not known, look there before you press again: {type(error).__name__}", True
+                record["lines"].append(f"{entry['id']}: {said}")
+                record["failed"] |= failed or said.startswith("not known")
+        finally:
+            connection.close()
+    except Exception as error:  # noqa: BLE001 - the run ends either way, and says why
+        record["lines"].append(f"the run stopped: {type(error).__name__}: {error}"[:300])
+        record["failed"] = True
+    finally:
+        record["state"] = "done"
+        _BUSY.release()
+
+
+def _write(connection, entry: dict, expected, body: dict | None) -> None:
+    """The entry's mark from `expected` to `body`, in one transaction; `_Stop` when it holds something else."""
+    from sd_db import writes
+    from sd_db.database import transaction
+
+    with transaction(connection):
+        if messages.mark(connection, entry["mark"]) != expected:
+            raise _Stop("another press took it")
+        if body is None:
+            connection.execute("DELETE FROM state WHERE kind='watermark' AND key=?", (entry["mark"],))
+        else:
+            writes.record_state(connection, "watermark", key=entry["mark"], body=body)
+
+
+def _one(connection, asked: dict, entry: dict) -> str:
+    """Claim, deliver and finish one entry; the line the run's log says of it."""
+    feature, mode = asked["feature"], asked["mode"]
+    if mode == "send" and not optin.sends(connection, feature):
+        raise _Stop("sending was turned off")
+    if not entry["to"] or messages.destination(connection, feature, entry["id"], asked.get("item")) != entry["to"]:
+        raise _Stop("its destination changed after the press")
+    if entry["id"] == "ticket":
+        return _comment(connection, asked, entry)
+    claim = {"state": "sending", "at": _utc().isoformat()}
+    _write(connection, entry, entry["was"], claim)
+    ended, why = slack_message.deliver(mode, entry["to"], asked["text"] or entry["text"])
+    if ended == "not":
+        _write(connection, entry, claim, entry["was"])
+        raise _Stop(why)
+    if ended == "unknown":
+        _write(connection, entry, claim, {**claim, "state": "unknown", "why": why})
+        return f"not known, look in Slack before you press again: {why}"
+    done = "sent" if mode == "send" else "drafted"
+    _write(connection, entry, claim, {**claim, "state": done})
+    return done
+
+
+def _comment(connection, asked: dict, entry: dict) -> str:
+    from sd_dashboard import issue_filing
+    from sd_db import forge
+
+    _, slug, number = forge.parse_ref(entry["to"])
+    hub, was = forge.GitHub(), entry["was"]
+    if was and re.fullmatch(r"[0-9a-f]{32}", str(was.get("token"))) and was.get("at"):
+        # An earlier press may have posted: its token tells. An hour less, for a clock that differs from the forge's.
+        since = (datetime.fromisoformat(was["at"]) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            there = hub.has_comment(slug, number, was["token"], since)
+        except forge.ForgeError as error:
+            raise _Stop(f"the ticket's comments were not read, so an earlier post is not known: {error}") from None
+        if there:
+            _write(connection, entry, was, {**was, "state": "posted"})
+            return "posted by the earlier press"
+    try:
+        found = issue_filing.comment_findings(connection, slug, asked["text"])
+    except Exception as error:  # noqa: BLE001 - a check that did not run proves nothing
+        raise _Stop(f"the check of the text did not run: {type(error).__name__}") from None
+    if found:
+        raise _Stop(f"the text holds what no ticket may show: {', '.join(found)}")
+    claim = {"state": "posting", "token": secrets.token_hex(16), "at": _utc().isoformat()}
+    _write(connection, entry, was, claim)
+    try:
+        hub.comment(slug, number, f"{asked['text']}\n\n<!-- sd-team:{claim['token']} -->")
+    except forge.ForgeError as error:
+        return f"not known, look on the ticket before you press again: {error}"
+    _write(connection, entry, claim, {**claim, "state": "posted"})
+    return "posted"
+
+
+def status() -> dict:
+    """The newest run, for the page."""
+    return dict(next(reversed(RUNS.values()), None) or {"run": "", "state": "none", "lines": [], "failed": False})
+
+
+def look(handle: dict):
+    """The execution journal's reader of one run: None while it runs."""
+    from sd_dashboard.command_journal import UNKNOWN
+
+    record = RUNS.get(handle["run"])
+    if record is None:
+        return UNKNOWN, "the dashboard restarted during the run: the page says which messages are not known"
+    if record["state"] == "running":
+        return None
+    return (1 if record["failed"] else 0), "\n".join(record["lines"])
