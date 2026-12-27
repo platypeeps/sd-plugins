@@ -1,7 +1,8 @@
 """The change history (sd:15926): an audit entry as rows, the job's read of what is new, and the Changes view.
 
-`ld:changes` holds the windows of time still to read, oldest first, and `first`, when the first run began. A page's rows
-and its window move in one transaction, so a run that stops anywhere reads on from there and stores no change twice.
+`ld:changes` holds the windows of time still to read, oldest first, and since when each project and environment is read.
+A page's rows and its window move in one transaction, so a run that stops anywhere reads on from there and stores no
+change twice. A project or environment that is new in the settings puts the whole time kept back to read.
 
 A row names who by the member's name as the service gives it, or by the token's or the application's. A mail address
 is cut out of every text."""
@@ -55,7 +56,7 @@ def parse(entry, held: dict) -> tuple[list[dict], bool]:
         return [], False
     verb = _text(entry.get("titleVerb"))
     turned, own = TURNED.search(verb), OWN.search(str(entry.get("comment") or ""))
-    return [{"id": f"{ident}:{flag}", "at": at, "project": project, "flag": flag, **row,
+    return [{"id": f"{ident}:{project}:{flag}", "at": at, "project": project, "flag": flag, **row,
              "turned": turned[1].lower() if turned and "updateOn" in row["actions"] else "",
              "what": _text(entry.get("shortDescription")) or verb or ", ".join(row["actions"]),
              "comment": _text(entry.get("comment")), "who": _who(entry), "flip": own[1] if own else ""}
@@ -78,13 +79,16 @@ def sync(connection, held: dict, token: str) -> tuple[str, str]:
 
     now = ld_client.now()
     top = ld_client.ms(now)
-    kept = ld_store.row(connection, "ld:changes") or {
-        "windows": [], "top": top - ld_store.KEEP_DAYS * 86_400_000 + OVERLAP_MS, "first": now}
-    windows, start = [*kept["windows"]], kept["top"] - OVERLAP_MS
-    if windows and windows[-1][1] >= start:  # nothing of it was read: one window, however many runs failed
-        start = windows.pop()[0]
+    kept = ld_store.row(connection, "ld:changes") or {}
+    if ld_store.unread(kept, held):  # what an earlier run read of their time, it left out
+        windows, start = [], top - ld_store.KEEP_DAYS * 86_400_000
+    else:
+        windows, start = [*kept["windows"]], kept["top"] - OVERLAP_MS
+        if windows and windows[-1][1] >= start:  # nothing of it was read: one window, however many runs failed
+            start = windows.pop()[0]
     windows.append([start, top])
-    odd, body = 0, {**kept, "windows": windows, "top": top, "at": now, "state": "partial", "reason": "the read did not end"}
+    since = {kind: {name: kept.get(kind, {}).get(name, now) for name in held[kind]} for kind in ld_store.SCOPE}
+    odd, body = 0, {**since, "windows": windows, "top": top, "at": now, "state": "partial", "reason": "the read did not end"}
     try:
         for _ in range(PAGES):
             if not windows:
@@ -103,8 +107,9 @@ def sync(connection, held: dict, token: str) -> tuple[str, str]:
                 for rows, _ in read:
                     for row in rows:
                         key = f"ld:change:{row['id']}"
-                        if ld_store.row(connection, key) is None:
-                            ld_store.put(connection, key, row)
+                        stored = ld_store.row(connection, key) or {}
+                        if {**stored, **row} != stored:  # new, or of one more environment now
+                            ld_store.put(connection, key, {**stored, **row})
                             _settle(connection, row)
                 ld_store.put(connection, "ld:changes", body)
     except ld_client.LdError as error:

@@ -5,6 +5,7 @@
     flags     `ld:flag:`, one page at a time    a page fails, the count differs  exit 1, no row deleted; the next run reads all
     record    `ld:read:<project>`               the run stops before it          the views show the last read's age
     changes   `ld:change:` and its window       the run stops, a page fails      the window left is read by the next run
+    changes   the window, all 30 days           a new project or environment     its earlier changes are read, with no message
     prune     old `ld:change:` and `ld:flip:`   the run stops                    the next run drops the rest
     notify    `told` on the change              the run stops after the send     the pack's key sends it once
 
@@ -91,12 +92,15 @@ def _project(connection, project: str, held: dict, token: str) -> tuple[str, str
 
 def _notify(connection, held: dict) -> bool:
     """One message for each new on or off change of the last day in an environment `ld.notify` names; false when one did
-    not go. It holds the environment and where to look: no flag and no name."""
+    not go. It holds the environment and where to look: no flag and no name. What was before the job first read a project
+    or an environment is no news."""
     kept, edge = ld_store.row(connection, "ld:changes") or {}, ld_store.before(ld_client.now(), days=1)
+    projects, since = (kept.get(kind, {}) for kind in ld_store.SCOPE)
     sent = True
     for key, row in ld_store.rows(connection, "ld:change:").items():
-        environments = [name for name in row["environments"] if name in held["notify"]]
-        if not environments or not row["turned"] or row.get("told") or row["at"] < max(edge, kept.get("first", "")):
+        environments = [name for name in row["environments"] if name in held["notify"] and name in since
+                        and row["at"] >= max(edge, since[name], projects.get(row["project"], ""))]
+        if not environments or not row["turned"] or row.get("told"):
             continue
         done = subprocess.run(["sd", "notify", f"A flag changed in {', '.join(environments)}",  # noqa: S603, S607
                                "See Flags, Changes, on the dashboard: /ld#view=changes", "--key", key],

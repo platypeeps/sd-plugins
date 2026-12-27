@@ -164,6 +164,52 @@ class TheChanges(LdCase):
         self.assertEqual(len(self.rows("ld:change:")), 250)
         self.assertEqual(self.view("changes")["state"], "read")
 
+    def test_an_environment_or_a_project_named_later_brings_its_earlier_changes(self):
+        self.set("ld.environments", PROD)
+        self.set("ld.notify", f"{ONE}, {PROD}")
+        both, twin = entry("e1", 60), entry("e4", 90)
+        both["accesses"] += entry("x", 1, environment=ONE)["accesses"]
+        twin["accesses"] += entry("x", 1, project="proj-beta")["accesses"]
+        self.service.entries = [both, entry("e2", 70, environment=ONE), entry("e3", 80, project="proj-beta"), twin]
+        self.sync()
+        self.moment = client.iso(T0 + 20 * MINUTE)
+        for key, value in (("environments", f"{ONE}, {PROD}"), ("projects", "proj-alpha, proj-beta")):
+            self.set(f"ld.{key}", value)
+            found = self.view("changes")
+            self.assertEqual(found["state"], "partial", "until the next run it says so")
+            self.assertIn("not read yet", found["reason"])
+            self.service.fail["auditlog"] = (500, {}, {})
+            self.sync(1)
+            self.service.fail.clear()
+            self.sync()
+            self.assertEqual(self.view("changes")["state"], "read")
+        self.assertEqual({(row["id"].split(":")[0], row["project"], row["environment"]) for row in self.view("changes")["rows"]},
+                         {("e1", "proj-alpha", PROD), ("e1", "proj-alpha", ONE), ("e2", "proj-alpha", ONE), ("e3", "proj-beta", PROD),
+                          ("e4", "proj-alpha", PROD), ("e4", "proj-beta", PROD)})
+        self.assertEqual(self.told, [], "what was before it was named is no news")
+
+    def test_a_new_environment_holds_back_no_message_of_the_others(self):
+        self.set("ld.environments", ONE)
+        self.set("ld.notify", ONE)
+        self.sync()
+        self.service.entries = [entry("e1", -10, environment=ONE)]
+        self.set("ld.environments", f"{ONE}, {PROD}")
+        self.moment = client.iso(T0 + 20 * MINUTE)
+        self.sync()
+        self.assertEqual(len(self.told), 1)
+
+    def test_an_environment_that_left_and_came_back_has_what_changed_between(self):
+        self.sync()
+        self.set("ld.environments", PROD)
+        self.service.entries = [entry("e1", -10, environment=ONE)]
+        self.moment = client.iso(T0 + 20 * MINUTE)
+        self.sync()
+        self.assertEqual(self.rows("ld:change:"), {})
+        self.set("ld.environments", f"{ONE}, {PROD}")
+        self.moment = client.iso(T0 + 40 * MINUTE)
+        self.sync()
+        self.assertEqual([row["environment"] for row in self.view("changes")["rows"]], [ONE])
+
     def test_runs_that_fail_leave_one_window(self):
         self.sync()
         self.service.fail["auditlog"] = (500, {}, {})
@@ -230,7 +276,7 @@ class TheMessage(LdCase):
         self.service.entries = [entry("e0", 30), entry("e1", -10), entry("e2", -11, environment=ONE), entry("e3", -12, verb="updated the flag")]
         self.sync()
         self.sync()
-        self.assertEqual([argv[argv.index("--key") + 1] for argv in self.told], [f"ld:change:e1:{FLAG}"])
+        self.assertEqual([argv[argv.index("--key") + 1] for argv in self.told], [f"ld:change:e1:proj-alpha:{FLAG}"])
         self.assertNotIn(FLAG, " ".join(self.told[0][:4]), "a message names no flag")
         self.assertNotIn("Member", " ".join(self.told[0]))
 

@@ -205,7 +205,7 @@ The pack's Health page has no hook for a plugin's rows (pack `dashboard/sd_dashb
 Read: the stored rows. Skipped when off: no badge.
 
 **Messages.**
-Opt-in by `ld.notify`. For each new on or off change in a listed environment, the job runs `sd notify <title> <body> --key ld:change:<entry id>` once.
+Opt-in by `ld.notify`. For each new on or off change in a listed environment, the job runs `sd notify <title> <body> --key ld:change:<entry id>:<project>:<flag>` once.
 It goes through the operator's channels, and Activity lists it as a `notify` event (pack `lib/sd_pack/sd_notify.py`, `notify_operator`). The key sends it once.
 The title is "A flag changed in <environment>". The body is a link to the Changes view. It holds no flag key and no name (ruling 5).
 A row on the Messages page is not offered: a message's source is `slack` alone (pack `lib/sd_db/messages.py`, `SOURCES`).
@@ -282,8 +282,8 @@ All rows are `state` rows of kind `watermark` in the workflow database, one row 
 | Key | Body | Written by | Kept |
 | --- | --- | --- | --- |
 | `ld:flag:<project>:<flag>` | Name, kind, temporary, archived, tags, creation date, the link; per read environment `on`, `version`, `lastModified`, the status name and `lastRequested` | The job; the flip's step 10 | Until a complete read no longer lists the flag |
-| `ld:change:<entry id>:<flag>` | The entry's date, project, environments, flag, actions, short description, comment, who, and the nonce of an own flip | The job | 30 days |
-| `ld:changes` | The windows of time still to read, when the first run began, and the last read's end, state and reason. The history is the account's, so one row serves every project | The job | One row |
+| `ld:change:<entry id>:<project>:<flag>` | The entry's date, project, environments, flag, actions, short description, comment, who, and the nonce of an own flip | The job | 30 days |
+| `ld:changes` | The windows of time still to read, since when each project and environment is read, and the last read's end, state and reason. The history is the account's, so one row serves every project | The job | One row |
 | `ld:limit` | When the service's limit resets | The job | One row |
 | `ld:read:<project>` | When the last read ended, its state (`read`, `partial`, `down`, `unset`) and reason | The job | One row per project |
 | `ld:flip:<nonce>` | The subject, to, when, who pressed, the state and what was said | The flip | 30 days |
@@ -326,6 +326,7 @@ Tests are written by the slice that builds each step. None exists yet.
 | Job: read the flags | none | A 429 | The run stops at once, records the reset time, and exits 0 with `partial`, or 1 when an earlier read failed; the next run starts after the reset | `test_a_rate_limit_stops_the_run_and_is_not_retried_in_it` |
 | Job: read the changes | `ld:change:` rows, the newest date in `ld:read:` | The job stops after some rows and before the date moves | The next run reads from the old date; a row's key is the entry's id, so nothing doubles | `test_a_run_stopped_before_the_cursor_moves_doubles_no_change` |
 | Job: read the changes | `ld:change:` rows | More entries than one run's page bound | The date moves to the oldest gap's edge, the state is `partial`, and the next run goes on from there | `test_a_window_past_the_page_bound_continues_next_run` |
+| Job: read the changes | the window in `ld:changes`; stored `ld:change:` rows | A project or an environment is new in the settings, so earlier runs left its changes out | The view says they are not read yet. The next run puts all 30 days back to read and sends no message for them | `test_an_environment_or_a_project_named_later_brings_its_earlier_changes` |
 | Job: read the changes | `ld:change:` rows | An entry of another project or of a resource that is no flag | Left out; it names no flag of a read project | `test_an_entry_of_another_project_is_never_stored` |
 | Job: read the changes | none | An entry with fields the reader does not know | The entry is stored with what read, and counted in the reason; never dropped in silence | `test_an_entry_that_does_not_parse_is_counted` |
 | Job: prune | `ld:change:` and `ld:flip:` rows | The job stops mid-prune | Rows older than 30 days remain until the next run | `test_a_prune_stopped_midway_is_finished_next_run` |

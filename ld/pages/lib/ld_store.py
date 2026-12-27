@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 from . import ld_client
 
 KEEP_DAYS = 30
+#: The settings that say which changes are kept. A name new in one was left out of every earlier read of the history.
+SCOPE = ("projects", "environments")
 WORDS = ("projects", "environments", "production", "notify")
 OLD = timedelta(days=1)
 
@@ -90,6 +92,11 @@ def flags(connection, held: dict) -> list[dict]:
     return sorted(found, key=lambda body: (order[body["project"]], body["key"]))
 
 
+def unread(kept: dict, held: dict) -> list[str]:
+    """The projects and environments of the settings that the change history `kept` was not read for."""
+    return [name for kind in SCOPE for name in held[kind] if name not in kept.get(kind, {})]
+
+
 def read_state(connection, held: dict, now: str, changes: bool = False) -> dict:
     """`{state, reason, at}` of the stored read, as a page's document says it: the flags', or the change history's."""
     if held["unset"]:
@@ -99,6 +106,8 @@ def read_state(connection, held: dict, now: str, changes: bool = False) -> dict:
     if not any(found.values()):
         return {"state": "down", "reason": "No read has ended yet. sd-ld sync reads, on the hub.", "at": ""}
     said = [f"{name}: {body['reason'] if body else 'not read yet'}" for name, body in found.items() if not body or body["state"] != "read"]
+    if changes and (new := unread(found["the change history"], held)):
+        said.append(f"the changes of {', '.join(new)} are not read yet")
     at = min((body["at"] for body in found.values() if body), default="")
     if datetime.fromisoformat(now.replace("Z", "+00:00")) - datetime.fromisoformat(at.replace("Z", "+00:00")) > OLD:
         said.append(f"the last read ended {at}, more than a day ago")
