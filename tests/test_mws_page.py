@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import random
+import re
 import socket
 import subprocess
 import sys
@@ -18,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import urlsplit
 
 from tests.test_pages import PACK, ROOT  # first: it puts the core on the path
 
@@ -33,7 +36,7 @@ _spec = importlib.util.spec_from_file_location("mws_page_under_test", ROOT / "mw
 page = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(page)
 
-READ = SimpleNamespace(connection=None, now="2026-01-01T00:00:00+00:00")
+READ = SimpleNamespace(connection=None, now="2026-01-01T00:00:00+00:00", parameters={})
 ANSWERS = {
     "/api/runs": [{"run_id": "run-1", "live": 1, "endpoint": "http://127.0.0.1:9", "host": "h", "problem": None, "token": "not-kept"},
                   "not a run"],
@@ -173,6 +176,43 @@ class TheStudio(unittest.TestCase):
         self.assertEqual((out["state"], out["runs"], out["jobs"]), ("down", [], []))
         self.assertIn(base, out["reason"])
 
+    #: A studio on another machine, as its `tailscale serve` route names it.
+    FAR = "https://far.example-tailnet.ts.net:8740"
+
+    def pick(self, asked, held=None, fail=()):
+        """Read the studio `?studio=<asked>` names. The stub answers for the far one: no test leaves this machine."""
+        Studio.fail, Studio.other = set(fail), {}
+        asked_at, real = [], page._get
+
+        def get(base, path):
+            asked_at.append(base)
+            return real(self.base, path)
+
+        held = {"mws.studio": self.base, "mws.remotes": f"far={self.FAR}"} if held is None else held
+        with mock.patch.object(page.writes, "read_settings", return_value=held), mock.patch.object(page, "_get", get):
+            out = page._read(SimpleNamespace(connection=None, now=READ.now, parameters={"studio": [asked]} if asked else {}))
+        return out, set(asked_at)
+
+    def test_the_studio_the_address_names_is_the_one_read(self):
+        """sd:16078: the page read this machine's studio alone, so one on another machine could not be seen."""
+        out, asked = self.pick("")
+        self.assertEqual((out["studio"], out["studios"], out["base"], out["tile"], asked), ("", ["far"], self.base, page.TILE, {self.base}))
+        out, asked = self.pick("far")
+        self.assertEqual((out["studio"], out["studios"], out["base"], asked), ("far", ["far"], self.FAR, {self.FAR}))
+        self.assertEqual([job["id"] for job in out["jobs"]], ["new", "old"])
+        self.assertEqual(out["tile"], "", "the tile's Start and Stop run on this machine: they are never a far studio's")
+
+    def test_a_far_studio_that_is_down_offers_no_start_here(self):
+        out, _ = self.pick("far", fail=ANSWERS)
+        self.assertEqual((out["state"], out["reason"]), ("down", f"The studio on far does not answer at {self.FAR} (HTTPError)."))
+
+    def test_a_name_the_settings_do_not_hold_reads_no_studio(self):
+        """Another machine's lists under a name that is not its own would be a wrong answer, not a default."""
+        for held in ({"mws.studio": self.base, "mws.remotes": f"far={self.FAR}"}, {"mws.studio": self.base}):
+            out, asked = self.pick("gone", held)
+            self.assertEqual((out["state"], out["studio"], out["base"], asked), ("down", "gone", "", set()))
+            self.assertEqual(out["reason"], "No studio named gone is in this plugin's settings (mws.remotes).")
+
 
 class TheSettings(unittest.TestCase):
     #: What the page reads with nothing set, spelled here and not taken from the module: compared with its own
@@ -196,6 +236,32 @@ class TheSettings(unittest.TestCase):
                 self.assertEqual(self.settings(**{"mws.studio": named})[0], self.STUDIO)
         self.assertEqual(self.settings(**{"mws.studio": "http://localhost:8741"})[0], "http://localhost:8741")
 
+    def test_only_a_tailnet_https_address_is_a_far_studio(self):
+        good = "far=https://far.example-tailnet.ts.net:8740, two=https://two.example-tailnet.ts.net"
+        self.assertEqual(page._remotes(good), {"far": "https://far.example-tailnet.ts.net:8740", "two": "https://two.example-tailnet.ts.net"})
+        self.assertEqual(page._remotes(None), {})
+        said = json.loads((ROOT / "mws" / "sd-plugin.json").read_text(encoding="utf-8"))["config"]["remotes"]["pattern"]
+        self.assertIsNotNone(re.fullmatch(said, good), "Settings takes what the page reads")
+        for named in ("far=http://far.example-tailnet.ts.net:8740", "far=https://example.test:8740", "far=https://198.51.100.7:8740",
+                      "far=https://far.example-tailnet.ts.net@example.test", "far=https://far.example-tailnet.ts.net.example.test",
+                      "far=https://far.example-tailnet.ts.net:8740/x", "far=https://ts.net", "Far=https://far.example-tailnet.ts.net",
+                      "=https://far.example-tailnet.ts.net", "https://far.example-tailnet.ts.net", "far=file:///etc/hosts", "far"):
+            with self.subTest(remote=named):
+                self.assertEqual(page._remotes(named), {})
+                self.assertIsNone(re.fullmatch(said, named))
+
+    def test_whatever_is_typed_an_accepted_address_is_the_tailnet_s(self):
+        parts = ["far=", "https://", "http://", "far", ".tail", ".ts.net", "@", ":", "8740", "/", "\\", "#", "?", "%2e", "\n", " ", ".", "example.test", "\u2025", "=", "x" * 300, ""]
+        rng, taken = random.Random(16078), 0
+        for _ in range(20000):
+            text = "".join(rng.choices(parts, k=rng.randint(0, 9))) if rng.random() < .7 else "far=https://far.tail.ts.net" + "".join(rng.choices(parts, k=rng.randint(0, 3)))
+            for address in page._remotes(text).values():
+                taken += 1
+                url = urlsplit(address)
+                self.assertEqual((url.scheme, url.username, url.path, url.query, url.fragment), ("https", None, "", "", ""), repr(text))
+                self.assertTrue(url.hostname.endswith(".ts.net"), repr(text))
+        self.assertGreater(taken, 100, "the check must see accepted addresses")
+
     def test_a_tile_that_is_no_place_slash_name_falls_back(self):
         for named in ("work", "../x/y", "Work/Simulator", "work/simulator/extra"):
             with self.subTest(tile=named):
@@ -205,7 +271,7 @@ class TheSettings(unittest.TestCase):
 
 MARKUP_JS = (Path(v2.__file__).resolve().parent / "static" / "markup.js").read_text(encoding="utf-8")
 MWS_JS = (ROOT / "mws" / "pages" / "static" / "mws.js").read_text(encoding="utf-8")
-DOC = {"read": READ.now, "base": "http://127.0.0.1:8090", "tile": "work/simulator", "state": "read", "reason": "", "unread": [],
+DOC = {"read": READ.now, "base": "http://127.0.0.1:8090", "tile": "work/simulator", "studio": "", "studios": [], "state": "read", "reason": "", "unread": [],
        "runs": [{"id": "run-1", "live": True, "endpoint": "", "host": "h", "problem": ""}], "jobs": [], "experiments": []}
 
 
@@ -215,11 +281,12 @@ class TheScript(unittest.TestCase):
     LISTS = ("const $ = id => ELS[id].html; for (const id of ['runs', 'jobs', 'experiments']) R[id] = [$(id), $(id + '-tally')];"
              " R.counts = COUNTS; R.said = OUT.states.at(-1); R.sub = ELS.sub.textContent; R.studio = $('studio');")
 
-    def run_page(self, doc, body=LISTS):
+    def run_page(self, doc, body=LISTS, search=""):
         answers = {"/api/mws/studio": doc, "/api/place/work/overview": {"rows": [], "reason": ""}}
         script = (STAND_IN + MARKUP_JS + "\nconst mk = window.markup.html;\n" + SHELL
                   + "\nwindow.shell.row = () => null; window.shell.setContext = () => {};\n" + READ_SHELL
                   + "\nconst COUNTS = {}; window.shell.view = { ...(window.shell.view || {}), count: (id, n) => { COUNTS[id] = n; } };\n"
+                  + f"location.search = {json.dumps(search)}; window.shell.url = p => {{ OUT.url = String(p); location.search = OUT.url && '?' + OUT.url; }};\n"
                   + "function clearTimeout() {}\n"  # the stand-in has none; the page clears its follow-up timer on each draw
                   + f"\nANSWER = path => [200, {json.dumps(answers)}[path]];\n" + MWS_JS
                   + "\nvar R = {};\n(async () => { try {\n(DOC_LISTENERS.DOMContentLoaded || []).forEach(f => f());\nawait flush();\n"
@@ -279,6 +346,36 @@ class TheScript(unittest.TestCase):
         self.assertEqual((out["counts"], out["said"], out["sub"]),
                          ({"runs": None, "jobs": None, "experiments": None}, None, "The simulator studio is not running."))
         self.assertIn("The studio is not running", out["studio"])
+
+    #: Presses a studio in the picker, as calendar's tests press a range.
+    PRESS = """const press = async v => { ELS.studios.listeners.click.forEach(f => f({ target: { closest: s => s === '[data-f="studio"]' ? { dataset: { f: 'studio', v } } : null } })); await flush(); };
+"""
+    FAR = {**DOC, "studio": "far", "studios": ["far"], "base": "https://far.example-tailnet.ts.net:8740", "tile": ""}
+
+    def test_one_studio_draws_no_picker(self):
+        self.assertEqual(self.run_page(DOC, "R.pick = ELS.studios.html;")["pick"], "")
+
+    def test_a_press_reads_the_other_studio_and_the_address_holds_it(self):
+        body = (self.PRESS + f"const was = ANSWER; ANSWER = path => path === '/api/mws/studio?studio=far' ? [200, {json.dumps(self.FAR)}] : was(path);"
+                "R.first = ELS.studios.html; await press('far'); R.far = [ELS.studios.html, OUT.url, ELS.studio.html]; R.gets = OUT.gets.slice();"
+                " await press(''); R.home = [ELS.studios.html, OUT.url];")
+        out = self.run_page({**DOC, "studios": ["far"]}, body)
+        on = lambda html: re.findall(r'data-v="([^"]*)" aria-pressed="true"', html)
+        self.assertEqual((on(out["first"]), on(out["far"][0]), on(out["home"][0])), ([""], ["far"], [""]))
+        self.assertIn("This machine", out["first"])
+        self.assertEqual((out["far"][1], out["home"][1]), ("studio=far", ""))
+        self.assertIn("/api/mws/studio?studio=far", out["gets"])
+        self.assertIn('href="https://far.example-tailnet.ts.net:8740/studio"', out["far"][2])
+
+    def test_a_far_studio_shows_no_command_of_this_machine(self):
+        """The tile's Stop stops the studio here: beside a far studio it would act on the wrong machine."""
+        tile = {"rows": [{"id": "simulator", "actions": [{"label": "Start"}, {"label": "Stop"}]}], "reason": ""}
+        answer = f"const was = ANSWER; ANSWER = path => path === '/api/place/work/overview' ? [200, {json.dumps(tile)}] : was(path); await window.PAGE_AGAIN.run(); await flush();"
+        self.assertIn('data-act="Stop"', self.run_page(DOC, answer + "R.studio = ELS.studio.html;")["studio"])
+        for doc in (self.FAR, {**self.FAR, "state": "down", "reason": "The studio on far does not answer.", "runs": []}):
+            out = self.run_page(doc, answer + "R.studio = ELS.studio.html;")["studio"]
+            self.assertNotIn("data-act", out)
+            self.assertIn("on far is started there", out)
 
 
 if __name__ == "__main__":
