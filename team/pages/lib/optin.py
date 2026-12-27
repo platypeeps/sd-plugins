@@ -9,7 +9,9 @@ from __future__ import annotations
 import re
 from datetime import date
 
-FEATURES = ("digest", "recap", "handoff", "kudos")
+#: What a press may draft or send, and every feature there is: the catalogue is a list alone.
+SENDS = ("digest", "recap", "handoff", "kudos")
+FEATURES = (*SENDS, "catalogue")
 #: The areas that are never the team's, whatever `team.areas` says.
 PRIVATE = frozenset({"home", "hoa", "personal"})
 ROSTER = "team.roster"
@@ -80,7 +82,7 @@ def on(connection, feature: str) -> bool:
 
 
 def sends(connection, feature: str) -> bool:
-    return on(connection, feature) and feature in _words(connection, "team.send")
+    return feature in SENDS and on(connection, feature) and feature in _words(connection, "team.send")
 
 
 def areas(connection) -> frozenset[str]:

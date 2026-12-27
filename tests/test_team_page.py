@@ -72,6 +72,18 @@ class TheScript(unittest.TestCase):
                             " if (path === '/api/team/run') return [200, { run: 'r', state: 'done', lines: ['x'] }];")
         self.assertEqual((out["R"], len(out["posts"])), ({"ticked": True, "after": False}, 1))
 
+    def test_the_catalogue_names_its_columns_and_links_only_what_has_an_address(self):
+        rows = [{"what": "say <b>", "url": "https://github.com/example/tools", "why": "not measured", "since": "not known"},
+                {"what": "local", "url": "", "why": "not measured", "since": "not known"}]
+        out = self.run_page("await view('catalogue'); R.cols = ELS.cols.html; R.rows = ELS.rows.html; R.out = ELS.out.hidden; await view('digest'); R.back = ELS.cols.html;",
+                            document(feature="catalogue", rows=rows, period="", key=""))
+        self.assertEqual([re.findall(r"<th[^>]*>([^<]+)", out["R"][key]) for key in ("cols", "back")], [["Name", "Score", "Installs"], ["Title", "Why", "Since"]])
+        self.assertIn('<a href="https://github.com/example/tools" target="_blank" rel="noopener noreferrer">say &lt;b&gt;</a>', out["R"]["rows"])
+        self.assertIn('<td class="what">local</td>', out["R"]["rows"])
+        self.assertTrue(out["R"]["out"])
+        out = self.run_page("await view('catalogue'); R.rows = ELS.rows.html;", document(feature="catalogue", period="", key=""))
+        self.assertIn("No registered repository holds a plugin", out["R"]["rows"])
+
     def test_send_shows_only_when_the_feature_may_send(self):
         for send in (False, True):
             out = self.run_page("await view('digest'); R.acts = ELS.acts.html;", document([entry(ANA)], send=send))

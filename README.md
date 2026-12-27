@@ -140,12 +140,13 @@ from `sd_dashboard`.
   Decide and Today stay the core's, and find each module in `mail/lib/`
   with `pack_module("sd_mail_*")`.
 
-- `team/`: the Team page, `/team` (sd:15871), in four views. Waiting
+- `team/`: the Team page, `/team` (sd:15871), in five views. Waiting
   lists what waits on you, Recap what merged last week, Kudos the
-  reviews of your pull requests with no thanks yet, and Handoff a note
-  for whoever takes a work item next. Each view is off until
-  `team.features` names it (`digest`, `recap`, `kudos`, `handoff`), and
-  with that alone it shows your own rows.
+  reviews of your pull requests with no thanks yet, Handoff a note
+  for whoever takes a work item next, and Catalogue the plugins and
+  skills of your registered plugin repositories. Each view is off until
+  `team.features` names it (`digest`, `recap`, `kudos`, `handoff`,
+  `catalogue`), and with that alone it shows your own rows.
   - `team.areas` names the areas whose repositories are the team's.
     Until it is set, nobody else is read and nothing leaves. `home`,
     `hoa` and `personal` are refused.
@@ -157,6 +158,11 @@ from `sd_dashboard`.
     run each. `team.send` names the features whose press may send, and
     a handoff's comment on its GitHub ticket needs it. `team.channel`
     is the recap's Slack channel id.
+  - The catalogue gives a skill the score of the pack's own evaluation,
+    from the answers recorded in its repository's
+    `tests/fixtures/skill_evals/`. It asks no model, so a skill with no
+    recorded answers is "not measured" or "not scored". No store holds
+    an install count, so that column says "not known".
   - `sd-team digest` and `sd-team recap` are for a daily and a Monday
     job: each tells you once that messages wait. No command and no job
     drafts or sends.

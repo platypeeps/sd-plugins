@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Team (sd:15871), at /team: four views over one surface, each one document of /api/team/<view>. team.js draws them, and
+<!-- Team (sd:15871), at /team: five views over one surface, each one document of /api/team/<view>. team.js draws them, and
      its Draft and Send are the page's one write. -->
 <html lang="en">
 <head>
@@ -31,7 +31,7 @@
   <section id="mine" aria-labelledby="mine-h" hidden>
     <div class="sec-head"><h2 id="mine-h"></h2><p class="tally" id="mine-tally"></p></div>
     <table class="ledger" aria-labelledby="mine-h" data-toolbar="toolbar">
-      <thead><tr><th scope="col">Title</th><th scope="col">Why</th><th scope="col">Since</th></tr></thead>
+      <thead><tr id="cols"></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </section>

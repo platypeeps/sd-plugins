@@ -245,6 +245,10 @@ def build(connection, feature: str, item: int | None = None) -> dict:
            "period": "", "rows": [], "entries": [], "send": False, "key": ""}
     if not optin.on(connection, feature):
         return out
+    if feature == "catalogue":
+        from . import catalogue
+
+        return {**out, "state": "read", "reason": "", **catalogue.build(connection)}
     now = _now()
     people, slugs, alone = _whose(connection, feature)
     unread = optin.roster(connection)[1] if optin.areas(connection) else ""

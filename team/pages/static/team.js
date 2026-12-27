@@ -1,14 +1,17 @@
-// Team (sd:15871): one surface, four views, each /api/team/<view>'s document drawn the same way: the operator's own rows, then
+// Team (sd:15871): one surface, five views, each /api/team/<view>'s document drawn the same way: the operator's own rows, then
 // one message per person, channel or ticket with a box that skips it. Draft and Send post the ids that stay ticked with the
 // document's key, so the server refuses a batch that is not the one shown. A message whose outcome is not known starts
 // unticked: the operator looks first. Every value is escaped through markup.js's html`…`.
-window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'recap', label: 'Recap' }, { id: 'kudos', label: 'Kudos' }, { id: 'handoff', label: 'Handoff' }];
+window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'recap', label: 'Recap' }, { id: 'kudos', label: 'Kudos' }, { id: 'handoff', label: 'Handoff' }, { id: 'catalogue', label: 'Catalogue' }];
 (() => {
   const { html, put } = window.markup;
   const $ = id => document.getElementById(id);
   const SUB = { digest: 'What waits on you, and on each teammate who said yes.', recap: 'What merged last week, for the team\'s channel.',
-    kudos: 'Reviews of your merged pull requests that have no thanks yet.', handoff: 'A note for whoever takes a work item next.' };
-  const MINE = { digest: 'Waiting on you', recap: 'Merged last week' };
+    kudos: 'Reviews of your merged pull requests that have no thanks yet.', handoff: 'A note for whoever takes a work item next.',
+    catalogue: 'The plugins and skills your registered repositories hold, with each skill\'s measured score.' };
+  const MINE = { digest: 'Waiting on you', recap: 'Merged last week', catalogue: 'Plugins and skills' };
+  const COLS = { catalogue: ['Name', 'Score', 'Installs'] };
+  const NONE = { recap: 'Nothing merged.', catalogue: 'No registered repository holds a plugin.' };
   const SAID = { drafted: 'Draft saved in Slack', sent: 'Sent', posted: 'Posted on the ticket' };
   let DOC = null, VIEW = 'digest', TICKED = new Map(), TYPED = {}, busy = false, reader = null;
   const item = () => new URLSearchParams(location.search).get('item') || '';
@@ -28,9 +31,10 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'recap'
     $('pick').hidden = !handoff || !d || d.state === 'off';
     $('mine').hidden = !d || !MINE[VIEW] || d.state === 'off' || d.state === 'down';
     $('mine-h').textContent = MINE[VIEW] || '';
-    put($('mine-tally'), html`${d ? `${rows.length}, ${d.period}` : ''}`);
-    put($('rows'), rows.length ? html`${rows.map(r => html`<tr data-id="${r.url}"><td class="what"><a href="${r.url}"${r.url.startsWith('https://') ? html` target="_blank" rel="noopener noreferrer"` : ''}>${r.what}</a></td><td class="why">${r.why}</td><td class="when">${r.since}</td></tr>`)}`
-      : html`<tr class="empty"><td colspan="3">${VIEW === 'recap' ? 'Nothing merged.' : 'Nothing waits on you.'}</td></tr>`);
+    put($('mine-tally'), html`${d ? `${rows.length}${d.period && `, ${d.period}`}` : ''}`);
+    put($('cols'), html`${(COLS[VIEW] || ['Title', 'Why', 'Since']).map(c => html`<th scope="col">${c}</th>`)}`);
+    put($('rows'), rows.length ? html`${rows.map(r => html`<tr data-id="${r.url}"><td class="what">${r.url ? html`<a href="${r.url}"${r.url.startsWith('https://') ? html` target="_blank" rel="noopener noreferrer"` : ''}>${r.what}</a>` : r.what}</td><td class="why">${r.why}</td><td class="when">${r.since}</td></tr>`)}`
+      : html`<tr class="empty"><td colspan="3">${NONE[VIEW] || 'Nothing waits on you.'}</td></tr>`);
     $('out').hidden = !entries.length && !(handoff && text) && !(d && d.ticket);
     put($('ticket'), d && d.ticket ? html`<p>Ticket: ${d.ticket.url ? html`<a class="ext" href="${d.ticket.url}" target="_blank" rel="noopener noreferrer">${d.ticket.name}</a>` : d.ticket.name}${d.ticket.why ? `: ${d.ticket.why}.` : ''}</p>` : html``);
     $('edit').hidden = !(handoff && d && d.item);

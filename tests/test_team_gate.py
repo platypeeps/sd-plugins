@@ -14,7 +14,7 @@ from tests.test_pages import ROOT
 
 from sd_db import create_item, upsert_repo
 
-VIEWS = ("digest", "recap", "kudos", "handoff")
+VIEWS = ("digest", "recap", "kudos", "handoff", "catalogue")
 
 
 class TheGate(TeamCase):
@@ -161,8 +161,9 @@ class TheForgeRead(TeamCase):
 
     def test_the_features_named_in_the_manifest_are_the_gates(self):
         config = json.loads((ROOT / "team" / "sd-plugin.json").read_text(encoding="utf-8"))["config"]
-        for key in ("features", "send"):
-            self.assertTrue(re.fullmatch(config[key]["pattern"], ", ".join(optin.FEATURES)))
+        for key, names in (("features", optin.FEATURES), ("send", optin.SENDS)):
+            self.assertTrue(re.fullmatch(config[key]["pattern"], ", ".join(names)))
             self.assertFalse(re.fullmatch(config[key]["pattern"], "digests"))
-        self.assertEqual(set(ALL.split(",")), set(optin.FEATURES))
+        self.assertFalse(re.fullmatch(config["send"]["pattern"], "catalogue"))
+        self.assertEqual(set(ALL.split(",")), set(optin.SENDS))
         self.assertEqual((BO, CY), tuple(who["login"] for who in optin.parse(ROSTER)[0][1:]))
