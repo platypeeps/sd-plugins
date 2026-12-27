@@ -22,6 +22,8 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'recap'
   const one = e => VIEW === 'handoff' && e.id !== 'ticket';
   const ticked = e => open(e) && (TICKED.has(tick(e)) ? TICKED.get(tick(e)) : e.state === 'open' && !one(e));
   const who = e => (e.id === 'channel' ? 'The team\'s channel' : e.id === 'ticket' ? `The ticket ${e.to.replace('github:', '')}` : `${e.id.split(':')[0]}${e.tag ? `: ${e.value} (#${e.tag})${e.give ? `, ${e.points} points` : ''}` : ''}`);
+  // The id a press goes to, as the settings hold it: a wrong one is seen before the press.
+  const goes = e => (e.give ? `, to ${e.give.name} in ${e.give.service}` : e.id === 'ticket' ? '' : `, to the Slack ${/^[CG]/.test(e.to) ? 'channel' : 'member'} ${e.to}`);
   const chosen = mode => (DOC ? DOC.entries : []).filter(e => ticked(e) && !(mode === 'draft' && e.id === 'ticket')).map(e => e.id);
 
   function draw() {
@@ -40,7 +42,7 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'recap'
     $('edit').hidden = !(handoff && d && d.item);
     if ($('text').value !== text) $('text').value = text;
     put($('msgs'), html`${entries.map((e, n) => html`<li>${open(e)
-      ? html`<label><input type="checkbox" data-n="${String(n)}"${ticked(e) ? html` checked` : ''}${busy ? html` disabled` : ''}> ${who(e)}</label>` : html`<p><b>${who(e)}</b></p>`}
+      ? html`<label><input type="checkbox" data-n="${String(n)}"${ticked(e) ? html` checked` : ''}${busy ? html` disabled` : ''}> ${who(e)}${goes(e)}</label>` : html`<p><b>${who(e)}</b></p>`}
       ${e.state === 'held' ? html`<p class="why">It may have been given already${e.why ? `: ${e.why}` : ''}. Look in the recognition service: this page does not give it again.</p>` : e.state === 'unknown' ? html`<p class="why">It may have gone already${e.why ? `: ${e.why}` : ''}. Look ${e.id === 'ticket' ? 'on the ticket' : 'in Slack'} before you tick it again.</p>`
         : e.state === 'none' ? html`<p class="why">Not offered: ${e.why}.</p>` : SAID[e.state] ? html`<p class="why">${SAID[e.state]}.</p>` : ''}
       ${e.tag && open(e) ? html`<label for="own-${String(n)}">Your sentence, one line. Empty it to get the built one back.</label><textarea class="cap-in" id="own-${String(n)}" data-own="${String(n)}" rows="3" maxlength="500"${busy ? html` disabled` : ''}>${SENTENCES[e.id] || e.text}</textarea>` : e.text ? html`<pre tabindex="0">${e.text}</pre>` : ''}</li>`)}`);

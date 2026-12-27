@@ -84,7 +84,7 @@ class TheScript(unittest.TestCase):
         out = self.run_page("await view('catalogue'); R.rows = ELS.rows.html;", document(feature="catalogue", period="", key=""))
         self.assertIn("No registered repository holds a plugin", out["R"]["rows"])
 
-    GIVE = {"value": "Quality <first>", "tag": "quality", "points": 10, "give": {"name": "ana"}, "text": "for the review"}
+    GIVE = {"value": "Quality <first>", "tag": "quality", "points": 10, "give": {"name": "ana.w", "service": "bonusly"}, "text": "for the review"}
     TYPE = "const type = (n, value) => ELS.msgs.listeners.input.forEach(f => f({ target: { dataset: { own: String(n) }, value } })); const leave = async n => { ELS.msgs.listeners.change.forEach(f => f({ target: { dataset: { own: String(n) } } })); await flush(); await flush(); }; "
 
     def test_a_give_names_the_person_value_and_points_and_is_the_one_button(self):
@@ -93,7 +93,7 @@ class TheScript(unittest.TestCase):
         out = self.run_page("await view('kudos'); R.msgs = ELS.msgs.html; R.acts = ELS.acts.html; R.giving = ELS.giving.html; await press('send');", doc,
                             "if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { state: 'done', lines: ['x'] }];")
         rows = out["R"]["msgs"].split("<li>")[1:]
-        self.assertIn(f"{ANA}: Quality &lt;first&gt; (#quality), 10 points", rows[0])
+        self.assertIn(f"{ANA}: Quality &lt;first&gt; (#quality), 10 points, to ana.w in bonusly</label>", rows[0])
         self.assertIn(">for the review</textarea>", rows[0])
         self.assertNotIn("checkbox", rows[1])
         self.assertNotIn("textarea", rows[1])
@@ -102,6 +102,14 @@ class TheScript(unittest.TestCase):
         self.assertNotIn("draft", out["R"]["acts"])
         self.assertIn("Quality first, 20 points in 2. 75 points left, 21 days", out["R"]["giving"])
         self.assertEqual(out["posts"][0][:2], ["/api/team/press", {"feature": "kudos", "mode": "send", "key": "k" * 64, "ids": [ANA], "texts": {}}])
+
+    def test_each_open_message_names_where_it_goes(self):
+        doc = document([entry(ANA, to="C00000001", value="Quality", tag="quality", points=0, give=None), entry(BO, to="U00000002"), entry("channel", to="G00000003"),
+                        entry("cy-example", "none", to="", why="no slack id"), entry("ticket", to="github:example/app#12")])
+        rows = self.run_page("await view('digest'); R.msgs = ELS.msgs.html;", doc)["R"]["msgs"].split("<li>")[1:]
+        for row, said in zip(rows, (f"{ANA}: Quality (#quality), to the Slack channel C00000001</label>", f"{BO}, to the Slack member U00000002</label>",
+                                    "The team's channel, to the Slack channel G00000003</label>", "<b>cy-example</b>", "The ticket example/app#12</label>")):
+            self.assertIn(said, row.replace("&#39;", "'"))
 
     def test_an_edited_sentence_is_shown_again_before_a_press_takes_it(self):
         doc = document([entry(ANA, **self.GIVE), entry(BO, **self.GIVE)], feature="kudos", gives=True, send=True)
