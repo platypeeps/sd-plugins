@@ -498,8 +498,17 @@ class WithNoService(RecognitionCase):
         self.assertEqual(self.push(shown, [f"{BO}:{SLUG}#5"])[0], 409)
         found = self.view("kudos")
         self.assertEqual(found["entries"][0]["to"], "U00000002")
-        self.assertEqual(self.push(found, [f"{BO}:{SLUG}#5"], mode="send")[1]["lines"], [f"{BO}:{SLUG}#5: sent"])
+        self.assertEqual(self.push(found, [f"{BO}:{SLUG}#5"])[1]["lines"], [f"{BO}:{SLUG}#5: drafted"])
         self.assertEqual(self.server.calls, [])
+
+    def test_with_no_service_a_kudos_is_drafted_and_never_sent(self):
+        for values in (VALUES, None):
+            with self.subTest(values=bool(values)):
+                self.thanks(values=values, service="", url="")
+                found = self.view("kudos")
+                self.assertEqual((found["entries"][0]["state"], found["send"]), ("open", False))
+                self.assertEqual(self.push(found, [REVIEW], mode="send")[0], 400)
+                self.assertEqual((self.claude.runs, self.marks()), ([], {}))
 
     def test_kudos_out_of_the_send_list_reads_no_service_and_drafts(self):
         self.thanks(send="digest")

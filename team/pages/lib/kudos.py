@@ -133,7 +133,8 @@ def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict
         service, bad = None, str(problem)
     if wrong or bad:
         return {"state": "partial", "reason": f"Nothing is suggested: {wrong or bad}."}
-    out = messages._kudos(connection, now, people, slugs, alone)
+    # Without a service a thanks is a draft, whatever team.send holds: the operator reads it in Slack before it goes.
+    out = {**messages._kudos(connection, now, people, slugs, alone), "send": False}
     if alone or not slugs:
         return out
     out["rows"] = _nameless(now, people, slugs)
@@ -170,6 +171,5 @@ def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict
     channel = optin.channel(connection)
     entries = [_entry(connection, deed, claims[deed["kind"]], persons[deed["login"]], texts, way, amounts, channel) for deed in deeds]
     out["entries"] = [entry for entry in entries if entry["state"] in (*messages.OPEN, "none", HELD)]
-    out.update(gives=way == "give", send=optin.sends(connection, "kudos") and (way == "give" or not service),
-               giving=_giving(connection, now, known, left))
+    out.update(gives=way == "give", send=way == "give", giving=_giving(connection, now, known, left))
     return {**out, **({"state": "unset", "reason": f"{'. '.join(notes)}."} if notes else {})}

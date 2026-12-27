@@ -167,7 +167,8 @@ from `sd_dashboard`.
       `team.send`, `recognition=<name in the service>` on the person's
       roster line, and your own token: `SD_TEAM_RECOGNITION_TOKEN`, or
       the secret `team.recognition_secret` names. Without one of the
-      first two or the token, a press saves a Slack draft.
+      first two or the token, a press saves a Slack draft and
+      never sends one.
     - You may write each sentence yourself. Give sends what the page
       shows, once for each deed. A give with no clear answer is never
       sent again: look in the service.
