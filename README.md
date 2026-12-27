@@ -95,6 +95,32 @@ from `sd_dashboard`.
   archive folder. Both keys are optional; the page names an archive
   that is unset and a folder that does not read.
 
+- `ld/`: the Flags page, `/ld` (sd:15926): LaunchDarkly's feature
+  flags per environment, who changed one and when, flags to remove, the
+  changes in the minutes before an incident, and the flag of each train
+  that lands dark. `ld.projects` and `ld.environments` name what to
+  read; until both are set, nothing is called and no row is kept.
+  - `sd-ld sync` reads the flags and the changes into the workflow
+    database, for a job every 10 minutes on the hub. The pages read
+    those rows, so they work on every machine. A change's row holds the
+    member's name for 30 days, and never a mail address.
+  - Two tokens, each a secret in your vault. `ld.read_secret` names the
+    one that reads, which needs a role that changes nothing.
+    `ld.write_secret` names the one that turns a flag on or off, which
+    one confirmed press alone reads. A process that has
+    `SD_LD_READ_TOKEN` or `SD_LD_WRITE_TOKEN` uses that. Export the
+    writing one in no shell profile.
+  - Turn on and Turn off work on the hub with `ld.flip` on. The dialog
+    shows the flag, the environment, from and to, and in production
+    (`ld.production`) it asks for the flag's key, typed. Anywhere else
+    the same press shows a text to copy and a link. No job and no
+    command turns a flag on or off.
+  - `/ld?at=<time>&minutes=<n>#view=incident` is the link for an
+    incident's page. `ld.notify` names the environments whose on and
+    off changes go to your notification channels.
+  - Before `sd plugin remove ld`, run `sd-ld sync --forget`: it deletes
+    the rows. Then revoke the two tokens in the service.
+
 - `mws/`: the World Simulator page, `/mws`: the simulator studio's
   runs, jobs and experiments, read from the studio's own API on the
   loopback address. Start and Stop are the buttons of the studio's

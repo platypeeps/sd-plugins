@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- Flags (sd:15926), at /ld: five views over one table, each one document of /api/ld/<view>. ld.js draws them, and the one
+     write is the flip its dialog confirms. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flags · system</title>
+<link rel="stylesheet" href="/ui/fonts.css">
+<link rel="stylesheet" href="/ui/tokens.css">
+<script src="/ui/theme.js"></script>
+<script src="/ui/markup.js"></script>
+<link rel="stylesheet" href="/ui/shell.css">
+<link rel="stylesheet" href="/ui/ld/ld.css">
+</head>
+<body data-page="Flags">
+<script src="/ui/icons.js"></script>
+<div class="shell"><main id="main">
+  <header class="head"><div>
+    <h1>Flags</h1>
+    <p id="sub">Reading…</p>
+  </div></header>
+  <div class="toolbar" id="toolbar" data-shift><div id="viewswitch"></div></div>
+  <div id="state" hidden></div>
+  <div id="unknown"></div>
+  <p class="status" id="said" role="status"></p>
+  <form class="window" id="window" hidden>
+    <label for="at">Incident began</label>
+    <input class="cap-in" id="at" type="datetime-local" step="1" required>
+    <label for="minutes">Look back</label>
+    <select class="fsel" id="minutes"><option value="30">30 minutes</option><option value="120">2 hours</option><option value="1440">24 hours</option></select>
+    <button class="btn quiet" type="submit">Show the changes</button>
+  </form>
+  <section aria-labelledby="list-h">
+    <div class="sec-head"><h2 id="list-h">Flags</h2><p class="tally" id="tally"></p></div>
+    <div class="filters toolbar-2" id="filters"></div>
+    <div class="tile-scroll"><table class="ledger flags" id="table" aria-labelledby="list-h" data-tfilter="page" data-toolbar="toolbar">
+      <thead id="cols"></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </section>
+</main></div>
+<script src="/ui/sections.js"></script>
+<script src="/ui/read.js"></script>
+<script src="/ui/commands.js"></script>
+<script src="/ui/ld/ld.js"></script>
+<script src="/ui/shell.js"></script>
+</body>
+</html>

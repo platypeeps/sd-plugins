@@ -1,0 +1,51 @@
+{
+  "prefix": "ld",
+  "name": "Flags",
+  "description": "Adds the Flags page: LaunchDarkly's feature flags per environment, who changed one and when, and flags to clean up. It reads. Turning a flag on or off is your own press, one at a time, and off until you allow it.",
+  "bin": ["sd-ld"],
+  "dashboard": {
+    "pages": "pages"
+  },
+  "config": {
+    "projects": {
+      "description": "The project keys to read, comma-separated. Unset, the plugin is off: no call and no row",
+      "pattern": "[A-Za-z0-9][A-Za-z0-9._-]*(?: *, *[A-Za-z0-9][A-Za-z0-9._-]*)*"
+    },
+    "environments": {
+      "description": "The environment keys to read, comma-separated, in the order the page shows them. Unset, the plugin is off",
+      "pattern": "[A-Za-z0-9][A-Za-z0-9._-]*(?: *, *[A-Za-z0-9][A-Za-z0-9._-]*)*"
+    },
+    "production": {
+      "description": "The environment keys that are production, comma-separated. Unset, every environment counts as production",
+      "pattern": "[A-Za-z0-9][A-Za-z0-9._-]*(?: *, *[A-Za-z0-9][A-Za-z0-9._-]*)*"
+    },
+    "read_secret": {
+      "description": "The name of the secret that holds the reading token; the SD_LD_READ_TOKEN variable wins over it. Never the token itself",
+      "pattern": "[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
+    },
+    "write_secret": {
+      "description": "The name of the secret that holds the writing token, which a confirmed flip alone reads; the SD_LD_WRITE_TOKEN variable wins over it. Never the token itself",
+      "pattern": "[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
+    },
+    "flip": {
+      "description": "on lets your press turn a flag on or off from the hub's dashboard. Unset or off, the same press shows a text and a link",
+      "pattern": "on|off"
+    },
+    "stale_days": {
+      "description": "After how many days with no request a flag is stale, and with different states a flag differs. Unset, 30",
+      "pattern": "[1-9][0-9]{0,2}"
+    },
+    "debt_days": {
+      "description": "After how many days with no change a temporary flag is one to remove. Unset, 30",
+      "pattern": "[1-9][0-9]{0,2}"
+    },
+    "notify": {
+      "description": "The environment keys whose on and off changes go to your notification channels, comma-separated. Unset, none go",
+      "pattern": "[A-Za-z0-9][A-Za-z0-9._-]*(?: *, *[A-Za-z0-9][A-Za-z0-9._-]*)*"
+    },
+    "ticket_pattern": {
+      "description": "A regular expression for a ticket key in a flag's key, name, tags or description, such as ABC-[0-9]+",
+      "pattern": ".{1,200}"
+    }
+  }
+}
