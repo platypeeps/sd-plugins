@@ -166,22 +166,27 @@ def week(now: datetime) -> tuple[str, datetime, datetime]:
     return f"{year}-W{number:02d}", start, end
 
 
-def _recap(connection, now, people, slugs, alone) -> dict:
-    period, start, end = week(now)
-    merged = f"is:pr is:merged merged:{start.isoformat()}..{(end - timedelta(seconds=1)).isoformat()}"
+def landed(feature: str, merged: str, people, slugs, alone, more: dict | None = None) -> tuple[list[dict], dict]:
+    """What the search `merged` finds in the team's repositories, the oldest first, each once with whose it is; and all that
+    was found, with the searches of `more`."""
     asked = {who["login"]: f"{merged} author:{who['login']}{scope(slugs)}" for who in people}
-    for at, inside in enumerate(parts(slugs)):
-        asked[f"all {at}"] = merged + inside
-        asked[f"waits {at}"] = f"is:pr is:open draft:false review:required{inside}"
-    found = forge_read.read("recap", asked) if alone or slugs else {}
+    asked.update({f"all {at}": merged + inside for at, inside in enumerate(parts(slugs))}, **(more or {}))
+    found = forge_read.read(feature, asked) if alone or slugs else {}
     # A search by a repository's old name answers with the one that has it now, which may be nobody's on the team.
     found = {key: [pull for pull in each if alone or slug(pull).lower() in slugs] for key, each in found.items()}
     by = {pull["url"]: "me" if who["login"] == optin.ME else who["login"] for who in reversed(people) for pull in found.get(who["login"], ())}
     pulls = {pull["url"]: pull for key, rows in found.items() if key == optin.ME and alone or key.startswith("all ")
              for pull in rows if pull["mergedAt"]}
-    pulls = sorted(pulls.values(), key=lambda pull: (pull["mergedAt"], pull["url"]))
-    rows = [{"what": name(pull), "url": pull["url"], "since": day(pull["mergedAt"]), "why": f"by {by.get(pull['url'], 'a teammate')}"}
-            for pull in pulls]
+    return [{"what": name(pull), "url": pull["url"], "since": day(pull["mergedAt"]), "why": f"by {by.get(pull['url'], 'a teammate')}"}
+            for pull in sorted(pulls.values(), key=lambda pull: (pull["mergedAt"], pull["url"]))], found
+
+
+def _recap(connection, now, people, slugs, alone) -> dict:
+    from . import engage
+
+    period, start, end = week(now)
+    rows, found = landed("recap", f"is:pr is:merged merged:{start.isoformat()}..{(end - timedelta(seconds=1)).isoformat()}", people, slugs, alone,
+                         {f"waits {at}": f"is:pr is:open draft:false review:required{inside}" for at, inside in enumerate(parts(slugs))})
     waits = min((pull for key, each in found.items() if key.startswith("waits ") for pull in each),
                 key=lambda pull: (pull["createdAt"], pull["url"]), default=None)
     entries = []
@@ -190,6 +195,7 @@ def _recap(connection, now, people, slugs, alone) -> dict:
         head = f"Week {period}, {start.date().isoformat()} to {last}: {len(rows)} pull request{'' if len(rows) == 1 else 's'} merged."
         if waits:
             head += f"\nThe oldest open review: {name(waits)}, open since {day(waits['createdAt'])}\n  {waits['url']}"
+        head = "\n".join([head, *engage.recap(connection, now, people)])
         entries = [_entry(connection, "channel", f"team:recap:channel:{period}", to,
                           capped(head, [f"- {row['what']} {row['why']}\n  {row['url']}" for row in rows]) if rows or waits else "",
                           "nothing merged and no review waits" if not (rows or waits) else "" if to else "team.channel is not set")]
@@ -265,7 +271,7 @@ def build(connection, feature: str, item: int | None = None) -> dict:
            "period": "", "rows": [], "entries": [], "send": False, "key": ""}
     if not optin.on(connection, feature):
         return out
-    from . import rulings, work  # they read this module's texts
+    from . import engage, rulings, work  # they read this module's texts
 
     now = _now()
     people, slugs, alone = _whose(connection, feature)
@@ -283,7 +289,7 @@ def build(connection, feature: str, item: int | None = None) -> dict:
             out.update(_handoff(connection, now, people, slugs, alone, item))
         else:
             out.update({"digest": _digest, "recap": _recap, "kudos": _kudos, "wall": work.wall, "load": work.load,
-                        "decisions": rulings.decisions}[feature](connection, now, people, slugs, alone))
+                        "decisions": rulings.decisions, "wins": engage.wins, "badges": engage.badges, "quest": engage.quest}[feature](connection, now, people, slugs, alone))
     except forge_read.Unread as problem:
         return {**out, "state": "down", "reason": f"The forge was not read: {problem}. What waits is not known."}
     except NoItem as problem:

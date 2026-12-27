@@ -4,16 +4,19 @@
 // unticked: the operator looks first. The decision log and the wall go to Notion pages instead, by one Publish (sd:15872). Every value is escaped through markup.js's html`…`.
 window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall', label: 'Wall' }, { id: 'load', label: 'Reviews' },
   { id: 'decisions', label: 'Decisions' },
-  { id: 'recap', label: 'Recap' }, { id: 'kudos', label: 'Kudos' }, { id: 'handoff', label: 'Handoff' }];
+  { id: 'wins', label: 'Wins' }, { id: 'badges', label: 'Badges' }, { id: 'quest', label: 'Quest' }, { id: 'recap', label: 'Recap' }, { id: 'kudos', label: 'Kudos' }, { id: 'handoff', label: 'Handoff' }];
 (() => {
   const { html, put } = window.markup;
   const $ = id => document.getElementById(id);
   const SUB = { digest: 'What waits on you, and on each teammate who said yes.', wall: 'What is worked on now, and what it waits on.',
     load: 'Pull requests that wait for a review, with who could review yours.', recap: 'What merged last week, for the team\'s channel.',
     decisions: 'What was ruled, with the question it answered.',
+    wins: 'What landed in the last 7 days, by whom.', badges: 'What was done well last week. No count, and no order but the login\'s.',
+    quest: 'One goal of items and tickets, and how far it is.',
     kudos: 'Reviews of your merged pull requests that have no thanks yet.', handoff: 'A note for whoever takes a work item next.' };
-  const MINE = { digest: 'Waiting on you', wall: 'Open work', load: 'Waiting for a review', decisions: 'Rulings', recap: 'Merged last week' };
-  const NONE = { digest: 'Nothing waits on you.', wall: 'No open work.', load: 'No review waits.', decisions: 'No ruling yet.', recap: 'Nothing merged.' };
+  const MINE = { digest: 'Waiting on you', wall: 'Open work', load: 'Waiting for a review', decisions: 'Rulings', wins: 'Landed', badges: 'Badges', quest: 'The quest', recap: 'Merged last week' };
+  const NONE = { digest: 'Nothing waits on you.', wall: 'No open work.', load: 'No review waits.', decisions: 'No ruling yet.', wins: 'Nothing landed in the last 7 days.',
+    badges: 'No badge last week.', quest: 'No quest is set.', recap: 'Nothing merged.' };
   const SAID = { drafted: 'Draft saved in Slack', sent: 'Sent', posted: 'Posted on the ticket', published: 'Published' };
   const PAGES = ['decisions', 'wall'];
   let DOC = null, VIEW = 'digest', TICKED = new Map(), TYPED = {}, busy = false, reader = null;
@@ -35,8 +38,10 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall',
     $('pick').hidden = !handoff || !d || d.state === 'off';
     $('mine').hidden = !d || !MINE[VIEW] || d.state === 'off' || d.state === 'down';
     $('mine-h').textContent = MINE[VIEW] || '';
-    put($('mine-tally'), html`${d ? `${rows.length}${d.period ? `, ${d.period}` : ''}` : ''}`);
-    put($('rows'), rows.length ? html`${rows.map(r => html`<tr data-id="${r.url}"><td class="what"><a href="${r.url}"${r.url.startsWith('https://') ? html` target="_blank" rel="noopener noreferrer"` : ''}>${r.what}</a></td><td class="why">${r.why}</td><td class="when">${r.since}</td></tr>`)}`
+    put($('mine-tally'), html`${d ? (d.bar || VIEW === 'badges' ? d.period : `${rows.length}${d.period ? `, ${d.period}` : ''}`) : ''}`);
+    $('bar').hidden = !(d && d.bar);
+    if (d && d.bar) { $('bar').max = d.bar.total || 1; $('bar').value = d.bar.done; }
+    put($('rows'), rows.length ? html`${rows.map(r => html`<tr data-id="${r.url || r.what}"><td class="what">${r.url ? html`<a href="${r.url}"${r.url.startsWith('https://') ? html` target="_blank" rel="noopener noreferrer"` : ''}>${r.what}</a>` : r.what}</td><td class="why">${r.why}</td><td class="when">${r.since}</td></tr>`)}`
       : html`<tr class="empty"><td colspan="3">${NONE[VIEW] || ''}</td></tr>`);
     $('out').hidden = !entries.length && !(handoff && text) && !(d && d.ticket);
     put($('ticket'), d && d.ticket ? html`<p>Ticket: ${d.ticket.url ? html`<a class="ext" href="${d.ticket.url}" target="_blank" rel="noopener noreferrer">${d.ticket.name}</a>` : d.ticket.name}${d.ticket.why ? `: ${d.ticket.why}.` : ''}</p>` : html``);

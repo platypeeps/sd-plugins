@@ -178,6 +178,15 @@ from `sd_dashboard`.
     page asks nobody for a review: you do, on GitHub.
   - `decisions`: Decisions, every ruling of the areas with the question
     it answered, past the 7 days of Decide (sd:15872).
+  - `wins`: Wins, what merged in the last 7 days, by whom (sd:15873).
+  - `badges`: Badges, the kinds each person earned last week: green at
+    the first try, a fix with its failing test, net lines deleted, and
+    with a team, a review answered within the hour. A kind is no count,
+    and people stand in login order. `hide=badges` on a roster line
+    leaves that person out.
+  - `quest`: Quest, one goal and its bar. `team.quest` names its items
+    and tickets, as `sd:12`, `github:owner/name#3` or `jira:KEY-4`. A
+    ticket this machine has no row for shows as not known.
   - `recap`, `kudos`, `handoff`: what merged last week, the reviews of
     your pull requests with no thanks yet, and a note for whoever takes
     a work item next.
@@ -201,6 +210,9 @@ from `sd_dashboard`.
   - `sd-team digest` and `sd-team recap` are for a daily and a Monday
     job: each tells you once that messages wait. No command and no job
     drafts or sends.
+  - For one contributor, `sd config set team.features
+    wins,recap,badges,quest` is the whole setup. The recap also holds
+    the badges and the quest's bar when those two are on.
 
 - `demo/`: the Demo page, `/demo` (sd:15419): one page and one config
   key, to try Settings > Plugins' Install, Update and Remove on

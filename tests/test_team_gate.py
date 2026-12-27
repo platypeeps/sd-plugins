@@ -30,7 +30,7 @@ class TheGate(TeamCase):
         self.team()
         self.set("team.areas", None)
         self.gh.rows = lambda query: [pull(1, "Mine", "someone/else")]
-        for view in ("digest", "recap", "kudos", "wall", "load"):
+        for view in ("digest", "recap", "kudos", "wall", "load", "wins", "badges"):
             found = self.view(view)
             self.assertEqual((found["state"], found["entries"]), ("unset", []))
             self.assertIn("team.areas", found["reason"])
@@ -119,7 +119,7 @@ class TheForgeRead(TeamCase):
                              ("cut", answer(issueCount=1001)), ("short", answer(issueCount=2)),
                              ("no cursor", answer(pageInfo={"hasNextPage": True, "endCursor": None})),
                              ("errors", SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"errors": [{}], "data": {"search": whole}})))):
-            for view in ("digest", "recap", "kudos", "wall", "load"):
+            for view in ("digest", "recap", "kudos", "wall", "load", "wins", "badges"):
                 with self.subTest(name=name, view=view):
                     self.gh.broken = broken
                     found = self.view(view)

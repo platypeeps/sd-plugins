@@ -1,15 +1,15 @@
 {
   "prefix": "team",
   "name": "Team",
-  "description": "Adds the Team page: what waits on you, the open work and reviews of your team's repositories, last week's merged pull requests, a handoff note for a work item and thanks for a review. It works for you alone; a teammate gets a message only when they said yes, and only when you press.",
+  "description": "Wins, badges, a quest and a weekly recap for one contributor, on a Team page with what waits on you, your open work, reviews and rulings, a handoff note and thanks for a review. A teammate is named or gets a message only when they said yes, and a message only when you press.",
   "bin": ["sd-team"],
   "dashboard": {
     "pages": "pages"
   },
   "config": {
     "features": {
-      "description": "The features that are on, comma-separated: digest, recap, handoff, kudos, decisions, wall, load. Unset, the page reads nothing",
-      "pattern": "(?:digest|recap|handoff|kudos|decisions|wall|load)(?: *, *(?:digest|recap|handoff|kudos|decisions|wall|load))*"
+      "description": "The features that are on, comma-separated: digest, recap, handoff, kudos, decisions, wall, load, wins, badges, quest. Unset, the page reads nothing",
+      "pattern": "(?:digest|recap|handoff|kudos|decisions|wall|load|wins|badges|quest)(?: *, *(?:digest|recap|handoff|kudos|decisions|wall|load|wins|badges|quest))*"
     },
     "send": {
       "description": "The features whose press may send; every other press saves a Slack draft, comma-separated",
@@ -26,6 +26,10 @@
     "notion_page": {
       "description": "The Notion page, by id or address, that Publish writes the decision log and the wall's copy under. Everyone who can open it reads them. Unset, the page offers no Publish",
       "pattern": "(?:https://\\S*[/-])?([0-9a-fA-F]{8}-?(?:[0-9a-fA-F]{4}-?){3}[0-9a-fA-F]{12})(?:[?#]\\S*)?"
+    },
+    "quest": {
+      "description": "The goal of the quest, comma-separated: work items and tickets, as sd:12, github:owner/name#3 or jira:KEY-4",
+      "pattern": "(?:(?:sd:)?[1-9][0-9]{0,11}|github:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]{0,9}|jira:[A-Z][A-Z0-9_]+-[1-9][0-9]{0,9})(?: *, *(?:(?:sd:)?[1-9][0-9]{0,11}|github:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]{0,9}|jira:[A-Z][A-Z0-9_]+-[1-9][0-9]{0,9}))*"
     }
   }
 }

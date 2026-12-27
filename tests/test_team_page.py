@@ -117,6 +117,15 @@ class TheScript(unittest.TestCase):
         self.assertNotIn("javascript:", out["R"]["msgs"])
         self.assertIn("Look in Notion before", out["R"]["msgs"])
 
+    def test_the_quest_draws_its_bar_and_a_part_with_no_address_is_text(self):
+        rows = [{"what": "example/app#2", "url": "", "since": "", "why": "not known"}, {"what": "Ship it", "url": "/items/5", "since": "2026-09-01", "why": "done"}]
+        out = self.run_page("await view('quest'); R.bar = [ELS.bar.hidden, ELS.bar.value, ELS.bar.max]; R.rows = ELS.rows.html; R.tally = ELS['mine-tally'].html;"
+                            " DOC = { ...DOC, bar: undefined }; await view('wins'); R.gone = ELS.bar.hidden;",
+                            document(feature="quest", rows=rows, bar={"done": 1, "total": 2}, period="1 of 2 done, 1 not known"))
+        self.assertEqual((out["R"]["bar"], out["R"]["gone"], out["R"]["tally"]), ([False, 1, 2], True, "1 of 2 done, 1 not known"))
+        self.assertIn('<td class="what">example/app#2</td>', out["R"]["rows"])
+        self.assertIn('<a href="/items/5">Ship it</a>', out["R"]["rows"])
+
     def test_no_rule_of_the_page_shows_an_element_it_hides(self):
         """A `display` of the page's own beats the `hidden` attribute, so the handoff's box stood on every view."""
         css, page = ((TEAM / "pages" / name).read_text(encoding="utf-8") for name in ("static/team.css", "team.html"))

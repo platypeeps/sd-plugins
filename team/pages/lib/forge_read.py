@@ -1,6 +1,6 @@
 """The team plugin's forge read (sd:15871): searches under the operator's own forge login, kept in memory alone.
 
-The query asks for no login, so none can reach a page, a log or the database: whose a pull request is comes from the
+The query of a list asks for no login, so none can reach a page, a log or the database: whose a pull request is comes from the
 search that found it. A search that failed, that the forge cut short, or whose answer lacks a field raises `Unread`:
 the caller says "not read", never "nothing waits". The answer stays ten minutes in this process and never on disk; `read_at` says how old it is."""
 
@@ -10,6 +10,7 @@ import json
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 KEEP_SECONDS = 600
 TIMEOUT = 30
@@ -22,6 +23,14 @@ QUERY = """query($q: String!, $n: Int!, $after: String) { search(query: $q, type
   issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { url number title
     repository { nameWithOwner } reviewDecision mergeable mergeStateStatus isDraft createdAt mergedAt
     reviews(first: 1) { totalCount } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }"""
+#: What a badge reads of a person's own pull request, and of one they reviewed (sd:15873). The second one names whom each
+#: request asked: a login that is not the person's own ends in `_reviewed`, and no caller sees it.
+_DEED = """query($q: String!, $n: Int!, $after: String%s) { search(query: $q, type: ISSUE, first: $n, after: $after) {
+  issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { repository { nameWithOwner } %s } } } }"""
+OWN = _DEED % ("", "title body additions deletions commits(last: 100) { totalCount nodes { commit { statusCheckRollup { state } } } }")
+REVIEWED = _DEED % (", $who: String!", """reviews(first: 100, author: $who) { nodes { submittedAt } }
+    timelineItems(last: 100, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent {
+      createdAt requestedReviewer { ... on User { login } } } } }""")
 #: One entry per feature, `(searches, at, rows, moment)`: another set of searches drops what the last one held, so a person who
 #: left the roster is gone from memory at the next read.
 _KEPT: dict[str, tuple] = {}
@@ -49,8 +58,8 @@ def _ask(*fields: str) -> dict:
     return answer["data"]
 
 
-def _page(search: str, after: str | None) -> dict:
-    data = _ask("-f", f"query={QUERY}", "-f", f"q={search}", "-F", f"n={PAGE}", *(["-f", f"after={after}"] if after else []))
+def _page(search: str, after: str | None, shape: str, size: int, who: str) -> dict:
+    data = _ask("-f", f"query={shape}", "-f", f"q={search}", "-F", f"n={size}", *(["-f", f"after={after}"] if after else []), *(["-f", f"who={who}"] if who else []))
     try:
         found = data["search"]
         whole = (type(found["issueCount"]) is int and isinstance(found["nodes"], list)
@@ -72,12 +81,12 @@ def _pull(node) -> dict:
     return node
 
 
-def search(query: str) -> list[dict]:
-    """Every pull request `query` finds."""
+def search(query: str, shape: str = QUERY, make=_pull, size: int = PAGE, who: str = "") -> list[dict]:
+    """Every pull request `query` finds, each as `make` reads its node."""
     rows, after = [], None
     while True:
-        found = _page(query, after)
-        rows += [_pull(node) for node in found["nodes"]]
+        found = _page(query, after, shape, size, who)
+        rows += [make(node) for node in found["nodes"]]
         if max(found["issueCount"], len(rows)) > MOST:
             raise Unread(f"the forge cut the answer short: {found['issueCount']} pull requests")
         after = found["pageInfo"].get("endCursor")
@@ -111,6 +120,52 @@ def read(feature: str, searches: dict) -> dict:
             return dict(zip(searches, pool.map(search, searches.values())))
 
     return _kept(feature, tuple(sorted(searches.items())), make)
+
+
+def _own(node) -> dict:
+    try:
+        states = [(each["commit"]["statusCheckRollup"] or {}).get("state") for each in node["commits"]["nodes"]]
+        if not (all(isinstance(each, str) for each in (node["title"], node["body"], node["repository"]["nameWithOwner"]))
+                and all(type(each) is int for each in (node["additions"], node["deletions"], node["commits"]["totalCount"]))
+                and all(each is None or isinstance(each, str) for each in states)):
+            raise TypeError("a field of another type")
+    except (KeyError, TypeError, AttributeError):
+        raise Unread("the forge's answer lacks a field") from None
+    return node
+
+
+def _reviewed(node, who: str) -> dict:
+    """The moments `who` was asked for a review and gave one; every other person's request ends here."""
+    from sd_db import pr_attention
+
+    try:
+        asked = [each["createdAt"] for each in node["timelineItems"]["nodes"] if ((each["requestedReviewer"] or {}).get("login") or "").lower() == who.lower()]
+        given = [each["submittedAt"] for each in node["reviews"]["nodes"]]
+        if not all(pr_attention._moment(each) for each in asked + given) or not isinstance(node["repository"]["nameWithOwner"], str):
+            raise TypeError("a moment that does not read")
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise Unread("the forge's answer lacks a field") from None
+    return {"repository": node["repository"], **{key: [datetime.fromisoformat(each) for each in some] for key, some in (("asked", asked), ("given", given))}}
+
+
+def deeds(own: dict, reviewed: dict) -> tuple[dict, dict]:
+    """`{login: pull requests}` of what each person merged, and of what they reviewed with the moments of it."""
+    def make():
+        me = ""
+        if reviewed:
+            try:
+                me = _ask("-f", "query=query { viewer { login } }")["viewer"]["login"]
+            except (KeyError, TypeError):
+                raise Unread("the forge did not say who you are") from None
+
+        def reviews(login):
+            who = me if login == "@me" else login
+            return search(reviewed[login], REVIEWED, lambda node: _reviewed(node, who), 25, who)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return (dict(zip(own, pool.map(lambda login: search(own[login], OWN, _own, 25), own))), dict(zip(reviewed, pool.map(reviews, reviewed))))
+
+    return _kept("badges", (tuple(own.items()), tuple(reviewed.items())), make)
 
 
 def knows(pulls: list[dict], logins: list[str]) -> dict[str, str]:

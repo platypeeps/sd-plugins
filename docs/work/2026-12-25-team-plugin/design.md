@@ -588,6 +588,19 @@ Each slice needs the core as the large merge leaves it. Each has its own switch 
 
 The solo change is not a slice. The gate that answers the operator first is part of slice 1, and the manifest's description with it.
 
+### As built (slices 1, 3 and 4)
+
+Where the code differs from this page, the code is right:
+
+- **The log has no watermark.** The pack never prunes notes, so the Decisions view reads them again at each open. It holds the newest 200 of a repository.
+- **A page goes out one drain at a time.** Each Notion page is one request in the pack's queue, from this repository's checkout, and its drain ends before the next page is queued.
+- **Comments are read before the write.** The press reads a page's comments first, so a page it cannot read stays as it is.
+  An unchanged page stays pressable, because its comments may be new.
+- **The suggestion is bounded.** It takes the first 10 pulls of the view and 10 paths of each. Past that a row names nobody.
+- **The review badge needs a team area.** With the operator alone, no pull of another person is read.
+- **The badges are those of the last whole week**, Monday to Sunday, as in the recap.
+- **The measurement's figure is not stored.** The recap's text holds the oldest waiting review. Its watermark does not.
+
 ## Acceptance criteria
 
 - [ ] `make check` exits 0, with each `tests/test_team_*.py` run.
