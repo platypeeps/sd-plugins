@@ -114,7 +114,7 @@ def meetings(joined: dict[str, list[dict]], slugs, drafts) -> list[dict]:
 
     def meeting(kind, who, pull, about="", key=None):
         return {"id": f"{kind}:{key or pull['url']}", "kind": kind, "who": who["login"] if who else "a teammate", "title": line(pull["title"]), "url": pull["url"],
-                "about": about, "draft": bool(kind in ("ticket", "waits", "repository") and who and found.get((who["login"], "on")) and drafts(who))}
+                "about": about, "draft": kind == "waits" and drafts(who)}
 
     def order(rows):
         return sorted(rows, key=lambda pull: (pull["createdAt"], pull["url"]))

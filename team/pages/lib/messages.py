@@ -144,7 +144,9 @@ def _digest(connection, now, people, slugs, alone) -> dict:
     from sd_db import pr_attention, reads
 
     asked = {(who["login"], why): query.replace("@me", who["login"]) + scope(slugs)
-             for who in people for why, query in pr_attention.SEARCHES}
+             for who in people for why, query in pr_attention.SEARCHES
+             # A text to another person asks for a look and checks on nothing: what they wrote themselves is not read (sd:16162).
+             if who["login"] == optin.ME or why != "author"}
     # With a team area set and no repository in one, a search would be narrowed to nothing: it is not made.
     found = forge_read.read("digest", asked) if alone or slugs else {}
     lists: dict[str, list] = {who["login"]: [] for who in people}
@@ -166,9 +168,9 @@ def _digest(connection, now, people, slugs, alone) -> dict:
     period = now.date().isoformat()
     entries = []
     for who in people[1:]:
-        rows = [f"- {row['what']}: {row['why']}, open since {row['since']}\n  {row['url']}" for row in lists[who["login"]]]
+        rows = [f"- {row['what']}\n  {row['url']}" for row in lists[who["login"]]]
         entries.append(_entry(connection, who["login"], f"team:digest:{who['login']}:{period}", who["slack"],
-                              capped(f"Waiting on you, {period}:", rows) if rows else "",
+                              capped("When you have a moment, these could use your eyes:", rows) if rows else "",
                               "nothing waits on them" if not rows else "" if who["slack"] else "their roster line has no slack id"))
     return {"period": period, "rows": lists.get(optin.ME, []) + questions, "entries": entries}
 

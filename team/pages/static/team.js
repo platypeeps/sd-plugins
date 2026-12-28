@@ -66,7 +66,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
     $('pick').hidden = !handoff || !d || d.state === 'off';
     $('out').hidden = !list.length && !(handoff && text) && !(handoff && d && d.ticket);
     $('out').className = alone ? 'one' : '';
-    $('out-h').textContent = SHEET && SHEET.feature === 'digest' ? `What waits on ${SHEET.id}` : pages ? 'Notion pages' : VIEW === 'cheers' && list.length
+    $('out-h').textContent = SHEET && SHEET.feature === 'digest' ? `A word to ${SHEET.id}` : pages ? 'Notion pages' : VIEW === 'cheers' && list.length
       ? `${person(list[0])} ${list[0].id.split(':')[1] === 'handoff' ? 'finished what you handed over' : 'reviewed your change'}` : 'Messages';
     put($('ticket'), handoff && d && d.ticket ? html`<p>Ticket: ${d.ticket.url ? html`<a class="ext" href="${d.ticket.url}" target="_blank" rel="noopener noreferrer">${d.ticket.name}</a>` : d.ticket.name}${d.ticket.why ? `: ${d.ticket.why}.` : ''}</p>` : html``);
     $('edit').hidden = !(handoff && d && d.item);

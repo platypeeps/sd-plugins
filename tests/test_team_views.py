@@ -130,6 +130,17 @@ class WorthAWord(ViewCase):
         self.team(roster=ROSTER.replace(" slack=U00000001", ""))
         self.assertFalse(self.view("word")["cards"][0]["draft"])
 
+    def test_a_shared_ticket_or_repository_offers_the_change_and_no_draft(self):
+        """The digest does not speak of either, even where one to that person is open."""
+        self.team()
+        asked = pull(1, "Another asks Ana")
+        for mine, hers, kind in (("APP-7 mine", "APP-7 hers", "ticket"), ("Mine", "Hers", "repository")):
+            self.forge(by_me=[pull(2, mine)], by_ana=[pull(3, hers)], on_ana=[asked])
+            forge_read._KEPT.clear()
+            with self.subTest(kind=kind):
+                self.assertEqual([(each["kind"], each["who"], each["draft"]) for each in self.view("word")["cards"]], [(kind, ANA, False)])
+                self.assertEqual({each["id"]: each["state"] for each in self.view("digest?job=1")["entries"]}[ANA], "open")
+
     def test_nobody_is_asked_for_when_the_operator_is_alone_or_the_roster_does_not_read(self):
         self.team()
         self.set("team.areas", None)
@@ -325,12 +336,14 @@ class TheViews(ScriptCase):
             self.assertEqual("in anyone&#39;s way" in page or "in anyone's way" in page, not doc["reason"] and not doc["alone"])
 
     def test_the_draft_for_one_person_shows_its_text_and_sends_that_one_alone(self):
-        out = self.run_page("await view('word'); R.page = ELS.page.html; await hit('page', { sheet: 'digest', of: '" + ANA + "' }); R.msgs = ELS.msgs.html; R.acts = ELS.acts.html; await press('draft');",
+        out = self.run_page("await view('word'); R.page = ELS.page.html; await hit('page', { sheet: 'digest', of: '" + ANA + "' }); R.msgs = ELS.msgs.html; R.head = ELS['out-h'].textContent; R.acts = ELS.acts.html; await press('draft');",
                             word(card(1, "waits", draft=True), card(2)),
                             "if (path === '/api/team/digest?job=1') return [200, " + json.dumps(document([entry(ANA), entry(BO)])) + "];"
                             " if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { state: 'done', lines: ['drafted'] }];")
         self.assertIn(f"Message {ANA}", out["R"]["page"])
         self.assertIn("Open the change", out["R"]["page"])
+        self.assertEqual(out["R"]["page"].count("/pull/2"), 1, "a card with no draft holds its link once")
+        self.assertEqual(out["R"]["head"], f"A word to {ANA}")
         self.assertEqual((out["R"]["msgs"].count("<li>"), "to the Slack member U00000001" in out["R"]["msgs"]), (1, True))
         self.assertNotIn('data-mode="send"', out["R"]["acts"])
         self.assertEqual([post[1] for post in out["posts"]], [{"feature": "digest", "mode": "draft", "key": "k" * 64, "ids": [ANA]}])

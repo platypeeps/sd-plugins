@@ -200,8 +200,10 @@ from `sd_dashboard`.
   - Worth a word (`digest`, `load`, `wall`): three cards at most, only
     where your open work meets another person's: a review or an answer
     waits, or two open changes name one ticket or change one repository.
-    "Not today" hides a card until tomorrow, in your browser. `digest`
-    adds the Slack draft to that person.
+    "Not today" hides a card until tomorrow, in your browser. Where
+    your change waits on a person, `digest` adds a Slack draft: the
+    reviews and mentions that ask for them, with no age and nothing of
+    their own work.
   - Cheers (`kudos`, `badges`): one thanks at a time, in your own words,
     and last week's badges as stickers: green at the first try, a fix
     with its failing test, net lines deleted, and with a team, a review
