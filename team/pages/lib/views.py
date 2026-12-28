@@ -22,12 +22,14 @@ def _shared(connection) -> bool:
 
 def week(connection) -> dict:
     landed, quest = (messages.build(connection, feature) for feature in ("wins", "quest"))
-    if landed["state"] == quest["state"] == "off":
-        return _off("wins", "quest")
-    lead, shared = quest if landed["state"] == "off" else landed, _shared(connection)
+    shared, wall = _shared(connection), optin.on(connection, "wall")
+    if landed["state"] == quest["state"] == "off" and not wall:
+        return _off("wins", "quest", "wall")
+    # The wall alone is read at its own button: here its settings say what it can hold.
+    lead = next((each for each in (landed, quest) if each["state"] != "off"), None) or messages.reach(connection, optin.repositories(connection, "wall"), not shared)
     return {"state": lead["state"], "reason": lead["reason"], "patches": landed.get("patches"), "alone": not shared,
             "quest": None if quest["state"] == "off" else {"parts": quest.get("parts"), "reason": quest["reason"]},
-            "publish": shared and optin.on(connection, "wall") and bool(optin.page(connection)),
+            "publish": shared and wall and bool(optin.page(connection)),
             "word": shared and any(optin.on(connection, feature) for feature in WORD)}
 
 
@@ -56,7 +58,7 @@ def cheers(connection) -> dict:
     if not held:
         return _off("kudos", "badges")
     down = all(each["state"] == "down" for each in held)
-    nameless = [{"what": row["what"], "url": row["url"]} for row in thanks["rows"][:1]]
+    nameless = [{"what": row["what"], "url": row["url"]} for row in thanks["rows"]]
     return {"state": "down" if down else "read", "reason": held[0]["reason"] if down else "",
             "thanks": None if thanks["state"] == "off" else {**{key: value for key, value in thanks.items() if key not in ("rows", "period")}, "nameless": nameless},
             "stickers": None if badges["state"] == "off" else {"state": badges["state"], "reason": badges["reason"], "kinds": badges.get("stickers", [])}}

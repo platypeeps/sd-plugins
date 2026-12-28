@@ -113,12 +113,13 @@ With it set and no roster line, the team's repositories are read, and the operat
 The page shows what the team made and where a short word helps. It is not there to check on a person.
 
 - *This week* is a quilt: one patch for each change that landed since Monday, 72 to a picture, and the next change starts a new picture.
-  `wins` feeds the patches and `quest` the band under them. `wall` keeps its Notion copy, at a quiet button.
+  `wins` feeds the patches and `quest` the band under them. `wall` keeps its Notion copy, at a quiet button that needs neither of them.
 - *Worth a word* holds three cards at most, only where the operator's open work meets another person's: a review or an answer waits,
   or two open changes name the same ticket, else the same repository. `load` and `digest` feed the first kind, `wall` the second.
   The same files would need one more query for each pull, so they are not read. The digest's message to one person is on the card of a change that waits on them.
+  A change that waits on two people is a card for each.
   Every other card opens the change: the message does not speak of a shared ticket.
-- *Cheers* shows one thanks at a time from `kudos`, and last week's `badges` as stickers that say who at a press.
+- *Cheers* shows one thanks at a time from `kudos`, the named ones and then the reviews with no name, and last week's `badges` as stickers that say who at a press.
 - *Decisions*, *Weekly recap*, *Write a handoff* and *Skills and plugins* are small links under each view.
 
 No answer of the three views holds an age, a count or a rank of a person. A star and "Not today" stay in the browser, and the page says so.
@@ -157,6 +158,7 @@ What holds the rule:
 
 - `team/bin/sd-team` has two verbs, `digest` and `recap` (manifest `bin`, as `research/sd-plugin.json:7`).
   Each builds the texts and tells the operator that they wait. Neither drafts, sends or queues.
+  `digest` counts the people whose card on Worth a word offers a message, from the read of that view: the page opens no other message (sd-plugins sd:16162).
 - That one message goes to the operator alone, by `notify_operator` (pack `lib/sd_pack/sd_notify.py:77`). It holds counts and ages, and no title.
 - The page has three writes: Draft, Send and Publish. Each is a journal command, so each press leaves a row with its principal
   (pack `dashboard/sd_dashboard/command_journal.py:67`).

@@ -93,7 +93,8 @@ def meetings(joined: dict[str, list[dict]], slugs, drafts) -> list[dict]:
     """Where the operator's open work meets another person's, the most pressing kind first. `joined` holds the people of
     `digest`, `load` and `wall`, nobody for one that is off; `drafts(who)` says whether a draft to that person is open.
 
-    Each pull request is in one meeting at most, and none says how long it waits: that is no reason to talk."""
+    Each pull request is in one kind of meeting at most, and in one meeting but for the operator's own that waits on several
+    people: each of them has one. None says how long it waits: that is no reason to talk."""
     from sd_db import pr_attention
 
     people = {who["login"]: who for each in joined.values() for who in each}
@@ -131,16 +132,17 @@ def meetings(joined: dict[str, list[dict]], slugs, drafts) -> list[dict]:
         shared = [(own, other, _tickets(own)[key]) for own in order(mine.values()) for other in order(others.values()) for key in sorted(_tickets(own).keys() & _tickets(other))]
         kinds.append([meeting("ticket", first(by.get(other["url"])), other, ticket, f"{own['url']} {other['url']}") for own, other, ticket in shared])
     if joined["digest"] or joined["load"]:
-        kinds.append([meeting("waits", who, pull) for pull in order(mine.values()) if not pull["isDraft"] and (who := first(on.get(pull["url"])))])
+        kinds.append([meeting("waits", who, pull, key=f"{pull['url']} {who['login']}") for pull in order(mine.values()) if not pull["isDraft"] for who in on.get(pull["url"], ())])
     ranked = [each for some in zip_longest(*kinds) for each in some if each]
     if joined["wall"]:
         # One repository says little, so it comes last, and with a name alone: the read does not tell a bot from a person.
         ranked += [meeting("repository", first(by[url]), pull, slug(pull)) for url, pull in sorted(others.items())
                    if by.get(url) and slug(pull).lower() in {slug(own).lower() for own in mine.values()}]
-    kept, used = [], set()
+    kept, used, taken = [], set(), {}
     for each in ranked:
-        pair = (each["who"], each["about"]) if each["kind"] == "repository" else each["url"]
-        if pair not in used and each["url"] not in used:
-            used |= {pair, each["url"]}
+        one = (each["who"], each["about"]) if each["kind"] == "repository" else each["id"]
+        if one not in used and (each["url"] not in taken or taken[each["url"]] == each["kind"] == "waits"):
+            used.add(one)
+            taken[each["url"]] = each["kind"]
             kept.append(each)
     return kept[:MEETINGS]

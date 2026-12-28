@@ -2,7 +2,8 @@
 """sd-team digest | recap: build the team page's messages and tell the operator, once a day or week, that they wait.
 
 For a job (sd:15871). It drafts nothing, sends nothing to anyone else and starts no model: the operator presses on /team.
-What it tells holds counts and no title. Exit 1 when a read or the notice failed: nothing said is not nothing waits."""
+What it tells holds counts and no title. A digest counts the people whose card of Worth a word offers a message, not each
+message that could be built: the page opens no other. Exit 1 when a read or the notice failed: nothing said is not nothing waits."""
 
 import json
 import subprocess
@@ -29,16 +30,18 @@ def main(argv):
         print("usage: sd-team digest | recap", file=sys.stderr)
         return 2
     verb = argv[0]
-    found = [read(feature) for feature in (("digest", "kudos") if verb == "digest" else ("recap",))]
-    held = [document for document in found if document and document["state"] != "off"]
-    rows, waits = (sum(numbers) for numbers in (
-        [len(document["rows"]) for document in held],
-        [sum(entry["state"] == "open" for entry in document["entries"]) for document in held]))
-    failed = None in found or any(document["state"] == "partial" for document in held)
+    found = {feature: read(feature) for feature in (("digest", "kudos") if verb == "digest" else ("recap",))}
+    held = {feature: document for feature, document in found.items() if document and document["state"] != "off"}
+    rows = sum(len(document["rows"]) for document in held.values())
+    waits = sum(entry["state"] == "open" for feature, document in held.items() if feature != "digest" for entry in document["entries"])
+    if "digest" in held:
+        found["word"] = read("word")
+        waits += len({card["who"] for card in (found["word"] or {"cards": []})["cards"] if card["draft"]})
+    failed = any(document is None or document["state"] == "partial" for document in found.values())
     if not rows and not waits:
         print(f"sd-team: {verb}: " + ("not all was read" if failed else "nothing waits"))
         return int(failed)
-    period = next(document["period"] for document in held)
+    period = next(document["period"] for document in held.values())
     if failed:
         body = f"Not all was read: look on /team. {count(waits, 'message')} {'waits' if waits == 1 else 'wait'} for your press there."
     else:

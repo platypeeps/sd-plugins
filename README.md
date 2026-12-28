@@ -201,9 +201,9 @@ from `sd_dashboard`.
     where your open work meets another person's: a review or an answer
     waits, or two open changes name one ticket or change one repository.
     "Not today" hides a card until tomorrow, in your browser. Where
-    your change waits on a person, `digest` adds a Slack draft: the
-    reviews and mentions that ask for them, with no age and nothing of
-    their own work.
+    your change waits on a person, `digest` adds a Slack draft, on a
+    card for each of them: the reviews and mentions that ask for them,
+    with no age and nothing of their own work.
   - Cheers (`kudos`, `badges`): one thanks at a time, in your own words,
     and last week's badges as stickers: green at the first try, a fix
     with its failing test, net lines deleted, and with a team, a review
@@ -256,8 +256,9 @@ from `sd_dashboard`.
     first reads the comments on its page. Each becomes one question on
     Decide, with no author.
   - `sd-team digest` and `sd-team recap` are for a daily and a Monday
-    job: each tells you once that messages wait. No command and no job
-    drafts or sends.
+    job: each tells you once that messages wait. `digest` counts the
+    people whose card on Worth a word offers a message, and the thanks.
+    No command and no job drafts or sends.
   - For one contributor, `sd config set team.features
     wins,recap,badges,quest` is the whole setup. The recap also holds
     the badges and the quest's bar when those two are on.

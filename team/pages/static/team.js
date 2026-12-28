@@ -40,6 +40,9 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   // ---------- The message a press takes ----------
   const outDoc = () => (SHEET ? SHEET.doc : VIEW === 'cheers' ? DOC && DOC.thanks : VIEWS.includes(VIEW) ? null : DOC);
   const feature = () => (SHEET ? SHEET.feature : VIEW === 'cheers' ? 'kudos' : VIEW);
+  // Cheers goes through the named thanks, then the reviews with no name, one at a time.
+  const turn = () => { const t = DOC && DOC.thanks, all = t ? t.entries.length + t.nameless.length : 0, at = all ? NTH % all : 0; return { all, at, nameless: t && t.nameless[at - t.entries.length] }; };
+  const another = () => html`<button class="btn bare" type="button" data-next${busy || STALE ? html` disabled` : ''}>Show another</button>`;
   const single = () => !!SHEET || VIEW === 'cheers';
   // A decision page that holds its text already is still pressed, for the comments on it.
   const open = e => e.state === 'open' || e.state === 'unknown' || (feature() === 'decisions' && e.state === 'published');
@@ -47,7 +50,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
     const all = (outDoc() || {}).entries || [];
     if (SHEET) return all.filter(e => e.id === SHEET.id);
     if (VIEW !== 'cheers' || !all.length) return all;
-    return [[...all.filter(open), ...all.filter(e => !open(e))][NTH % all.length]];
+    return turn().nameless ? [] : [[...all.filter(open), ...all.filter(e => !open(e))][turn().at]];
   }
   // A tick belongs to the message as it was shown: another text, state or attempt (the mark's `at`) starts from its default.
   const tick = e => `${VIEW}|${item()}|${e.id}|${e.state}|${e.was && e.was.at}|${e.to}|${e.text}`;
@@ -79,7 +82,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
     const some = list.some(open), button = (mode, label, quiet) => html`<button class="btn${quiet ? ' quiet' : ''}" type="button" data-mode="${mode}"${hold || !chosen(mode).length ? off : ''}>${label}</button>`;
     put($('acts'), html`${!some ? '' : pages ? button('publish', 'Publish to Notion')
       : VIEW === 'cheers' ? html`${button(d.gives ? 'send' : 'draft', `Thank ${person(list[0])}`)}<p class="why">${d.gives ? `Gives ${list[0].points} points${d.giving && d.giving.left !== null ? `. You have ${d.giving.left} left this month` : ''}.` : 'Saves a Slack draft. You send it there.'}</p>`
-      : html`${button('draft', alone ? 'Save Slack draft' : 'Save Slack drafts', true)}${d.send ? button('send', 'Send now') : ''}`}${SHEET ? html`<button class="btn bare" type="button" data-close${busy ? off : ''}>Close</button>` : ''}${VIEW === 'cheers' && d && d.entries.length > 1 ? html`<button class="btn bare" type="button" data-next${hold ? off : ''}>Show another</button>` : ''}`);
+      : html`${button('draft', alone ? 'Save Slack draft' : 'Save Slack drafts', true)}${d.send ? button('send', 'Send now') : ''}`}${SHEET ? html`<button class="btn bare" type="button" data-close${busy ? off : ''}>Close</button>` : ''}${VIEW === 'cheers' && list.length && turn().all > 1 ? another() : ''}`);
     put($('out-tally'), html`${some && !alone ? `${chosen('send').length} of ${list.filter(open).length} ticked` : ''}`);
   }
 
@@ -113,10 +116,11 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
       said: html`<p>${done === q.parts.length ? 'Quest done: every part of the band is in.' : html`The band is our quest.${next ? html` Next: ${link(next.url, next.what)}.` : ''}${unknown ? ` The state of ${unknown === 1 ? 'one part' : `${unknown} parts`} is not known.` : ''}`}</p>` };
   }
 
+  const publish = () => (DOC.publish ? html`<button type="button" class="btn bare" data-sheet="wall" data-of="wall"${busy ? html` disabled` : ''}>Publish the team wall to Notion</button>` : '');
   function week() {
     if (!DOC) return html`<section aria-busy="true" aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">Reading the week…</h2></div><div class="quilt">${grid(() => GAP)}</div></section>`;
     const q = quest(DOC.quest) || { band: '', said: '' }, patches = DOC.patches, last = patches ? Math.max(0, Math.ceil(patches.length / ALL) - 1) : 0;
-    if (!patches) return html`<section aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">Our quest</h2></div>${q.band}<div class="under">${q.said}</div></section>`;
+    if (!patches) return html`<section aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">${DOC.quest ? 'Our quest' : 'No quilt here yet'}</h2></div>${q.band}<div class="under">${q.said || html`<p class="quiet-text">To sew this week's changes into a quilt, add wins to team.features in the plugin's Settings.${DOC.state === 'unset' ? ` ${DOC.reason}` : ''}</p>`}${publish()}</div></section>`;
     const now = PICTURE < 0 || PICTURE > last ? last : PICTURE, from = now * ALL, here = patches.slice(from, from + ALL), full = here.length === ALL;
     const gone = aside(), x = here[PICKED], stop = x ? PICKED : here.length - 1;
     const patch = (r, c) => { const n = at(r, c), p = here[n]; if (!p) return GAP;
@@ -127,7 +131,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
       <div class="told">${x ? html`<p><b>${x.title}</b><br><span class="quiet-text">Landed ${x.day}, by ${you(x.who)}. ${link(x.url, 'Open the change')}</span></p>${x.who === 'me' ? html`<p class="quiet-text">Yours. Nice one.</p>` : html`<button type="button" class="btn quiet" data-star>${STARRED.has(x.url) ? 'Take the star off' : 'Add a star'}</button><p class="quiet-text">A star stays in this browser.</p>`}`
         : html`<p class="quiet-text">${full ? 'Every patch is in. The next change starts a new picture.' : here.length ? 'Each patch is one change that landed. Pick one to see it.' : 'The first change that lands sews the first patch.'}</p>`}</div>
       ${last ? html`<ul class="whole" aria-label="This week's other pictures">${Array.from({ length: last + 1 }, (_, n) => (n === now ? '' : html`<li><button type="button" data-picture="${String(n)}" aria-label="Open picture ${String(n + 1)}">${small(patches.length - n * ALL)}</button></li>`))}</ul>` : ''}
-      <div class="under">${q.said}${DOC.alone && DOC.state !== 'partial' ? html`<p class="quiet-text">Only your own changes are here. Set a team area in the plugin's Settings to add the team's.</p>` : DOC.state === 'unset' ? html`<p class="quiet-text">${DOC.reason}</p>` : ''}${MEETS && MEETS.some(id => !gone[id]) ? html`<p><a href="#view=word">Your work meets a teammate's this week</a></p>` : ''}${DOC.publish ? html`<button type="button" class="btn bare" data-sheet="wall" data-of="wall"${busy ? html` disabled` : ''}>Publish the team wall to Notion</button>` : ''}</div></section>`;
+      <div class="under">${q.said}${DOC.alone && DOC.state !== 'partial' ? html`<p class="quiet-text">Only your own changes are here. Set a team area in the plugin's Settings to add the team's.</p>` : DOC.state === 'unset' ? html`<p class="quiet-text">${DOC.reason}</p>` : ''}${MEETS && MEETS.some(id => !gone[id]) ? html`<p><a href="#view=word">Your work meets a teammate's this week</a></p>` : ''}${publish()}</div></section>`;
   }
 
   // ---------- Worth a word ----------
@@ -153,21 +157,23 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
     'a fix with its failing test': ['Caught the bug in a test', 'lake', 'M44 30a15 15 0 1 0 .1 0M55 56 71 71'], 'a review answered within the hour': ['Answered within the hour', 'peak-2', 'M28 34H72V62H50L38 72V62H28Z'] };
   function thanks() {
     if (!DOC) return html`<section class="narrow" aria-busy="true"><div class="view-head"><h2>Reading what to cheer…</h2></div></section>`;
-    const t = DOC.thanks, more = t && t.nameless[0];
-    return t && (t.reason || !t.entries.length) ? html`<section class="narrow under">${t.reason ? html`<p class="quiet-text">${t.reason}</p>` : ''}${t.entries.length ? '' : more ? html`<p>${link(more.url, more.what)}</p>` : whole(t) && !t.reason ? html`<p class="quiet-text">Every thanks is said.</p>` : ''}</section>` : html``;
+    const t = DOC.thanks, { all, nameless } = turn();
+    return t && (t.reason || nameless || !all) ? html`<section class="narrow under">${t.reason ? html`<p class="quiet-text">${t.reason}</p>` : ''}${nameless ? html`<p>${link(nameless.url, nameless.what)}</p>${all > 1 ? another() : ''}` : !all && whole(t) && !t.reason ? html`<p class="quiet-text">Every thanks is said.</p>` : ''}</section>` : html``;
   }
   function stickers() {
     const s = DOC && DOC.stickers, by = DOC && DOC.thanks && DOC.thanks.giving ? DOC.thanks.giving.by : [];
     const gave = by.length ? html`<p class="quiet-text">You gave this month: ${by.map(b => `${b.points} points for ${b.value}`).join(', ')}.</p>` : '';
     if (!s) return html`${gave}`;
+    // What was not read, or not whole, is not "no sticker".
+    const unread = s.state !== 'read' ? s : DOC.state === 'partial' ? DOC : null;
     const names = list => { const all = list.map(you); return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0]; };
     return html`${gave}<section class="narrow" aria-labelledby="stickers-h"><h2 id="stickers-h">Last week's stickers</h2>${s.kinds.length ? html`<ul class="stickers">${s.kinds.filter(k => STICKER[k.kind]).map(k => { const [label, fill, d] = STICKER[k.kind], on = SHOWN === k.kind;
       return html`<li><button type="button" class="sticker" data-sticker="${k.kind}" aria-expanded="${String(on)}"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" class="f-thread"/><circle cx="50" cy="50" r="41" class="f-${fill}"/><path d="${d}"/></svg>${label}<span class="names">${on ? `Thanks to ${names(k.who)}` : ''}</span></button></li>`; })}</ul>`
-      : html`<p class="calm">${s.state === 'down' ? `The stickers were not read. ${s.reason}` : 'No sticker last week. The next changes bring the next ones.'}</p>`}${s.kinds.length && s.state === 'partial' ? html`<p class="quiet-text">${s.reason}</p>` : ''}</section>`;
+      : html`<p class="calm">${s.state === 'down' ? `The stickers were not read. ${s.reason}` : unread ? unread.reason : 'No sticker last week. The next changes bring the next ones.'}</p>`}${s.kinds.length && s.state === 'partial' ? html`<p class="quiet-text">${s.reason}</p>` : ''}</section>`;
   }
 
   // ---------- The page ----------
-  const fault = title => html`<section class="fault"><div><h2>${title}</h2><p class="quiet-text">${DOC.reason}${VIEW === 'week' ? ' It is not an empty week.' : ''}</p><button type="button" class="btn quiet" data-again>Read again</button></div></section>`;
+  const fault = title => html`<section class="fault"><div><h2>${title}</h2><p class="quiet-text">${DOC.reason}${VIEW === 'week' ? ' It is not an empty week.' : ''}</p><button type="button" class="btn quiet" data-again>Read again</button>${VIEW === 'week' ? publish() : ''}</div></section>`;
   // A redraw replaces what the focus is on, a refresh in the background too: it goes to the button with the same data.
   function held() {
     const el = document.activeElement;
@@ -275,6 +281,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
     else if (d.undo) { LATER.delete(d.undo); const gone = aside(); delete gone[d.undo]; keep(ASIDE, gone); show(`[data-later="${CSS.escape(d.undo)}"]`); }
     else if (d.sheet) sheet(d.sheet, d.of);
     else if (d.sticker) { SHOWN = SHOWN === d.sticker ? '' : d.sticker; draw(); }
+    else if ('next' in d) { NTH += 1; draw(); }
     else if ('again' in d) reader.load();
   }
   function star() {

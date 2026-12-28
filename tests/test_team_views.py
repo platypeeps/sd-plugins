@@ -86,6 +86,21 @@ class ThisWeek(ViewCase):
         self.set("team.features", ALL.replace("wall,", ""))
         self.assertFalse(self.view("week")["publish"])
 
+    def test_the_wall_alone_holds_its_button_and_no_quilt(self):
+        self.team("wall")
+        self.set("team.notion_page", "f" * 32)
+        found = self.view("week")
+        self.assertEqual((found["state"], found["patches"], found["quest"], found["publish"]), ("read", None, None, True))
+        self.assertEqual(self.gh.searches, [])
+        self.set("team.features", "wall,quest")
+        found = self.view("week")
+        self.assertEqual((found["patches"], found["publish"]), (None, True))
+        self.set("team.areas", None)
+        self.set("team.features", "wall")
+        found = self.view("week")
+        self.assertEqual((found["state"], found["publish"]), ("unset", False))
+        self.assertIn("team.areas", found["reason"])
+
 
 class WorthAWord(ViewCase):
     def test_a_card_stands_where_the_operators_work_meets_another_persons(self):
@@ -129,6 +144,19 @@ class WorthAWord(ViewCase):
         self.assertFalse(self.view("word")["cards"][0]["draft"])
         self.team(roster=ROSTER.replace(" slack=U00000001", ""))
         self.assertFalse(self.view("word")["cards"][0]["draft"])
+
+    def test_a_change_that_waits_on_two_people_is_a_card_for_each(self):
+        self.team()
+        both, one = pull(2, "Waits on both"), pull(3, "Waits on Bo")
+        self.forge(by_me=[both, one], on_ana=[both], on_bo=[both, one])
+        found = self.view("word")["cards"]
+        self.assertEqual([(each["kind"], each["who"], each["title"], each["draft"]) for each in found],
+                         [("waits", ANA, "Waits on both", True), ("waits", BO, "Waits on both", True), ("waits", BO, "Waits on Bo", True)])
+        self.assertEqual(len({each["id"] for each in found}), 3)
+        # A review that asks for something is the operator's turn: nobody is messaged about that change.
+        self.forge(by_me=[{**both, "reviewDecision": "CHANGES_REQUESTED"}], on_ana=[both], on_bo=[both])
+        forge_read._KEPT.clear()
+        self.assertEqual(self.cards(), [("changes", "a teammate", "Waits on both")])
 
     def test_a_shared_ticket_or_repository_offers_the_change_and_no_draft(self):
         """The digest does not speak of either, even where one to that person is open."""
@@ -175,6 +203,14 @@ class Cheers(ViewCase):
         self.gh.broken = SimpleNamespace(returncode=1, stdout="", stderr="gh: HTTP 502")
         forge_read._KEPT.clear()
         self.assertEqual(self.view("cheers")["state"], "down")
+
+    def test_every_review_with_no_name_is_there_to_be_thanked(self):
+        self.team("kudos")
+        by_eve = {"reviews": {"totalCount": 1, "nodes": [{"author": {"__typename": "User", "login": EVE}}]}}
+        self.forge(by_me=[merged(1, **by_eve), merged(2, **by_eve)])
+        found = self.view("cheers")
+        self.assertEqual([each["url"].rsplit("/", 1)[1] for each in found["thanks"]["nameless"]], ["1", "2"])
+        self.assertNotIn(EVE, json.dumps(found))
 
     def test_a_plain_thanks_takes_the_operators_own_words(self):
         self.team("kudos")
@@ -294,6 +330,15 @@ class TheViews(ScriptCase):
             self.assertIn(said, out["R"]["page"])
         self.assertNotIn("A new picture starts", out["R"]["page"])
 
+    def test_the_wall_is_published_without_the_quilt(self):
+        button = "Publish the team wall to Notion"
+        for over, said in (({}, "add wins to team.features"), ({"quest": {"parts": [], "reason": ""}}, "Our quest"), ({"state": "down", "reason": "HTTP 502"}, "The week was not read")):
+            with self.subTest(said=said):
+                page = self.run_page("await view('week'); R.page = ELS.page.html;", week(patches=None, publish=True, **over))["R"]["page"]
+                self.assertIn(button, page)
+                self.assertIn(said, page)
+        self.assertNotIn(button, self.run_page("await view('week'); R.page = ELS.page.html;", week(patches=None))["R"]["page"])
+
     def test_the_quilt_leads_to_a_card_until_it_is_put_aside(self):
         answers = "if (path === '/api/team/word') return [200, " + json.dumps(word(card(1))) + "];"
         out = self.run_page("await view('week'); await flush(); R.page = ELS.page.html; STORE['sd.team.aside'] = JSON.stringify({ 'review:1': new Date().toDateString() }); await view('week'); R.later = ELS.page.html;",
@@ -363,6 +408,31 @@ class TheViews(ScriptCase):
         self.assertIn(f"Thank {ANA}", out["R"]["acts"])
         self.assertIn("example/app#2", out["R"]["two"].replace("&#35;", "#"))
         self.assertEqual(out["posts"][0][1]["ids"], [f"{BO}:example/app#2"])
+
+    def test_another_goes_through_the_named_thanks_and_then_the_others(self):
+        thanks = document([entry(f"{ANA}:example/app#1"), entry(f"{BO}:example/app#2")], feature="kudos", gives=False,
+                          nameless=[{"what": f"A review of example/app#{n}", "url": f"https://github.com/example/app/pull/{n}"} for n in (8, 9)])
+        step = "R.seen.push([ELS.msgs.html.match(/#[12]|example-app-[12]/) || ELS.msgs.html, ELS.page.html, ELS.acts.html, ELS.out.hidden]);"
+        out = self.run_page("await view('cheers'); R.seen = []; " + step + "await hit('acts', { next: '' }); " + step + "await hit('acts', { next: '' }); " + step
+                            + "await hit('page', { next: '' }); " + step + "await hit('page', { next: '' }); " + step, {**word(), "thanks": thanks, "stickers": None})
+        seen = out["R"]["seen"]
+        self.assertEqual([hidden for *_, hidden in seen], [False, False, True, True, False])
+        self.assertEqual([re.findall(r"/pull/(\d)", page) for _, page, _, _ in seen], [[], [], ["8"], ["9"], []])
+        # One "Show another" at a time, where the thanks is.
+        self.assertEqual([(page.count("data-next"), acts.count("data-next")) for _, page, acts, _ in seen], [(0, 1), (0, 1), (1, 0), (1, 0), (0, 1)])
+        self.assertNotRegex(" ".join(page for _, page, _, _ in seen), r"\d of \d")
+        only = {**thanks, "entries": [], "nameless": thanks["nameless"][:1]}
+        self.assertNotIn("data-next", self.run_page("await view('cheers'); R.page = ELS.page.html;", {**word(), "thanks": only, "stickers": None})["R"]["page"])
+
+    def test_stickers_that_were_not_read_whole_are_not_no_stickers(self):
+        none = {"state": "read", "reason": "", "kinds": []}
+        for doc, stickers, said in (({}, {**none, "state": "down", "reason": "HTTP 502"}, "HTTP 502"), ({}, {**none, "state": "partial", "reason": "line 4"}, "line 4"),
+                                    ({}, {**none, "state": "unset", "reason": "No repository"}, "No repository"), ({"state": "partial", "reason": "not read again"}, none, "not read again"),
+                                    ({}, none, "No sticker last week")):
+            with self.subTest(said=said):
+                page = self.run_page("await view('cheers'); R.page = ELS.stickers.html;", {**word(**doc), "thanks": None, "stickers": stickers})["R"]["page"]
+                self.assertIn(said, page)
+                self.assertEqual("No sticker" in page, said == "No sticker last week")
 
     def test_the_policy_of_the_page_meets_no_inline_style(self):
         for name in ("team.html", "static/team.js"):

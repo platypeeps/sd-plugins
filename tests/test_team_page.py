@@ -275,19 +275,31 @@ class TheCommand(unittest.TestCase):
 
     def test_the_command_drafts_sends_and_queues_nothing(self):
         docs = {"digest": document([entry(ANA), entry(BO, "drafted")], rows=[self.ROW] * 2), "kudos": document([entry("x")]),
-                "recap": document([entry("channel")], rows=[self.ROW], period="2026-W36")}
+                "word": {"state": "read", "reason": "", "cards": [{"who": ANA, "draft": True}]}, "recap": document([entry("channel")], rows=[self.ROW], period="2026-W36")}
         done, calls = self.run_command("digest", docs=docs)
         self.assertEqual((done.returncode, calls), (0, [
-            ["plugin", "api", "/api/team/digest?job=1"], ["plugin", "api", "/api/team/kudos?job=1"],
+            ["plugin", "api", "/api/team/digest?job=1"], ["plugin", "api", "/api/team/kudos?job=1"], ["plugin", "api", "/api/team/word?job=1"],
             ["notify", "Team: what waits", "2 things wait on you, 2 messages for your press on /team.", "--key", "team:digest:2026-09-09"]]))
         done, calls = self.run_command("recap", docs=docs)
         self.assertEqual(calls[1:], [["notify", "Team: week 2026-W36", "1 pull request merged, 1 message for your press on /team.", "--key", "team:recap:2026-W36"]])
         self.assertNotIn("secret", json.dumps(calls) + done.stdout)
 
+    def test_the_digest_counts_the_people_whose_card_offers_a_message(self):
+        """An open digest entry of anybody else has no card on the page, so it is not announced."""
+        cards = [{"who": ANA, "draft": True}, {"who": ANA, "draft": True}, {"who": BO, "draft": False}, {"who": "a teammate", "draft": False}]
+        digest = document([entry(ANA), entry(BO), entry("cy-example")])
+        done, calls = self.run_command("digest", docs={"digest": digest, "kudos": document(state="off"), "word": {"state": "read", "reason": "", "cards": cards}})
+        self.assertEqual((done.returncode, calls[-1][2]), (0, "0 things wait on you, 1 message for your press on /team."))
+        done, calls = self.run_command("digest", docs={"digest": digest, "kudos": document(state="off"), "word": {"state": "down", "reason": "HTTP 502", "cards": []}})
+        self.assertEqual((done.returncode, "notify" in [call[0] for call in calls], "HTTP 502" in done.stderr), (1, False, True))
+        self.assertIn("not all was read", done.stdout)
+        # With the digest off no card offers a message, so the cards are not read.
+        self.assertNotIn("/api/team/word?job=1", json.dumps(self.run_command("digest", docs={"digest": document(state="off"), "kudos": document()})[1]))
+
     def test_what_was_not_read_is_no_nothing_waits(self):
         off, down = document(state="off"), document(state="down", reason="gh: HTTP 502")
         for docs, code, said in (({"digest": down, "kudos": off}, 1, "HTTP 502"), ({"kudos": off}, 1, "no answer"), ({"digest": off, "kudos": off}, 0, "nothing waits"),
-                                 ({"digest": document(), "kudos": down}, 1, "not all was read")):
+                                 ({"digest": document(), "kudos": down, "word": {"state": "read", "reason": "", "cards": []}}, 1, "not all was read")):
             with self.subTest(said=said):
                 done, calls = self.run_command("digest", docs=docs)
                 self.assertEqual(done.returncode, code)
@@ -304,7 +316,7 @@ class TheCommand(unittest.TestCase):
             for rows, notice in (([], None), ([self.ROW], "Not all was read: look on /team. 0 messages wait for your press there.")):
                 with self.subTest(verb=verb, rows=len(rows)):
                     unread = document(state="partial", reason=reason, rows=rows)
-                    done, calls = self.run_command(verb, docs={verb: unread, "kudos": document(state="partial", reason=reason)})
+                    done, calls = self.run_command(verb, docs={verb: unread, "kudos": document(state="partial", reason=reason), "word": {"state": "partial", "reason": reason, "cards": []}})
                     self.assertEqual((done.returncode, next((call[2] for call in calls if call[0] == "notify"), None)), (1, notice))
                     self.assertIn("line 4", done.stderr)
                     self.assertNotIn("nothing waits", done.stdout)
