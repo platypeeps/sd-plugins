@@ -8,7 +8,7 @@
   the checkout's tools/sweep.py in the background: Gmail drafts only); email is never sent; the Mission portal is never touched.
   Nothing here is sample data.
   Views (places.js, left to right as below; sd:11624 restored them after sd:11195 folded them into three, so the rail
-  lists each again): Overview is the above, the operations panels: Readings, Data sources, Map and Trends; Tasks is hoa.js's table of /api/hoa/page's items, whose rows show the Tasks page's Details (task-details.js, sd:5671); Briefs and Reports each read /api/hoa/<view> (places.py) when shown; Alarms, right of Reports (sd:5622), is hoa.js's alarm ledger (sd:5286). Phone line, right of Votes (sd:9763), reads /api/hoa/phone: rosters, ring order, Edit, Redeploy and Calls. Votes, right of Alarms (pack sd:8050), reads /api/hoa/votes: the board votes; Add vote and a row's Edit post /api/hoa/vote (pack sd:8058). A Briefs row shows its Details in the pane, the Briefs page's own (brief-details.js, sd:5620); a Reports row the Reports page's (report-details.js, sd:5636).
+  lists each again): Overview is the above, the operations panels: Readings, Data sources, Map and Trends; its links open the core pages with the area picked (data-area-pick, places.js), which list its tasks, briefs and reports (sd:16140), and its Tasks lamp opens the most urgent item's Details, the Tasks page's (task-details.js, sd:5671); Alarms is hoa.js's alarm ledger (sd:5286). Phone line, right of Votes (sd:9763), reads /api/hoa/phone: rosters, ring order, Edit, Redeploy and Calls. Votes, right of Alarms (pack sd:8050), reads /api/hoa/votes: the board votes; Add vote and a row's Edit post /api/hoa/vote (pack sd:8058).
 -->
 <html lang="en">
 <head>
@@ -24,8 +24,6 @@
 <link rel="stylesheet" href="/ui/annunciator-strip.css">
 <link rel="stylesheet" href="/ui/hoa/hoa.css">
 <link rel="stylesheet" href="/ui/places.css">
-<link rel="stylesheet" href="/ui/brief-details.css">
-<link rel="stylesheet" href="/ui/report-details.css">
 <link rel="stylesheet" href="/ui/task-details.css">
 </head>
 <body data-page="HOA" data-scope="hoa" data-scope-note="HOA water system" data-place="hoa">
@@ -44,9 +42,10 @@
   <div class="toolbar" id="toolbar" data-shift>
     <div class="place-switch" id="viewswitch" data-label="HOA views"></div>
   </div>
-  <!-- /api/hoa/page draws Overview, Tasks and Alarms, so its read state sits outside every view (sd:11624 review). -->
+  <!-- /api/hoa/page draws Overview and Alarms, so its read state sits outside every view (sd:11624 review). -->
   <div id="state" hidden></div>
   <div id="view-overview" data-place-view="overview" data-label="Overview">
+  <p class="why">Its rows are on the core pages, opened with this area picked: <a href="/tasks" data-area-pick="hoa">Tasks</a>, <a href="/decide#view=ideas" data-area-pick="hoa">Ideas</a>, <a href="/decide#view=followups" data-area-pick="hoa">Followups</a>, <a href="/briefs?range=all" data-area-pick="hoa">Briefs</a>, <a href="/jobs#view=reports" data-area-pick="hoa">Reports</a> and <a href="/issues" data-area-pick="hoa">Tickets</a>.</p>
   <h2 class="sr">Readings</h2>
   <annunciator-strip><ul class="annunciator" id="annunciator" aria-label="Water annunciator"></ul></annunciator-strip>
 
@@ -89,22 +88,6 @@
 
   </div>
 
-  <section class="place-view" id="view-tasks" data-place-view="tasks" data-label="Tasks" aria-labelledby="tasks-h" hidden>
-    <div class="sec-head"><div><h2 id="tasks-h">Tasks</h2><p>Every open item of the hoa checkout, and items tagged hoa (sd task edit N --area hoa), ranked by urgency: overdue, due within a week, the rest; All adds those done this week. Done closes one; Draft email saves a Gmail draft; you send it.</p></div></div>
-    <div class="filters toolbar-2" id="ob-toolbar"><div class="vseg" id="ob-show" role="group" aria-label="Tasks shown"></div><div id="ob-kinds"></div></div>
-    <table class="ledger" id="ob-table" aria-labelledby="tasks-h" data-toolbar="ob-toolbar">
-      <thead id="ob-head"></thead>
-      <tbody id="ob-body"></tbody>
-    </table>
-  </section>
-  <section class="place-view" id="view-briefs" data-place-view="briefs" data-label="Briefs" data-api="/api/hoa/briefs" aria-labelledby="briefs-h" hidden>
-    <div class="sec-head"><div><h2 id="briefs-h">Briefs</h2><p>Briefs filed under the hoa checkout, or whose series names a job of the hoa report family.</p></div><p class="tally" id="briefs-tally"></p></div>
-    <div id="briefs-rows"></div>
-  </section>
-  <section class="place-view" id="view-reports" data-place-view="reports" data-label="Reports" data-api="/api/hoa/reports" aria-labelledby="reports-h" hidden>
-    <div class="sec-head"><div><h2 id="reports-h">Reports</h2><p>Reports of the jobs in the hoa report family (<code>dashboard.report_families</code> on Settings), from the newest 200.</p></div><p class="tally" id="reports-tally"></p></div>
-    <div id="reports-rows"></div>
-  </section>
   <section class="place-view" id="view-alarms" data-place-view="alarms" data-label="Alarms" aria-labelledby="al-h" hidden>
     <div class="sec-head"><div><h2 id="al-h">Alarm events</h2><p>From <code>alarm-events.csv</code>, the last 30 days, newest first.</p></div><div class="tools" id="al-tools"></div></div>
     <!-- pack sd:7084: Open | Acknowledged | All leads the filter row, then the table's filters; Acknowledge all is the head's. -->
@@ -129,8 +112,6 @@
 <script src="/ui/sections.js"></script>
 <script src="/ui/read.js"></script>
 <script src="/ui/commands.js"></script>
-<script src="/ui/brief-details.js"></script>
-<script src="/ui/report-details.js"></script>
 <script src="/ui/task-details.js"></script>
 <script src="/ui/hoa/hoa.js"></script>
 <script src="/ui/places.js"></script>

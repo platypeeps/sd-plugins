@@ -1,6 +1,6 @@
 """Mezmo (sd:15772), at /mezmo: the operator's day job, the area `mezmo`, of type work (sd:16133).
 
-Overview, Tasks, Briefs and Reports are that realm's, from the core's `/api/place/mezmo/<view>`. The
+Overview is that realm's, from the core's `/api/place/mezmo/overview`; its links open the core pages with the area picked. The
 operator's pull requests with no ticket are GitHub's: its No ticket filter reads this plugin's `owners` and
 `exempt_repos` (sd:16099).
 

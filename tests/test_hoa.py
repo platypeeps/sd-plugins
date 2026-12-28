@@ -405,12 +405,12 @@ class TheDocument(Fixture):
 class TheViews(unittest.TestCase):
     """sd:11624: sd:11195 folded HOA's seven views into Now, Operations and Board; the operator wants the sub menus
     back. The rail lists HOA's views, so each is a view again: Overview holds the operations panels (Readings, Data
-    sources, Map, Trends), and Tasks, Briefs, Reports, Alarms, Votes and Phone line are views of their own."""
+    sources, Map, Trends), and Alarms, Votes and Phone line are views of their own. sd:16140: Tasks, Briefs and Reports
+    are the core pages', which Overview links."""
 
-    HOLDS = {"overview": ["annunciator", "src-table", "map", "trend-list"], "tasks": ["ob-table"], "briefs": ["briefs-rows"],
-             "reports": ["reports-rows"], "alarms": ["al-table"], "votes": ["votes-rows"], "phone": ["phone-rows"]}
+    HOLDS = {"overview": ["annunciator", "src-table", "map", "trend-list"], "alarms": ["al-table"], "votes": ["votes-rows"], "phone": ["phone-rows"]}
 
-    def test_seven_views_and_the_operations_panels_under_overview(self):
+    def test_four_views_and_the_operations_panels_under_overview(self):
         page = (PAGES / "hoa.html").read_text(encoding="utf-8")
         views = re.findall(r'data-place-view="([a-z]+)"', page)
         self.assertEqual(views, list(self.HOLDS))
@@ -422,8 +422,8 @@ class TheViews(unittest.TestCase):
             for el in held:
                 with self.subTest(view=view, el=el):
                     self.assertIn(f'id="{el}"', block)
-        # Review of sd:11624: /api/hoa supplies Overview's, Tasks' and Alarms' rows, so its read state sits outside every
-        # view, before the first; inside Overview, Tasks and Alarms hid the error of the read that drew them.
+        # Review of sd:11624: /api/hoa supplies Overview's and Alarms' rows, so its read state sits outside every
+        # view, before the first; inside Overview, Alarms hid the error of the read that drew them.
         self.assertLess(page.index('id="state"'), page.index('data-place-view="overview"'))
 
 
@@ -435,7 +435,7 @@ class ThePage(Plugged):
         self.assertIn("<title>HOA · system</title>", body)
         self.assertEqual(Refused(body).found, [])
         scripts = re.findall(r'<script src="/ui/([^"?]+)', body)
-        self.assertEqual(scripts, ["theme.js", "markup.js", "annunciator-strip.js", "icons.js", "sections.js", "read.js", "commands.js", "brief-details.js", "report-details.js", "task-details.js", "hoa/hoa.js", "places.js", "shell.js"])
+        self.assertEqual(scripts, ["theme.js", "markup.js", "annunciator-strip.js", "icons.js", "sections.js", "read.js", "commands.js", "task-details.js", "hoa/hoa.js", "places.js", "shell.js"])
         for path in re.findall(r'(?:src|href)="(/ui/[^"]+)"', body):
             self.assertEqual(self.request(path)[0], 200, path)
 
@@ -513,16 +513,6 @@ class TheScript(Fixture):
             ["download.mission", "mission download", "safe", None],
             ["sweep.run", "sweep", "safe", "w"],
         ])
-
-    def test_a_read_in_the_briefs_or_reports_view_leaves_their_details_alone(self):
-        # sd:5620: a Briefs row's Details fill the pane (places.js); Read HOA again then selects no HOA row over them,
-        # and does again once an HOA view shows.
-        out = self.run_page("""const read = () => window.PAGE_COMMANDS.find(p => p.label === 'Read HOA again').run();
-for (const v of ['briefs', 'reports']) { window.shell.view.current = () => v; window.markup.put(ELS.details, mk`<h2>A brief</h2>`); read(); await flush(); R[v] = ELS.details.html; }
-window.shell.view.current = () => 'tasks'; read(); await flush(); R.tasks = ELS.details.html;""")
-        self.assertEqual(hoa_reads(out), ["/api/hoa/page"] * 4)
-        self.assertEqual((out["R"]["briefs"], out["R"]["reports"]), ("<h2>A brief</h2>", "<h2>A brief</h2>"))
-        self.assertNotEqual(out["R"]["tasks"], "<h2>A brief</h2>")
 
     def test_a_readings_refresh_keeps_the_selected_phone_roster(self):
         # sd:11135: a roster is places.js's object, not one the HOA readings put, so a readings refresh in the Phone
@@ -679,57 +669,13 @@ R.back = ELS.legend.html;""", self.tract_doc())
         out = self.run_page("R.legend = ELS.legend.html;")
         self.assertNotIn("HOA-owned", out["R"]["legend"])
 
-    def test_the_tasks_are_ranked_rows_with_their_due_state(self):
-        out = self.run_page("R.ob = ELS['ob-body'].html; R.al = ELS['al-body'].html; R.det = ELS.details.html;")
-        ob = out["R"]["ob"]
-        self.assertEqual(re.findall(r'<tr data-id="(\d+)"', ob), [str(i) for i in (self.late, self.soon, self.later, self.task, self.blocked)])
-        self.assertIn("overdue 5 days", ob)
-        self.assertIn("in 4 days", ob)
-        self.assertRegex(ob, r'g g-warning" aria-label="warning">■')
-        # The first row is selected on the first read and Details shows it.
+    def test_the_most_urgent_task_opens_in_details_on_the_first_read(self):
+        out = self.run_page("R.al = ELS['al-body'].html; R.det = ELS.details.html;")
+        # hoa_screen ranks the items: the first is selected on the first read and Details shows it.
         self.assertIn("Confirm the invoice was paid", out["R"]["det"])
         self.assertIn("2026-09-01 · overdue 5 days", out["R"]["det"])
         self.assertEqual(re.findall(r'<button type="button">([^<]+)</button>', out["R"]["al"]),
                          ["Tank Low Alarm", "A2 VSD Normal", "A2 VSD Alarm", "Generator Running"])
-
-    def test_the_due_cell_is_a_due_date_cell(self):
-        # sd:6185: the Due column carries shell.css's date-cell class, so "overdue 5 days" stays on one line.
-        out = self.run_page("R.ob = ELS['ob-body'].html;")
-        self.assertIn('<td class="detail hide-sm due">overdue 5 days</td>', out["R"]["ob"])
-
-    # sd:4959: the HOA Tasks view is the one table of every open hoa item: the id is its own first column, every column
-    # with data sorts through shell.list, a third click on a header returns to the urgency rank, and Kind narrows the rows.
-    def sort(self, key):
-        return f"ELS['ob-head'].listeners.click[0]({{ target: {{ closest: s => s === 'button[data-sort]' ? {{ dataset: {{ sort: '{key}' }} }} : null }} }}); "
-
-    def test_the_id_is_the_first_column_and_every_data_column_sorts(self):
-        out = self.run_page("R.head = ELS['ob-head'].html;")
-        heads = re.findall(r"<th\b.*?</th>", out["R"]["head"], re.S)
-        self.assertIn('data-sort="item"', heads[0])
-        self.assertIn(">ID<", heads[0])
-        self.assertEqual(re.findall(r'data-sort="(\w+)"', out["R"]["head"]), ["item", "rank", "title", "kind", "due", "status"])
-        self.assertEqual([h for h in heads if "data-sort" not in h], [heads[-1]])
-        self.assertIn("Actions", heads[-1])
-
-    def test_the_id_sorts_by_number_and_a_third_click_returns_to_the_rank(self):
-        doc = self.doc()
-        nine, ten = (dict(doc["items"]["rows"][0], id=n) for n in (9, 10))
-        doc["items"]["rows"] = [ten, nine]
-        ids = "re = () => [...ELS['ob-body'].html.matchAll(/data-id=\"(\\d+)\"/g)].map(m => +m[1]); "
-        out = self.run_page(ids + "R.rank = re(); " + self.sort("item") + "R.up = re(); R.cell = ELS['ob-body'].html; "
-                            + self.sort("item") + "R.down = re(); " + self.sort("item") + "R.back = re(); R.head = ELS['ob-head'].html;", doc)
-        self.assertEqual((out["R"]["rank"], out["R"]["up"], out["R"]["down"], out["R"]["back"]), ([10, 9], [9, 10], [10, 9], [10, 9]))
-        self.assertIn('<td class="id num">sd:9</td>', out["R"]["cell"])
-        self.assertNotIn("aria-sort", out["R"]["head"])
-
-    def test_a_tasks_details_read_that_answers_in_briefs_leaves_their_details_alone(self):
-        # sd:5671: a task's Details reading answers late; once Briefs fills the pane (places.js), it draws nothing there.
-        out = self.run_page(f"""const late = []; const answer = ANSWER;
-ANSWER = (path, body) => path.startsWith('/api/tasks/') ? new Promise(done => late.push(() => done(answer(path, body)))) : answer(path, body);
-ELS['ob-body'].listeners.click[0]({{ target: {{ closest: s => s === 'tr[data-id]' ? {{ dataset: {{ id: '{self.task}' }} }} : null }} }}); await flush();
-window.shell.view.current = () => 'briefs'; window.markup.put(ELS.details, mk`<h2>A brief</h2>`);
-late.forEach(f => f()); await flush(); R.det = ELS.details.html;""")
-        self.assertEqual(out["R"]["det"], "<h2>A brief</h2>")
 
     def test_a_followups_first_action_is_draft_email_and_any_other_kinds_done(self):
         # sd:5671: HOA's Draft followup was a followup's row action; merged into Tasks' Draft email, it stays the first
@@ -738,24 +684,22 @@ late.forEach(f => f()); await flush(); R.det = ELS.details.html;""")
 R.p = [first({self.late}), first({self.task}), first({self.blocked})];""")
         self.assertEqual(out["R"]["p"], ["item.email", "item.status.done", "item.status.done"])
 
-    def test_tasks_show_the_open_items_and_all_adds_the_weeks_done_ones_kept_in_the_url(self):
-        # sd:5752: Open is the default and what the annunciator counts; All adds /api/hoa's items.done, and ?tasks=all keeps it.
+    def test_a_done_task_is_no_open_item_and_keeps_its_undo(self):
+        """sd:5752: the annunciator counts the open items alone; the week's done ones (/api/hoa's items.done) stay objects."""
         settled = self.item("Settle the invoice", kind="task", repo=str(self.hoa), status="done")
-        seg = "ELS['ob-show'].listeners.click[0]({ target: { closest: s => s === '[data-f=\"tasks\"]' ? { dataset: { f: 'tasks', v: 'V' } } : null } }); "
-        rows = "re = () => [...ELS['ob-body'].html.matchAll(/data-id=\"(\\d+)\"/g)].map(m => +m[1]); "
-        out = self.run_page(rows + "R.open = re(); R.seg = ELS['ob-show'].html; R.lamps = ELS.annunciator.html; " + seg.replace("V", "all")
-                            + "R.all = re(); R.det = OBJ.get('%d').type; " % settled + seg.replace("V", "open") + "R.back = re(); R.urls = R0;",
-                            pre="R0 = []; window.shell.url = q => R0.push(String(q)); var R0;")
-        r = out["R"]
-        everything, done = [self.late, self.soon, self.later, self.task, self.blocked], [r["id"] for r in self.doc()["items"]["done"]]
-        self.assertIn(settled, done)
-        self.assertEqual((r["open"], r["all"], r["back"], r["urls"]), (everything, everything + done, everything, ["tasks=all", ""]))
-        self.assertIn('data-f="tasks" data-v="open" aria-pressed="true"', r["seg"])
-        self.assertIn(f'All <span class="n">{len(everything + done)}</span>', r["seg"])
-        self.assertEqual(r["det"], "item", "a done row is a command object, so Undo finds it")
+        self.assertIn(settled, [r["id"] for r in self.doc()["items"]["done"]])
+        r = self.run_page(f"R.type = OBJ.get('{settled}')?.type; R.lamps = ELS.annunciator.html;")["R"]
+        self.assertEqual(r["type"], "item", "a done row is a command object, so Undo finds it")
         self.assertIn("5 open", r["lamps"])
-        out = self.run_page(rows + "R.rows = re();", pre="location.search = '?tasks=all';")
-        self.assertEqual(out["R"]["rows"], everything + done)
+
+    def test_the_tasks_lamp_opens_the_most_urgent_task_and_leaves_the_view(self):
+        """sd:16140: the page has no Tasks view, so the lamp shows the task's Details and moves no view."""
+        r = self.run_page(f"""const shown = [], panes = []; window.shell.view.show = v => {{ shown.push(v); return true; }}; window.shell.openPane = t => panes.push(t);
+document.dispatchEvent(new CustomEvent('shell:open', {{ detail: 'asset:WELL-A2' }}));
+panes.length = 0; ELS.annunciator.listeners.click[0]({{ target: {{ closest: () => ({{ dataset: {{ open: '{self.late}' }} }}) }} }}); await flush();
+R.shown = shown; R.panes = panes; R.det = ELS.details.html; R.cur = window.PAGE_LIST.current();""")["R"]
+        self.assertEqual((r["shown"], r["panes"], r["cur"]), ([], ["tab-details"], str(self.late)))
+        self.assertIn("Confirm the invoice was paid", r["det"])
 
     def test_draft_email_asks_first_and_saves_a_gmail_draft_through_the_draft_email_route(self):
         # sd:5483, sd:5671: Draft email posts the draft-email route with the row's revision, as on Tasks, and asks first.
@@ -771,10 +715,10 @@ shellRun(cmd('item.email'), OBJ.get('{self.late}')); await flush();""", doc)
         self.assertIn('Draft saved · #%d · "Gate quote" · in Gmail Drafts, not sent' % self.late, out["toasts"][-1][0])
         self.assertEqual(out["gets"].count("/api/hoa/page"), 2)
 
-    def test_a_tasks_row_shows_the_tasks_pages_details_in_the_pane(self):
-        # sd:5671: a row is selected in place; Details are the Tasks page's (task-details.js), with HOA's due line and a
+    def test_an_opened_task_shows_the_tasks_pages_details_in_the_pane(self):
+        # sd:5671: a task the lamp or a link opens is selected in place; Details are the Tasks page's (task-details.js), with HOA's due line and a
         # link that opens the task on Tasks.
-        click = f"ELS['ob-body'].listeners.click[0]({{ target: {{ closest: s => s === 'tr[data-id]' ? {{ dataset: {{ id: '{self.task}' }} }} : null }} }}); "
+        click = f"document.dispatchEvent(new CustomEvent('shell:open', {{ detail: '{self.task}' }})); "
         out = self.run_page(click + "await flush(); R.det = ELS.details.html; R.cur = window.PAGE_LIST.current();")
         r = out["R"]
         self.assertEqual(r["cur"], str(self.task))
@@ -790,7 +734,7 @@ shellRun(cmd('item.email'), OBJ.get('{self.late}')); await flush();""", doc)
         self.connection.execute("UPDATE item SET recurrence = 'weekly', recurrence_lead = 30 WHERE id = ?", (self.task,))
         doc = self.doc()
         self.assertIs(doc["items"]["lead"], True)
-        click = f"ELS['ob-body'].listeners.click[0]({{ target: {{ closest: s => s === 'tr[data-id]' ? {{ dataset: {{ id: '{self.task}' }} }} : null }} }}); "
+        click = f"document.dispatchEvent(new CustomEvent('shell:open', {{ detail: '{self.task}' }})); "
         out = self.run_page(click + "await flush(); R.det = ELS.details.html;", doc)
         self.assertIn('id="det-lead"', out["R"]["det"])
 
@@ -806,7 +750,7 @@ shellRun(cmd('item.email'), OBJ.get('{self.late}')); await flush();""", doc)
                "ANSWER = (path, body) => path === '/api/hoa/page' ? [STATUS, DOC] : path === '/api/items/" + str(self.task) + "'"
                " ? (WROTE++, DOC = GONE, [200, { item: { ...ECHO, recurrence_lead: body.recurrence_lead }, notes: [],"
                " revision: String(WROTE).repeat(64) }]) : [404, { error: 'no answer' }];")
-        click = f"ELS['ob-body'].listeners.click[0]({{ target: {{ closest: s => s === 'tr[data-id]' ? {{ dataset: {{ id: '{self.task}' }} }} : null }} }}); "
+        click = f"document.dispatchEvent(new CustomEvent('shell:open', {{ detail: '{self.task}' }})); "
         out = self.run_page(click + "await flush();"
                             " ELS.details.listeners.change.forEach(f => f({ target: { id: 'det-lead', value: '0' } }));"
                             " await flush(); await flush(); OUT.toasts.filter(t => t.undo).pop().undo(); await flush(); await flush();",
@@ -825,7 +769,7 @@ shellRun(cmd('item.email'), OBJ.get('{self.late}')); await flush();""", doc)
                   "documents": [], "revision": "e" * 64}
         pre = (f"ANSWER = (path, body) => path === '/api/hoa/page' ? [STATUS, DOC] : path === '/api/tasks/{self.task}' "
                f"? [200, {json.dumps(detail)}] : [404, {{ error: 'no answer' }}];")
-        click = f"ELS['ob-body'].listeners.click[0]({{ target: {{ closest: s => s === 'tr[data-id]' ? {{ dataset: {{ id: '{self.task}' }} }} : null }} }}); "
+        click = f"document.dispatchEvent(new CustomEvent('shell:open', {{ detail: '{self.task}' }})); "
         det = self.run_page(click + "await flush(); await flush(); R.det = ELS.details.html;", pre=pre)["R"]["det"]
         head = det[:det.index('<dl class="fields">')]
         self.assertIn("Use the &lt;b&gt;second&lt;/b&gt; painter&#39;s quote", head)
@@ -843,28 +787,6 @@ shellRun(cmd('item.email'), OBJ.get('{self.late}')); await flush();""", doc)
 """
     #: A core older than sd-workflow sd:15980: no shared range.
     OLDER = "delete window.shell.list.range;"
-
-    def test_one_followup_one_task_and_one_blocked_task_show_and_kind_narrows(self):
-        """sd-workflow sd:15980: Kind is the shell's dropdown, each kind with its count; All is every kind."""
-        rows = "re = () => [...ELS['ob-body'].html.matchAll(/data-id=\"(\\d+)\"/g)].map(m => +m[1]); "
-        out = self.run_page(rows + self.PICK + "R.all = re(); R.bar = ELS['ob-kinds'].html; pick('ob-kinds', 'kind', 'task'); R.task = re(); R.picked = ELS['ob-kinds'].html;"
-                            " pick('ob-kinds', 'kind', 'followup'); R.followup = re(); pick('ob-kinds', 'kind', ''); R.again = re(); R.tally = ELS['tasks-tally'];")
-        everything = [self.late, self.soon, self.later, self.task, self.blocked]
-        self.assertEqual(out["R"]["all"], everything)
-        self.assertEqual(out["R"]["task"], [self.task, self.blocked])
-        self.assertEqual(out["R"]["followup"], [self.late, self.soon, self.later])
-        self.assertEqual(out["R"]["again"], everything)
-        self.assertEqual(re.findall(r'<option value="(\w*)"( selected)?>([^<]+)<', out["R"]["bar"]),
-                         [("", " selected", "All"), ("followup", "", "followup · 3"), ("task", "", "task · 2")])
-        self.assertIn('<option value="task" selected>', out["R"]["picked"])
-        self.assertEqual(out["R"]["focus"], "kind", "the redraw replaced the select, so the pick lost the keyboard")
-        # sd:5524: the Tasks tab carries the count (shell.view.auto); the page draws no tally.
-        self.assertIsNone(out["R"].get("tally"))
-
-    def test_a_read_that_changes_no_kind_leaves_the_dropdown_as_it_stands(self):
-        out = self.run_page("R.first = ELS['ob-kinds'].html; ELS['ob-kinds'].html = 'open'; window.PAGE_COMMANDS.find(p => p.label === 'Read HOA again').run(); await flush(); R.after = ELS['ob-kinds'].html;")
-        self.assertIn('data-pick="kind"', out["R"]["first"])
-        self.assertEqual(out["R"]["after"], "open", "a read drew the same dropdown again and would close an open list")
 
     def test_a_lot_shows_its_address_as_its_label_and_its_owner_in_details(self):
         tap = "ELS.map.listeners.click[0]({ target: { closest: s => s === '[data-lot]' ? { dataset: { lot: '1' } } : null } }); "
@@ -942,14 +864,14 @@ R.empty = press('Enter', 'data-nothing', '');""")
         self.assertIn("Mission export with a daily feed unknown", out["R"]["sub"])
 
     def test_a_document_that_does_not_arrive_leaves_no_row_and_says_so(self):
-        out = self.run_page("""R.before = ELS['ob-body'].html;
+        out = self.run_page("""R.before = ELS['al-body'].html;
 DOC = { error: 'Open a dashboard page before reading HOA.' }; STATUS = 403;
 window.places = { again: () => {} }; window.PAGE_AGAIN.run(); await flush();
-R.ob = ELS['ob-body'].html; R.lamps = ELS.annunciator.html;""")
+R.al = ELS['al-body'].html; R.lamps = ELS.annunciator.html;""")
         self.assertEqual(hoa_reads(out), ["/api/hoa/page", "/api/hoa/page"])
         self.assertIn("data-id=", out["R"]["before"])
         self.assertEqual(out["states"][-1]["kind"], "error")
-        self.assertNotIn("data-id=", out["R"]["ob"])
+        self.assertNotIn("data-id=", out["R"]["al"])
         self.assertNotIn("data-cell=", out["R"]["lamps"])
         self.assertEqual(out["attention"][-1], {"state": "unknown", "n": 0, "what": "HOA not read"})
 
@@ -1231,21 +1153,21 @@ press('all'); R.all = ELS['al-body'].html;""", self.acked_doc())
         self.assertIn('data-alview="acked" aria-pressed="true"', out["R"]["segAcked"])
         self.assertNotIn("Show acknowledged", out["R"]["seg"])
 
-    def test_the_alarm_ledger_is_its_own_view_right_of_reports(self):
+    def test_the_alarm_ledger_is_its_own_view(self):
         page = (PAGES / "hoa.html").read_text(encoding="utf-8")
         overview = re.search(r'<div id="view-overview".*?\n  </div>\n', page, re.S).group(0)
         self.assertNotIn('id="al-table"', overview)
         views = re.findall(r'data-place-view="([a-z]+)"', page)
         # sd:5622: the switch and its arrow keys follow this order (places.js builds PAGE_VIEWS from the blocks).
-        # pack sd:8050: Votes, right of Alarms. sd:11624: the seven views again after sd:11195.
-        self.assertEqual(views, ["overview", "tasks", "briefs", "reports", "alarms", "votes", "phone"])
+        # pack sd:8050: Votes, right of Alarms. sd:16140: Tasks, Briefs and Reports left for the core pages.
+        self.assertEqual(views, ["overview", "alarms", "votes", "phone"])
         self.assertRegex(page, r'<table class="ledger" id="al-table" aria-labelledby="al-h" data-toolbar="al-toolbar">')
 
     def test_an_alarm_opened_from_another_view_shows_alarms_and_a_read_after_moves_no_view(self):
         """sd:11195 kept: an alarm opened from another view showed no row; it shows the Alarms view (sd:11624). Review of
         sd:11624: every select of an alarm showed Alarms, so Read HOA again on Overview, which selects the kept alarm again,
         sent the operator back to Alarms. Only an open (a lamp, a link, ?row=, a click) moves the view."""
-        out = self.run_page("""const views = []; let cur = 'briefs'; window.shell.view.current = () => cur; window.shell.view.show = v => { views.push(v); cur = v; return true; };
+        out = self.run_page("""const views = []; let cur = 'votes'; window.shell.view.current = () => cur; window.shell.view.show = v => { views.push(v); cur = v; return true; };
 const alarms = { dataset: { placeView: 'alarms' } };
 Object.assign(document.getElementById('view-alarms'), { closest: s => s === '[data-place-view]' ? alarms : null });
 document.dispatchEvent(new CustomEvent('shell:open', { detail: 'alarm:2026-09-05 06:00:00 Tank Low Alarm' })); await flush();
@@ -1851,8 +1773,7 @@ class TheRegistration(Plugged):
            "/api/hoa/sweep", "/api/hoa/sweep/status", "/api/hoa/download", "/api/hoa/attachments",
            "/api/hoa/attachments/picture", "/api/hoa/attach", "/api/hoa/votes", "/api/hoa/vote", "/api/hoa/phone",
            "/api/hoa/phone/calls", "/api/hoa/phone/roster", "/api/hoa/phone/plan",
-           "/api/hoa/phone/redeploy", "/api/hoa/briefs",
-           "/api/hoa/reports")
+           "/api/hoa/phone/redeploy")
 
     def test_the_page_registers_itself(self):
         found = self.pages["/hoa"]

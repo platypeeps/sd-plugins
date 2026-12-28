@@ -1,7 +1,8 @@
 <!doctype html>
 <!--
-  Mezmo (sd:15772), at /mezmo: the operator's day job. Overview, Tasks, Briefs and Reports are the area `mezmo`'s, read from
-  the core's /api/place/mezmo/<view> as places.js shows them. Experiments is experiments.js's: the research checkouts' status briefs, with the
+  Mezmo (sd:15772), at /mezmo: the operator's day job. Overview is the area `mezmo`'s, read from the core's
+  /api/place/mezmo/overview as places.js shows it. Its links open the core pages with the area picked (data-area-pick), which
+  list its tasks, briefs and reports (sd:16140). Experiments is experiments.js's: the research checkouts' status briefs, with the
   team's Notion experiments, the status deck and its Slides import. Jenkins (sd:16130) is jenkins.js's: the newest build of each
   open pull request, from the rows `sd-mezmo jenkins` writes.
 -->
@@ -16,8 +17,6 @@
 <script src="/ui/markup.js"></script>
 <link rel="stylesheet" href="/ui/shell.css">
 <link rel="stylesheet" href="/ui/places.css">
-<link rel="stylesheet" href="/ui/brief-details.css">
-<link rel="stylesheet" href="/ui/task-details.css">
 <link rel="stylesheet" href="/ui/mezmo/mezmo.css">
 </head>
 <body data-page="Mezmo" data-scope="realm" data-scope-note="dashboard.realms" data-place="mezmo">
@@ -26,7 +25,7 @@
   <header class="head">
     <div>
       <h1 id="title">Mezmo</h1>
-      <p id="subhead">The day job's overview, Jenkins builds, tasks, briefs, reports and experiments.</p>
+      <p id="subhead">The day job's overview, Jenkins builds and experiments.</p>
     </div>
   </header>
   <div class="toolbar" id="toolbar" data-shift>
@@ -36,6 +35,7 @@
 
   <section class="place-view" id="view-overview" data-place-view="overview" data-api="/api/place/mezmo/overview" data-label="Overview" aria-labelledby="overview-h" hidden>
     <div class="sec-head"><div><h2 id="overview-h">Overview</h2><p>The area's apps and sites, from <code>place-tiles.conf</code>: a link, whether it answers, and the commands that run it.</p></div><p class="tally" id="overview-tally"></p></div>
+    <p class="note">Its rows are on the core pages, opened with this area picked: <a href="/tasks" data-area-pick="mezmo">Tasks</a>, <a href="/decide#view=ideas" data-area-pick="mezmo">Ideas</a>, <a href="/decide#view=followups" data-area-pick="mezmo">Followups</a>, <a href="/briefs?range=all" data-area-pick="mezmo">Briefs</a>, <a href="/jobs#view=reports" data-area-pick="mezmo">Reports</a> and <a href="/issues" data-area-pick="mezmo">Tickets</a>.</p>
     <div id="overview-rows"></div>
   </section>
   <section class="place-view" id="view-jenkins" data-place-view="jenkins" data-label="Jenkins" aria-labelledby="jenkins-h" hidden>
@@ -45,18 +45,6 @@
     <table class="ledger jk" aria-labelledby="jenkins-h">
       <thead><tr><th scope="col" class="g"><span class="sr">State</span></th><th scope="col">Pull request</th><th scope="col">Newest build</th><th scope="col">Links</th><th scope="col">Last read</th></tr></thead>
       <tbody id="jenkins-rows"></tbody></table>
-  </section>
-  <section class="place-view" id="view-tasks" data-place-view="tasks" data-api="/api/place/mezmo/tasks" data-label="Tasks" data-empty="No open item in this area." aria-labelledby="tasks-h" hidden>
-    <div class="sec-head"><div><h2 id="tasks-h">Tasks</h2><p>Open items of the area's repos (<code>dashboard.realms</code>), as Tasks' Area filter lists them.</p></div><p class="tally" id="tasks-tally"></p></div>
-    <div id="tasks-rows"></div>
-  </section>
-  <section class="place-view" id="view-briefs" data-place-view="briefs" data-api="/api/place/mezmo/briefs" data-label="Briefs" aria-labelledby="briefs-h" hidden>
-    <div class="sec-head"><div><h2 id="briefs-h">Briefs</h2><p>Briefs of the area's repos, and briefs whose series names a job of its report family.</p></div><p class="tally" id="briefs-tally"></p></div>
-    <div id="briefs-rows"></div>
-  </section>
-  <section class="place-view" id="view-reports" data-place-view="reports" data-api="/api/place/mezmo/reports" data-label="Reports" aria-labelledby="reports-h" hidden>
-    <div class="sec-head"><div><h2 id="reports-h">Reports</h2><p>Reports of the jobs in the area's report family (<code>dashboard.report_families</code> on Settings), from the newest 200.</p></div><p class="tally" id="reports-tally"></p></div>
-    <div id="reports-rows"></div>
   </section>
     <section id="view-experiments" data-place-view="experiments" data-label="Experiments" hidden aria-labelledby="xp-h">
       <div class="sec-head">
@@ -82,9 +70,6 @@
 <script src="/ui/sections.js"></script>
 <script src="/ui/read.js"></script>
 <script src="/ui/commands.js"></script>
-<script src="/ui/brief-details.js"></script>
-<script src="/ui/report-details.js"></script>
-<script src="/ui/task-details.js"></script>
 <script src="/ui/mezmo/experiments.js"></script>
 <script src="/ui/mezmo/jenkins.js"></script>
 <script src="/ui/places.js"></script>

@@ -35,7 +35,7 @@ CONTRACT = {
     "the journal's rows (command_journal)": "sd:13737",
     "the raw upload staging at /api/<prefix>/attach/file (server)": "sd:13737",
     "the Settings rows home-map.js writes through /api/settings/row": "sd:13737",
-    "the hoa area and the Tasks, Briefs and Reports views (places)": "sd:13737",
+    "the hoa area and its open items (places)": "sd:13737",
 }
 #: What the core keeps for good: the tables the plugins' own stores (sd:13736) read and write.
 KEPT = "The core also keeps the `vote` and `home_asset` tables for good"

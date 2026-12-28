@@ -478,7 +478,7 @@ def _items(connection, repo: str | None, now: str, today: date) -> dict:
     ties. A report is its family's (`places.area_of`), so it is not here (sd:4959). Each is the Tasks page's row
     (`tasks_screen._rows`, read in one snapshot as `places.tasks` reads it), so its Details on HOA are the Tasks page's
     (sd:5671), with its revision, moves, edit capability and issue targets; HOA adds `due_days` and `state`. `done` holds
-    the week's done ones (`places.task_rows`), for the Tasks view's All (sd:5752); each is `ok`, and none is counted.
+    the week's done ones (`places.task_rows`), so Done keeps its Undo (sd:5752); each is `ok`, and none is counted.
     `lead` says whether the store takes a lead (`tasks_screen.has_lead`), for Details' Lead field (sd:11416)."""
     from sd_dashboard.operations_screen import one_snapshot
     from sd_dashboard.places import area_of, task_rows

@@ -160,6 +160,27 @@ class ThePlugins(unittest.TestCase):
             shown = re.sub(r"<!--.*?-->|<code>.*?</code>|<[^>]*>", " ", text, flags=re.S) + " ".join(re.findall(r'data-(?:empty|label)="([^"]*)"', text))
             self.assertNotRegex(shown, r"(?i)\b(realms?|places?)\b")
 
+    def test_an_area_page_links_its_rows_on_the_core_pages_and_draws_none_of_them(self):
+        """sd:16140: the core pages list an area's Tasks, Briefs and Reports by their Area pick (sd-workflow sd:15783),
+        so no plugin page has a view or a route of its own for them. An area page links there with its area picked."""
+        links = ["/tasks", "/decide#view=ideas", "/decide#view=followups", "/briefs?range=all", "/jobs#view=reports", "/issues"]
+        rows, areas = {"tasks", "briefs", "reports"}, set()
+        for html in sorted(ROOT.glob("*/pages/*.html")):
+            text, name = html.read_text(encoding="utf-8"), str(html.relative_to(ROOT))
+            with self.subTest(page=name):
+                self.assertEqual(rows & set(re.findall(r'data-place-view="([^"]+)"', text)), set())
+                area = re.search(r'<body[^>]* data-place="([^"]+)"', text)
+                if area:
+                    areas.add(area[1])
+                    self.assertEqual(re.findall(r'<a href="([^"]+)" data-area-pick="([^"]*)">', text), [(link, area[1]) for link in links])
+        self.assertEqual(areas, {"hoa", "home", "mezmo"})
+        # The wall display is Home's tiles alone: `enter` hides what only the desk page shows (home.css).
+        self.assertRegex((ROOT / "home/pages/home.html").read_text(encoding="utf-8"), r'<p class="why enter">Its rows are on the core pages')
+        pages = plugins.load(entries(), core_without_ours(), v2.TYPES, {})[0]
+        paths = [api.path for page in pages for api in page.api if api.path]
+        self.assertIn("/api/hoa/votes", paths)
+        self.assertEqual([path for path in paths if re.fullmatch(r"/api/[^/]+/(tasks|briefs|reports)", path)], [])
+
     def test_a_plugin_that_names_itself_is_listed_by_that_name(self):
         """Operator, 2026-12-24: print is 3D-Printing and mail is Mail. The manifest's `name` is what `sd plugin list`
         carries and Settings > Plugins shows; a plugin with none goes by its area page's name, else by its prefix."""
