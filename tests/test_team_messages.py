@@ -34,7 +34,7 @@ class TheTexts(TeamCase):
         self.team()
         old = {"createdAt": "2026-08-02T12:00:00Z", "reviewDecision": "CHANGES_REQUESTED", "mergeable": "CONFLICTING"}
         self.gh.rows = lambda query: ([pull(1, "Asked", **old)] if f"user-review-requested:{ANA}" in query else [pull(2, "Named", **old)] if f"mentions:{ANA}" in query
-                                      else [pull(3, "Their own", **old)] if f"author:{ANA}" in query or f"author:{BO}" in query else [])
+                                      else [pull(3, "Their own", **old)] if f" author:{ANA}" in query or f" author:{BO}" in query else [])
         ana, bo, _ = self.view("digest")["entries"]
         self.assertEqual(re.findall(r"^- (.+)$", ana["text"], re.M), ["Asked (example/app#1)", "Named (example/app#2)"])
         self.assertNotRegex(ana["text"], r"\d{4}-\d\d|since|24 h|wait|requested|conflict|checks")

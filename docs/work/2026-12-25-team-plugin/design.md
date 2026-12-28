@@ -452,7 +452,7 @@ Off again: `sd config unset team.features`, one feature less in the list, or `sd
 - A row names roster persons only. A pull that waits on someone off the roster says "a reviewer".
   A pull that someone off the roster wrote says "a teammate".
 - No figure is about one person with no line, and no view shows what is left of a total after the named rows.
-- What leaves at a press, and to whom: a person's own list, to that person on Slack; the recap, to the channel `team.channel` names;
+- What leaves at a press, and to whom: what asks for a person, to that person on Slack; the recap, to the channel `team.channel` names;
   rulings, the wall and the catalogue, to the Notion page; a handoff, to the item's ticket, where each person with access to it reads it;
   a message's text, and for a handoff the item's notes, to the model.
 - A shared place may have more readers than the forge has. `team.channel` and `team.notion_page` are the operator's choice,
