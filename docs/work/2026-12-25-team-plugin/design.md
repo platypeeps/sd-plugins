@@ -140,7 +140,7 @@ The forge shows those pulls to every member of the team, so this is the read tha
 Its query asks for each pull's author and requested reviewers: the read must tell a roster person's row from another's.
 A login with no roster line stays in the dashboard's memory, with the read.
 No row, text, figure, press key, journal row, watermark or mirror request holds it.
-Such a pull shows as work: its title and its link, and on the Notion copy its age, with "a teammate" or "a reviewer" where a name would stand.
+Such a pull shows as work: its title and its link, with "a teammate" or "a reviewer" where a name would stand.
 Nothing is computed per person with no line: no count, no age and no badge.
 A search that the forge cut short is "not read" for its repositories, and no shared text is built from a part.
 
@@ -376,10 +376,10 @@ A second person who runs this framework is the operator of their own hub. Two hu
 
 | Feature | Tier | The team tool that carries it | A teammate with no line sees, and where | Only a person with a line gets | Read about a person with no line | Amendment |
 | --- | --- | --- | --- | --- | --- | --- |
-| Team wall | 1 | The wiki: the wall's copy under `team.notion_page`, at a Publish press | The open work of the team's repositories on that page: each pull's title, link and age, and what waits for a review. Their own pulls are there with no name | Their name on their rows: who works on what, and on whom a pull waits | Their open pulls in the team areas' repositories. Allowed: pull requests | A1, A2 |
+| Team wall | 1 | The wiki: the wall's copy under `team.notion_page`, at a Publish press | The open work of the team's repositories on that page: each pull's title and link, and what waits for a review, with no age and no name of who it waits on (sd-plugins sd:16180). Their own pulls are there with no name | Their name on their own pulls: who works on what | Their open pulls in the team areas' repositories. Allowed: pull requests | A1, A2 |
 | Review load | 2 | The forge: it holds each review request, and the operator requests there by hand | No new thing in a tool. The oldest waiting review of the team's repositories is one line of the recap | Their name on a card of Worth a word | The review requests on the team's repositories, as one figure for the team. Allowed. Nothing per person, and no commit of theirs | A6 |
 | Daily digest | 3 | None: a direct message needs a line | Nothing in a tool. A pull of theirs that waits on the operator is on the operator's own list | What asks for them, the reviews and the mentions, as a Slack message at a press: title and link, with no age, no late label and nothing of their own work (sd-plugins sd:16162) | A pull of theirs that a search for the operator, or for a person with a line, finds. Allowed. It shows as "a teammate's pull" | One line: the digest serves people with a line alone. Ruling 8 |
-| Weekly recap | 1 | The chat: one post to `team.channel`, at a Send press | The post in the channel: what merged in the team's repositories, by title and link; the oldest waiting review; the quest's bar | Their name on their wins, and their badge kinds | The pulls merged in the team areas' repositories in the week. Allowed | A3 |
+| Weekly recap | 1 | The chat: one post to `team.channel`, at a Send press | The post in the channel: what merged in the team's repositories, by title and link; the oldest waiting review, by title and link with no age (sd-plugins sd:16180); the quest's bar | Their name on their wins, and their badge kinds | The pulls merged in the team areas' repositories in the week. Allowed | A3 |
 | Handoff notes | 1 with a ticket, 3 without | The tracker or the forge: one comment on the item's ticket, at a Send press. The press's key holds the ticket's ref | The handoff on the ticket, where the next person looks, whoever that is | A Slack draft that points to it, and the `handoff` deed that a recognition may follow | Nothing: the text is built from the operator's own item | A4. Ruling 9 |
 | Kudos | 1 for where it lands; 2 for a person with no line; 3 for a give through the page | The recognition service; without one, the chat, at `team.channel` | Each thanks, in the service's feed or in the channel. One from the operator, given by hand in the service, after the page's line with no name | To be suggested, named and thanked through the page | That a review of the operator's merged pull exists. Allowed: pull requests. The line names nobody | A10. One line: a thanks through the page needs a line |
 | Decision log | 1 | The wiki: one page per project under `team.notion_page`, at a Publish press | Each ruling with its reason on that page. A comment of theirs comes back as a question, and its answer returns on the page | Nothing more | Their comment on the team's page. Allowed: the page shows it to each of its readers. The note names no author | A5 |
@@ -397,7 +397,7 @@ No row adds a store, a server or an account. Each tool above is one the team has
 
 - **A1. A read by repository.** The forge read gains a second form, and the gate a second function (Approach; slice 1).
   Why: a wall of the operator and the roster alone is empty until someone joins. The forge holds the team's whole work.
-- **A2. Work with no name.** Work of a person with no line shows as work: a title, a link and an age.
+- **A2. Work with no name.** Work of a person with no line shows as work: a title and a link.
   No row, text or figure holds their login. Nothing is computed per such person, and nothing is addressed to them
   (Approach, Opt-in, Privacy, Failure table). Why: the ruling allows the read, and keeps the name. The lead ruled this form (ruling 6).
 - **A3. One list of what landed.** The recap and Wins list each merged pull of the team's repositories
@@ -454,7 +454,7 @@ Off again: `sd config unset team.features`, one feature less in the list, or `sd
 - A teammate's data is what the forge shows the operator. The plugin searches by login for roster persons only.
 - It searches by repository for the team areas alone. That is the read the operator allowed as "Read shared data":
   pull requests and tickets that the team's tools show to every member.
-- A row names roster persons only. A pull that waits on someone off the roster says "a reviewer".
+- A row names roster persons only. On the wall a pull waits on "a reviewer", whoever that is (sd-plugins sd:16180).
   A pull that someone off the roster wrote says "a teammate".
 - No figure is about one person with no line, and no view shows what is left of a total after the named rows.
 - What leaves at a press, and to whom: what asks for a person, to that person on Slack; the recap, to the channel `team.channel` names;
@@ -531,7 +531,7 @@ The cases of every slice, built or not:
 | `kudos` on, no team area | No kudos exists | The view says that a thanks needs a second person, and names the key; no forge call and no service call | `test_kudos_alone_reads_nothing_and_says_why` |
 | A value line with `areas`, the operator alone | Wins have no goal | Each win lists under the goal whose areas hold it, else under "no set goal"; no model run | `test_a_goal_tags_the_operators_own_wins_by_area` |
 | A person not on the roster | The forge shows them to the operator | No search by their login; rows leave their login out; no figure about them; no message | `test_a_login_off_the_roster_is_never_searched_named_or_messaged` |
-| Work of a person not on the roster, in a repository of a team area | The same | It shows as work: a title, a link and an age. No answer, text, press key, journal row, watermark, `state` row or mirror request holds their login | `test_work_of_a_person_off_the_roster_shows_with_no_login_anywhere` |
+| Work of a person not on the roster, in a repository of a team area | The same | It shows as work: a title and a link. No answer, text, press key, journal row, watermark, `state` row or mirror request holds their login | `test_work_of_a_person_off_the_roster_shows_with_no_login_anywhere` |
 | A total beside named rows | No total exists | One number for the team's repositories; no view shows what is left after the named rows | `test_no_view_shows_a_remainder_for_people_off_the_roster` |
 | A team area set, no roster line | No team view exists | The repositories are read; each row names the operator or nobody | `test_a_team_area_with_no_roster_line_names_the_operator_alone` |
 | On the roster, without this feature | The same | Not named in that view, as a person off the roster; no message of that feature | `test_a_person_without_the_feature_is_absent_from_its_view` |
@@ -645,7 +645,7 @@ Where the code differs from this page, the code is right:
   An unchanged page stays pressable, because its comments may be new.
 - **The review badge needs a team area.** With the operator alone, no pull of another person is read.
 - **The badges are those of the last whole week**, Monday to Sunday, as in the recap.
-- **The measurement's figure is not stored.** The recap's text holds the oldest waiting review. Its watermark does not.
+- **The measurement's figure is not stored.** The recap's text links the oldest waiting review and says no age (sd-plugins sd:16180). Its watermark holds nothing of it.
 
 ## Acceptance criteria
 
@@ -744,8 +744,8 @@ Where the code differs from this page, the code is right:
 ## Measurement
 
 **Oldest waiting review:** the age in hours of the oldest requested review in the team areas' repositories. It is one figure for the team.
-With `team.areas` unset, it is the operator's own. `sd-team recap` records it each week in its watermark.
-The operator reads it in the recap on 2027-01-29, against the first week's value. If it did not fall, the digest did not work.
+With `team.areas` unset, it is the operator's own. The recap links that review and says no age (sd-plugins sd:16180).
+The operator reads the age on the forge, from that link, on 2027-01-29, against the first week's value. If it did not fall, the digest did not work.
 
 **Recognitions given with a set value:** the operator's own gives through the page per month, from the watermarks. Today it is 0.
 The operator reads it on Cheers at the end of the first full month after slice 6. If it is 0, the suggestions did not help.
@@ -770,7 +770,7 @@ No question is open. Each is ruled, by the operator or by the lead session. A le
    Ruling (the operator, 2026-12-26): a job suggests, and one press gives. A month without a press gives none.
    Not taken: a job that gives with no press, within a cap per month and per person.
 6. **How work of a person with no line shows.**
-   Ruling (the lead, 2026-12-26): as work. Its title, link and age, with no name and no figure per person.
+   Ruling (the lead, 2026-12-26): as work. Its title, link and age, with no name and no figure per person. The age went on 2026-12-28 (sd-plugins sd:16180).
    It is the narrowest useful form of the operator's "Read shared data". The read by repository waits for nothing.
    Not taken: counts and ages alone; not at all.
 7. **Whether a deed of a person with no line may show on Kudos.**

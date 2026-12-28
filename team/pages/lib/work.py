@@ -9,7 +9,7 @@ import re
 from itertools import chain, zip_longest
 
 from . import forge_read, optin
-from .messages import capped, day, line, name, page_entry, parts, scope, slug
+from .messages import capped, line, name, page_entry, parts, scope, slug
 
 LANDING = ("pending", "running", "tripped")
 OPENED = "is:pr is:open archived:false"
@@ -60,8 +60,7 @@ def _items(connection, now, alone) -> list[dict]:
                 why.append(f"waits on {', '.join(waits)}")
         except ValueError:
             why.append("what it waits on was not read")
-        rows.append({"what": f"{line(item['title'])} (sd:{item['id']})", "url": f"/items/{item['id']}",
-                     "since": day(item["status_since"] or item["created"]), "why": ", ".join(why)})
+        rows.append({"what": f"{line(item['title'])} (sd:{item['id']})", "url": f"/items/{item['id']}", "why": ", ".join(why)})
     return rows
 
 
@@ -72,14 +71,15 @@ def wall(connection, now, people, slugs, alone) -> dict:
     by, on = _named(people, found, "by"), _named(people, found, "on")
     pulls = {pull["url"]: pull for (_, kind), rows in found.items() if kind != "on" for pull in rows}
     rows = []
-    for pull in sorted(pulls.values(), key=lambda pull: (pull["createdAt"], pull["url"])):
-        waits = on.get(pull["url"]) or (["a reviewer"] if pull["reviewDecision"] == "REVIEW_REQUIRED" and not pull["isDraft"] else [])
+    # By place, and with no age and no name of who it waits on: the copy is not there to check on a person (sd:16180).
+    for pull in sorted(pulls.values(), key=lambda pull: (slug(pull).lower(), pull["number"])):
+        waits = pull["url"] in on or pull["reviewDecision"] == "REVIEW_REQUIRED" and not pull["isDraft"]
         why = [f"by {(by.get(pull['url']) or ['a teammate'])[0]}", *(["draft"] if pull["isDraft"] else []),
-               *([f"waits on {', '.join(waits)}"] if waits else []), *(pr_attention.LABELS[state] for state in pr_attention.states(pull, "author"))]
-        rows.append({"what": name(pull), "url": pull["url"], "since": day(pull["createdAt"]), "why": ", ".join(why)})
+               *(["waits on a reviewer"] if waits else []), *(pr_attention.LABELS[state] for state in pr_attention.states(pull, "author"))]
+        rows.append({"what": name(pull), "url": pull["url"], "why": ", ".join(why)})
     rows = _items(connection, now, alone) + rows
-    text = capped("Open work, the oldest pull request first. \"me\" is the person who publishes this page.\n",
-                  [f"- {row['what']}: {row['why']}, since {row['since']}" + (f" {row['url']}" if row["url"].startswith("https://") else "") for row in rows]
+    text = capped("Open work. \"me\" is the person who publishes this page.\n",
+                  [f"- {row['what']}: {row['why']}" + (f" {row['url']}" if row["url"].startswith("https://") else "") for row in rows]
                   or ["Nothing is open."], 30000)
     return {"period": now.date().isoformat(), "rows": rows, "entries": [] if alone else [page_entry(connection, "wall", "wall", text)]}
 

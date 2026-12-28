@@ -51,8 +51,21 @@ class TheWall(TeamCase):
         found = {f"author:{ANA}": [hers], f"author:{BO}": [his], "author:@me": [mine], f"user-review-requested:{BO}": [hers], "user-review-requested:@me": [hers]}
         self.gh.rows = lambda query: next((rows for name, rows in found.items() if f" {name}" in query), [] if "requested:" in query else [hers, his, eves, mine, pull(9, "Private", "example/site")])
         self.assertEqual(said(self.view("wall")), {
-            "Hers (example/app#1)": f"by {ANA}, waits on me, {BO}", "His (example/app#2)": f"by {BO}, draft",
+            "Hers (example/app#1)": f"by {ANA}, waits on a reviewer", "His (example/app#2)": f"by {BO}, draft",
             "Eves (example/app#3)": "by a teammate, waits on a reviewer", "Mine (example/app#4)": "by me, changes requested"})
+
+    def test_the_copy_says_no_age_and_no_name_of_who_a_change_waits_on(self):
+        """sd:16180: a reader learns what is open, and not how long, nor on whom it waits."""
+        self.team()
+        item = self.item("Own work")
+        new, old = pull(1, "New", createdAt="2026-09-08T12:00:00Z"), pull(2, "Old", createdAt="2026-08-02T12:00:00Z", **WAITS)
+        self.gh.rows = lambda query: [new] if f"user-review-requested:{BO}" in query else [] if "requested:" in query or "author:" in query else [old, new]
+        found = self.view("wall")
+        self.assertEqual(found["entries"][0]["text"], "Open work. \"me\" is the person who publishes this page.\n\n"
+                         f"- Own work (sd:{item}): me, in progress\n"
+                         "- New (example/app#1): by a teammate, waits on a reviewer https://github.com/example/app/pull/1\n"
+                         "- Old (example/app#2): by a teammate, waits on a reviewer https://github.com/example/app/pull/2")
+        self.assertNotRegex(json.dumps(found["rows"]), rf"{BO}|\d{{4}}-\d\d|since")
 
     def test_work_of_a_person_off_the_roster_shows_with_no_login_anywhere(self):
         self.team(roster="")
