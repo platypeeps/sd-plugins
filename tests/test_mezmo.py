@@ -290,17 +290,17 @@ class Served(Plugged):
         self.assertEqual(self.get("/work/report")[0], 404)
         self.assertEqual(self.get("/api/work/report")[0], 404)
 
-    def test_the_page_stands_for_the_work_realm_and_the_area_goes_by_its_name(self):
-        """sd:15772: the page is the realm `work`'s. The rail lists it and not the realm's built-in place, every page
+    def test_the_page_stands_for_the_mezmo_realm_of_type_work_and_the_area_goes_by_its_name(self):
+        """sd:15772: the page is the realm `mezmo`'s, of type work (sd:16133). The rail lists it and not the realm's built-in place, every page
         that lists realms names the realm as the page, and each dashboard's Area pick offers it after Personal."""
         self.assertEqual(v2.SECTIONS.get("Mezmo"), "/mezmo")
         self.assertNotIn("Work report", v2.SECTIONS)
-        realm = {"id": "work", "label": "Work", "place": "briefcase"}
+        realm = {"id": "mezmo", "label": "Day job", "place": "briefcase"}
         shell = dict(re.findall(r"^window\.(\w+) = (.*);$", v2.sections(realms=[realm]).decode(), re.M))
         self.assertEqual(json.loads(shell["SHELL_REALMS"]), [{**realm, "label": "Mezmo"}])
         areas = json.loads(shell["SHELL_AREAS"])
-        self.assertEqual(areas[0], {"id": "personal", "label": "Personal"})
-        self.assertIn({"id": "work", "label": "Mezmo"}, areas)
+        self.assertEqual(areas[0], {"id": "personal", "label": "Personal", "type": "personal"})
+        self.assertIn({"id": "mezmo", "label": "Mezmo", "type": "work"}, areas)
 
 
 # The stand-in page mezmo.js draws into: each element keeps its attributes, its text and the markup put() gives it;
@@ -421,7 +421,7 @@ class ShowMerged(unittest.TestCase):
 
 
 class TheViews(unittest.TestCase):
-    """sd:15772: Mezmo is the realm `work`'s page. Its views are the place views places.js lists from the document, the
+    """sd:15772: Mezmo is the area `mezmo`'s page. Its views are the place views places.js lists from the document, the
     realm's four, then Experiments and Untracked PRs; the ticket and issue tables left the page."""
 
     def script(self, setup, tail):
@@ -436,9 +436,9 @@ class TheViews(unittest.TestCase):
         self.assertEqual(views, [("overview", "overview", "Overview"), ("tasks", "tasks", "Tasks"), ("briefs", "briefs", "Briefs"),
                                  ("reports", "reports", "Reports"), ("experiments", "experiments", "Experiments"),
                                  ("untracked", "untracked", "Untracked PRs")])
-        # The realm's own views read the core's place routes for `work`; the page's two read their own.
-        self.assertEqual(re.findall(r'data-api="([^"]+)"', MEZMO_HTML), [f"/api/place/work/{view}" for view in ("overview", "tasks", "briefs", "reports")])
-        self.assertIn('<body data-page="Mezmo" data-scope="realm" data-scope-note="dashboard.realms" data-place="work">', MEZMO_HTML)
+        # The realm's own views read the core's place routes for `mezmo`; the page's two read their own.
+        self.assertEqual(re.findall(r'data-api="([^"]+)"', MEZMO_HTML), [f"/api/place/mezmo/{view}" for view in ("overview", "tasks", "briefs", "reports")])
+        self.assertIn('<body data-page="Mezmo" data-scope="realm" data-scope-note="dashboard.realms" data-place="mezmo">', MEZMO_HTML)
         panels = Panels()
         panels.feed(MEZMO_HTML)
         self.assertEqual(panels.headings, {"view-overview": ["overview-h"], "view-tasks": ["tasks-h"], "view-briefs": ["briefs-h"],

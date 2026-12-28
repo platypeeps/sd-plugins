@@ -22,7 +22,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.mail_support import LIB  # noqa: F401 - puts the plugin's lib/ on the path
+from tests.mail_support import areas  # and puts the plugin's lib/ on the path
 
 import sd_mail_email_draft as email_draft
 import sd_db
@@ -94,6 +94,7 @@ class DraftCase(ScreenCase):
         self.enterContext(patch.object(sd_db, "connect", lambda **options: real(self.path, **options)))
         environment.start()
         self.addCleanup(environment.stop)
+        self.types = self.enterContext(areas(mezmo="work"))
         os.environ.pop("DOUBLE_TOKEN", None)
 
     def tools(self):
@@ -358,18 +359,18 @@ class TheRefusals(DraftCase):
         self.assertFalse((self.double / "argv").exists())
 
     def test_a_draft_goes_to_the_account_of_the_items_realm(self):
-        """Review of build/sd-3311 (sd:11218). Class: a draft about an item saved in an account outside the item's
+        """sd:16133: the account is the area type's, `mezmo` of type work here. Review of build/sd-3311 (sd:11218). Class: a draft about an item saved in an account outside the item's
         realm. Draft email and Decide's Draft nudge both reach this route, and the realm sweep now marks work replies
         owed by others, so a work followup's nudge wrote work correspondence into the personal account. A Work item,
         by its repository or its own area, drafts in `google.accounts.work.email`; with that unset, or a realm this
         route has no account for, nothing runs. A Personal item keeps the notify account."""
         from sd_db import writes
 
-        writes.set_setting(self.connection, "dashboard.realms", "realm|work|Work|/repos/example-work/*\n"
+        writes.set_setting(self.connection, "dashboard.realms", "realm|mezmo|Mezmo|/repos/example-work/*\n"
                                                                 "realm|lab|Lab|/repos/example-lab/*")
         repo = self.repo("/repos/example-work/a")
         by_repo = self.task("Send the quote", kind="followup", repo=repo)
-        by_area = self.task("Waiting on the invoice", kind="followup", fields={"area": "work", "owed_by": "others"})
+        by_area = self.task("Waiting on the invoice", kind="followup", fields={"area": "mezmo", "owed_by": "others"})
         lab = self.task("A lab task", repo=self.repo("/repos/example-lab/b"))
         self.connection.commit()
         for item in (by_repo, by_area, lab):
@@ -387,6 +388,36 @@ class TheRefusals(DraftCase):
         self.assertEqual([args["user_google_email"] for _, args in self.tools()],
                          ["operator@work.example.test", "operator@work.example.test", "operator@example.test"])
 
+    def test_an_area_whose_type_is_not_known_drafts_nothing(self):
+        """sd:16133. Class: work correspondence saved in the personal account while the rename is half done. The realm
+        list still says `work`, no list line names the work area's repositories, or a plugin did not load: the type
+        is unknown, so nothing runs. An area of type personal drafts as a Personal item does."""
+        from sd_db import writes
+        from sd_dashboard.v2 import plugins
+
+        writes.set_setting(self.connection, "google.accounts.work.email", "operator@work.example.test")
+        writes.set_setting(self.connection, "dashboard.realms", "realm|work|Work|/repos/example-work/*\n"
+                                                                "realm|lab|Lab|/repos/example-lab/*")
+        old = self.task("Send the quote", repo=self.repo("/repos/example-work/a"))
+        tagged = self.task("Send the invoice", fields={"area": "work"})
+        loose = self.task("A repo no line names", repo=self.repo("/repos/elsewhere/a"))
+        lab = self.task("A lab task", fields={"area": "lab"})
+        self.connection.commit()
+        for item, why in ((old, "no loaded plugin has the area work"), (tagged, "no loaded plugin has the area work"),
+                          (loose, "no repository is listed for the work area mezmo")):
+            with self.subTest(item=item):
+                status, answer = self.draft(item)
+                self.assertEqual(status, 409, answer)
+                self.assertIn(why, answer["error"])
+        with patch.object(plugins, "SKIPPED", [{"prefix": "example", "why": "no"}]):
+            status, answer = self.draft(lab)
+        self.assertEqual(status, 409, answer)
+        self.assertIn("a plugin did not load, so its area is unknown: example: no", answer["error"])
+        self.assertFalse((self.double / "argv").exists(), "the model never saw a refused item")
+        self.types["lab"] = "personal"
+        self.assertEqual(self.draft(lab)[0], 200)
+        self.assertEqual([args["user_google_email"] for _, args in self.tools()], ["operator@example.test"])
+
     def test_a_followup_others_owe_drafts_only_by_its_own_area(self):
         """Round 3 of build/sd-3311 (sd:11218). Class: the wait path drops a realm boundary the sweep holds. A
         followup others owe is correspondence with someone, and its realm inferred from its repository falls back to
@@ -394,7 +425,7 @@ class TheRefusals(DraftCase):
         by the area written on it: with none, nothing runs, whatever its repository says."""
         from sd_db import writes
 
-        writes.set_setting(self.connection, "dashboard.realms", "realm|work|Work|/repos/example-work/*")
+        writes.set_setting(self.connection, "dashboard.realms", "realm|mezmo|Mezmo|/repos/example-work/*")
         writes.set_setting(self.connection, "google.accounts.work.email", "operator@work.example.test")
         unmatched = self.task("Waiting, repo no glob matches", kind="followup", repo=self.repo("/repos/elsewhere/a"),
                               fields={"owed_by": "others"})
@@ -410,7 +441,7 @@ class TheRefusals(DraftCase):
         self.assertFalse((self.double / "argv").exists(), "the model never saw a refused item")
         self.assertEqual(self.tools(), [])
         work = self.task("Waiting, marked work", kind="followup", repo=self.repo("/repos/elsewhere/b"),
-                         fields={"area": "work", "owed_by": "others"})
+                         fields={"area": "mezmo", "owed_by": "others"})
         mine = self.task("Waiting, marked personal", kind="followup", fields={"area": "personal", "owed_by": "others"})
         self.connection.commit()
         self.assertEqual((self.draft(work)[0], self.draft(mine)[0]), (200, 200))

@@ -31,6 +31,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+from tests.mail_support import areas
 from tests.research_support import PACK, PLUGIN, ROOT, clean_environment
 
 #: The research plugin: its bin/, lib/ and skills/ (sd:15111).
@@ -3562,9 +3563,9 @@ class PieceTests(Fixture):
 
 
 class PieceAccountTests(Fixture):
-    """pack sd:7243: a piece's realm picks its Drive account. Realm `work` takes `google.accounts.work.email`; any
-    other realm takes `google.accounts.personal.email`. An unread realm list is unknown, never
-    Personal."""
+    """pack sd:7243, sd:16133: the type of a piece's area picks its Drive account. An area of type work takes
+    `google.accounts.work.email`, whatever its id; one of type personal takes `google.accounts.personal.email`. An
+    unread realm list, or an area whose type is not known, is unknown, never Personal."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -3572,11 +3573,40 @@ class PieceAccountTests(Fixture):
         from sd_db import writes  # noqa: PLC0415 - after the path is set
         work = str(self.root / "work-*")
         writes.set_setting(self.connection, "dashboard.realms",
-                           "realm|work|Work|%s\nrealm|side|Side|%s" % (work, self.root / "side-*"))
+                           "realm|mezmo|Mezmo|%s\nrealm|side|Side|%s" % (work, self.root / "side-*"))
         writes.set_setting(self.connection, "google.accounts.work.email", "work@example.test")
         writes.set_setting(self.connection, "google.accounts.personal.email", "personal@example.test")
+        self.types = self.enterContext(areas(mezmo="work", side="personal"))
 
-    def test_work_takes_the_work_account_and_every_other_realm_the_personal_one(self) -> None:
+    def test_an_area_whose_type_is_not_known_holds_the_piece(self) -> None:
+        """sd:16133. Class: a work document sent to the personal Drive while the rename is half done."""
+        from sd_db import writes  # noqa: PLC0415 - after the path is set
+        from sd_dashboard.v2 import plugins  # noqa: PLC0415
+        work, elsewhere = str(self.root / "work-blog"), str(self.root / "elsewhere")
+        with unittest.mock.patch.object(plugins, "SKIPPED", [{"prefix": "mezmo", "why": "no"}]):
+            account = PUBLISH.piece_accounts(self.connection)
+        for repo in (work, elsewhere):
+            self.assertEqual(account(repo), ("", "a plugin did not load, so its area is unknown: mezmo: no"))
+        # The plugin is new and the list is old: the old id has no type, and a repo no line names may be a work one.
+        writes.set_setting(self.connection, "dashboard.realms", "realm|work|Work|%s" % (self.root / "work-*"))
+        account = PUBLISH.piece_accounts(self.connection)
+        self.assertEqual(account(work), ("", "no loaded plugin has the area work, so its type is not known"))
+        self.assertIn("no repository is listed for the work area mezmo", account(elsewhere)[1])
+        self.assertEqual(account(elsewhere)[0], "")
+        # The list is new and the plugin is old.
+        writes.set_setting(self.connection, "dashboard.realms", "realm|mezmo|Mezmo|%s" % (self.root / "work-*"))
+        self.types.clear()
+        self.types["work"] = "work"
+        self.assertEqual(PUBLISH.piece_accounts(self.connection)(work)[0], "")
+
+    def test_a_process_the_dashboard_did_not_start_reads_the_registered_plugins(self) -> None:
+        """A render by hand or by the git hook has no plugin page loaded: every area's type was unknown there."""
+        from sd_dashboard.v2 import plugins  # noqa: PLC0415
+        with unittest.mock.patch.object(plugins, "LOADED", []), unittest.mock.patch.object(plugins, "install") as install:
+            PUBLISH.piece_accounts(self.connection)
+        install.assert_called_once_with()
+
+    def test_an_area_of_type_work_takes_the_work_account_and_one_of_type_personal_the_personal_one(self) -> None:
         account = PUBLISH.piece_accounts(self.connection)
         self.assertEqual(account(str(self.root / "work-blog")), ("work@example.test", ""))
         self.assertEqual(account(str(self.root / "side-news")), ("personal@example.test", ""))
@@ -3600,7 +3630,7 @@ class PieceAccountTests(Fixture):
         # Lead review: a skipped line that defined `work` sent work pieces to the personal Drive.
         from sd_db import writes  # noqa: PLC0415 - after the path is set
         writes.set_setting(self.connection, "dashboard.realms",
-                           "realm|work|%s\nrealm|side|Side|%s" % (self.root / "work-*", self.root / "side-*"))
+                           "realm|mezmo|%s\nrealm|side|Side|%s" % (self.root / "work-*", self.root / "side-*"))
         account = PUBLISH.piece_accounts(self.connection)
         for repo in ("work-blog", "side-news", "elsewhere"):
             address, why = account(str(self.root / repo))

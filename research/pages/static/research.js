@@ -468,7 +468,7 @@ function showProject(key) {
       <details class="report"><summary>Report</summary><pre>${REVIEWS[p.key].output || 'It printed nothing.'}</pre></details>` : ''}
     ${RENDERS[p.key] ? html`<h3>Last render</h3><p class="why">${RENDERS[p.key].state === 'done' ? 'Rendered' : RENDERS[p.key].reason || 'failed'} · <time class="rel" datetime="${RENDERS[p.key].finished || ''}"></time></p>
       ${(RENDERS[p.key].mirrors || []).length ? html`<ul>${RENDERS[p.key].mirrors.map(line => html`<li>${line}</li>`)}</ul>` : html`<p class="why">It queued no Notion mirror.</p>`}` : ''}
-    ${p.experiment && p.area === 'work' /* the one area whose checkouts the Mezmo page lists (sd:15919) */ ? html`<p class="why"><a href="/mezmo?row=${encodeURIComponent(p.key)}#view=experiments">Its experiment, deck and Slides</a> are on Mezmo.</p>` : ''}
+    ${p.experiment && p.area === 'mezmo' /* the one area whose checkouts the Mezmo page lists (sd:15919) */ ? html`<p class="why"><a href="/mezmo?row=${encodeURIComponent(p.key)}#view=experiments">Its experiment, deck and Slides</a> are on Mezmo.</p>` : ''}
     <p class="why">Render, Review and Build deck run one at a time. The kit runs research.conf.py only after you run sd-research-kit render once by hand in this checkout.</p>`);
   shell.commands.select(p.key);
   // build: the reference's suggestions named one project's open questions; these name the selected project only.

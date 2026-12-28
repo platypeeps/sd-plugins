@@ -22,7 +22,7 @@ from sd_db import writes
 
 TIMEOUT = 4
 ROWS = 200
-STUDIO, TILE = "http://127.0.0.1:8740", "work/simulator"
+STUDIO, TILE = "http://127.0.0.1:8740", "mezmo/simulator"
 #: The studio's address: this machine's loopback alone, so a setting cannot point the read anywhere else.
 LOOPBACK = re.compile(r"http://(?:127\.0\.0\.1|localhost):[0-9]{2,5}")
 #: Another machine's studio, as `<name>=<address>`: a tailnet name over https alone, which only the tailnet's devices reach.

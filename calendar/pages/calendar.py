@@ -22,7 +22,7 @@ DAYS = RANGES["7d"]
 #: The most events it takes from one account: one page of Google's own default size, so a busy 30 days fit.
 EVENTS = 250
 TIMEOUT = 20
-#: The realms whose Google account the agenda reads, each the area of its events.
+#: The realms whose Google account the agenda reads; `_area` names the area of its events.
 REALMS = ("personal", "work")
 #: One event of a `get_events` answer: `- "<title>" (Starts: <when> [...], Ends: <when> [...]) [Meeting: <url>] ID: <id> | Link: <url>`.
 LINE = re.compile(r'- "(?P<title>.*)" \(Starts: (?P<start>\S+)(?: \[[^\]]*\])?, Ends: (?P<end>\S+)(?: \[[^\]]*\])?\)'
@@ -97,6 +97,15 @@ def _when(value: str) -> datetime.datetime:
     return moment if moment.tzinfo else moment.astimezone()
 
 
+def _area(realm: str) -> str:
+    """The area of a realm's events (sd:16133): Work's are the one area of type work, whatever its id. With none, or more
+    than one, no area has them: they keep the realm's word and show under All areas alone."""
+    from sd_dashboard.places import area_types
+
+    found = [area for area, kind in area_types().items() if kind == "work"]
+    return found[0] if realm == "work" and len(found) == 1 else realm
+
+
 def _events(realm: str, start: datetime.datetime, days: int = DAYS) -> tuple[list[dict] | None, str]:
     """One realm's events from its Google account, or None and why they were not read."""
     from sd_dashboard import notes_screen, realm_sweep
@@ -143,7 +152,7 @@ def _events(realm: str, start: datetime.datetime, days: int = DAYS) -> tuple[lis
     finally:
         if client is not None:
             notes_screen.close_session(url, client)
-    return ([{**event, "response": own.get(event["id"], ""), "id": f"{realm}:{event['id']}", "area": realm} for event in events],
+    return ([{**event, "response": own.get(event["id"], ""), "id": f"{realm}:{event['id']}", "area": _area(realm)} for event in events],
             f"{realm}: {'; '.join(notes)}" if notes else "")
 
 
@@ -155,11 +164,11 @@ def _read(read):
     for realm in REALMS:
         found, why = _events(realm, start, days)
         if found is None:
-            unread.append(realm)
+            unread.append(_area(realm))
         else:
             rows += found
             if why:
-                short.append(realm)
+                short.append(_area(realm))
         if why:
             problems.append(why)
     rows.sort(key=lambda row: _when(row["start"]))
