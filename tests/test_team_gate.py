@@ -13,7 +13,7 @@ from unittest import mock
 from tests.team_support import ALL, ANA, BO, CY, ROSTER, SLUG, TeamCase, forge_read, login_of, messages, optin, pull
 from tests.test_pages import ROOT
 
-from sd_db import create_item, upsert_repo
+from sd_db import upsert_repo
 from sd_db.testing import patience
 
 #: The features with a document of their own: the others feed a view (tests/test_team_views.py).
@@ -39,7 +39,7 @@ class TheGate(TeamCase):
             self.assertIn("team.areas", found["reason"])
         self.assertEqual({login_of(query) for query in self.gh.searches}, {"@me"})
         self.assertFalse([query for query in self.gh.searches if "user:" in query or "repo:" in query])
-        self.assertEqual(self.view("digest")["rows"][0]["what"], "Mine (someone/else#1)")
+        self.assertEqual(self.view("wall")["rows"][0]["what"], "Mine (someone/else#1)")
 
     def test_a_person_without_the_feature_is_absent_from_its_view(self):
         self.team(roster=f"login={ANA} features=recap agreed=2026-09-01 how=yes slack=U00000001")
@@ -60,6 +60,7 @@ class TheGate(TeamCase):
         found = self.view("digest")
         self.assertEqual((found["state"], found["entries"]), ("partial", []))
         self.assertIn("line 4", found["reason"])
+        self.view("wall")
         self.assertEqual({login_of(query) for query in self.gh.searches}, {"@me"})
         self.assertEqual(optin.repositories(self.connection, "digest"), frozenset())
 
@@ -91,14 +92,11 @@ class TheGate(TeamCase):
     def test_a_row_of_an_area_off_the_list_or_unknown_never_leaves(self):
         self.team()
         self.gh.rows = lambda query: [pull(1, "Team work", "Example/app"), pull(2, "Private work", "example/site"), pull(3, "Unknown work", "example/other")]
-        for item, repo in ((create_item(self.connection, kind="task", title="Private item", repo="/repos/own/site"), "private"),
-                           (create_item(self.connection, kind="task", title="Team item", repo="/repos/team/app"), "team")):
-            self.ask(item, f"A {repo} question?")
-        found = json.dumps(self.view("digest"))
-        self.assertIn("Team work", found)
-        self.assertIn("A team question?", found)
-        for private in ("Private", "private", "Unknown"):
-            self.assertNotIn(private, found)
+        for view in ("digest", "wall"):  # an item of another area: tests/test_team_work.py
+            found = json.dumps(self.view(view))
+            self.assertIn("Team work", found)
+            for private in ("Private", "private", "Unknown"):
+                self.assertNotIn(private, found)
 
     def test_a_repository_with_one_checkout_outside_the_areas_is_not_the_teams(self):
         self.team()
@@ -216,7 +214,7 @@ class TheForgeRead(TeamCase):
         self.assertIn("HTTP 502", json.dumps(answer))
         self.assertEqual(self.view("digest?job=1")["state"], "down")
         self.gh.broken, self.gh.rows = None, lambda query: [pull(1, "New")]
-        self.assertIn("New", json.dumps(self.view("digest?job=1")["rows"]))
+        self.assertIn("New", json.dumps(self.view("digest?job=1")["entries"]))
         self.assertEqual(self.push(shown, [ANA])[0], 409)
         self.assertEqual((self.claude.runs, self.marks()), ([], {}))
 

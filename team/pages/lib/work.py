@@ -132,7 +132,9 @@ def meetings(joined: dict[str, list[dict]], slugs, drafts) -> list[dict]:
         shared = [(own, other, _tickets(own)[key]) for own in order(mine.values()) for other in order(others.values()) for key in sorted(_tickets(own).keys() & _tickets(other))]
         kinds.append([meeting("ticket", first(by.get(other["url"])), other, ticket, f"{own['url']} {other['url']}") for own, other, ticket in shared])
     if joined["digest"] or joined["load"]:
-        kinds.append([meeting("waits", who, pull, key=f"{pull['url']} {who['login']}") for pull in order(mine.values()) if not pull["isDraft"] for who in on.get(pull["url"], ())])
+        # A review that asks for something is the operator's turn, so that change waits on nobody.
+        kinds.append([meeting("waits", who, pull, key=f"{pull['url']} {who['login']}") for pull in order(mine.values())
+                      if not pull["isDraft"] and pull["reviewDecision"] != "CHANGES_REQUESTED" for who in on.get(pull["url"], ())])
     ranked = [each for some in zip_longest(*kinds) for each in some if each]
     if joined["wall"]:
         # One repository says little, so it comes last, and with a name alone: the read does not tell a bot from a person.

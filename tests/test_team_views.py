@@ -158,6 +158,12 @@ class WorthAWord(ViewCase):
         forge_read._KEPT.clear()
         self.assertEqual(self.cards(), [("changes", "a teammate", "Waits on both")])
 
+    def test_a_change_whose_review_asks_for_something_waits_on_nobody_else(self):
+        self.team()
+        one, two = (pull(n, f"Change {n}", reviewDecision="CHANGES_REQUESTED") for n in (2, 3))
+        self.forge(by_me=[one, two], on_ana=[two])
+        self.assertEqual([(each["kind"], each["title"], each["draft"]) for each in self.view("word")["cards"]], [("changes", "Change 2", False), ("changes", "Change 3", False)])
+
     def test_a_shared_ticket_or_repository_offers_the_change_and_no_draft(self):
         """The digest does not speak of either, even where one to that person is open."""
         self.team()
@@ -312,6 +318,15 @@ class TheViews(ScriptCase):
         self.assertEqual((page.count("data-patch="), 'data-picture="1"' in page), (72, True))
         self.assertIn("Every patch is in. The next change starts a new picture.", page)
 
+    def test_a_week_that_was_not_read_whole_is_no_new_picture_and_not_every_patch(self):
+        done = ("A new picture starts", "The first change that lands", "Every patch is in")
+        for doc, said in ((week(0, state="partial", reason="HTTP 502"), "HTTP 502"), (week(72, state="partial", reason="HTTP 502"), "Pick one to see it"),
+                          (week(0, state="unset", reason="No repository"), "No repository"), (week(0, state="unset", reason="x", alone=True), done[0]), (week(72), done[2])):
+            with self.subTest(state=doc["state"], count=len(doc["patches"]), alone=doc["alone"]):
+                page = self.run_page("await view('week'); R.page = ELS.page.html;", doc)["R"]["page"]
+                self.assertEqual(page.count(said), 1)
+                self.assertEqual(any(each in page for each in done), said in done)
+
     def test_a_picked_patch_says_what_when_and_who_and_a_star_stays_here(self):
         out = self.run_page("await view('week'); await hit('page', { patch: '1' }); R.page = ELS.page.html; await hit('page', { star: '' }); R.star = ELS.page.html; R.kept = STORE['sd.team.stars'];"
                             " await hit('page', { star: '' }); R.off = STORE['sd.team.stars'];", week())
@@ -378,6 +393,7 @@ class TheViews(ScriptCase):
                           (word(state="down", reason="HTTP 502"), "HTTP 502")):
             page = self.run_page("await view('word'); R.page = ELS.page.html;", doc)["R"]["page"]
             self.assertIn(said, page)
+            self.assertIn(doc["reason"], page)
             self.assertEqual("in anyone&#39;s way" in page or "in anyone's way" in page, not doc["reason"] and not doc["alone"])
 
     def test_the_draft_for_one_person_shows_its_text_and_sends_that_one_alone(self):
@@ -423,6 +439,19 @@ class TheViews(ScriptCase):
         self.assertNotRegex(" ".join(page for _, page, _, _ in seen), r"\d of \d")
         only = {**thanks, "entries": [], "nameless": thanks["nameless"][:1]}
         self.assertNotIn("data-next", self.run_page("await view('cheers'); R.page = ELS.page.html;", {**word(), "thanks": only, "stickers": None})["R"]["page"])
+
+    def test_every_thanks_is_said_only_when_all_was_read(self):
+        none = document([], feature="kudos", gives=False, nameless=[])
+        for doc, thanks, said in (({}, none, "Every thanks is said."), ({"state": "partial", "reason": "not read again"}, none, "not read again"), ({}, {**none, "state": "down", "reason": "HTTP 502"}, "HTTP 502")):
+            with self.subTest(said=said):
+                page = self.run_page("await view('cheers'); R.page = ELS.page.html;", {**word(**doc), "thanks": thanks, "stickers": None})["R"]["page"]
+                self.assertIn(said, page)
+                self.assertEqual("Every thanks" in page, said == "Every thanks is said.")
+
+    def test_a_small_page_that_was_not_read_whole_is_not_empty(self):
+        for state, reason, said in (("partial", "not read again", "not read again"), ("read", "", "Nothing merged.")):
+            rows = self.run_page("await view('recap'); R.rows = ELS.rows.html;", document([], feature="recap", state=state, reason=reason))["R"]["rows"]
+            self.assertEqual((said in rows, "Nothing merged." in rows), (True, state == "read"))
 
     def test_stickers_that_were_not_read_whole_are_not_no_stickers(self):
         none = {"state": "read", "reason": "", "kinds": []}

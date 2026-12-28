@@ -19,9 +19,10 @@ class TheTexts(TeamCase):
     def test_the_digest_asks_each_person_for_a_look(self):
         self.team()
         self.gh.rows = lambda query: ([pull(7, "Fix <it>", createdAt="2026-09-03T18:00:00Z")] if f"user-review-requested:{ANA}" in query
-                                      else [pull(8, "Mine", reviewDecision="CHANGES_REQUESTED")] if "author:@me" in query and "mentions" not in query else [])
+                                      else [pull(8, "Mine")] if "@me" in query else [])
         found = self.view("digest")
-        self.assertEqual([(row["what"], row["why"].split(",")[0]) for row in found["rows"]], [("Mine (example/app#8)", "changes requested")])
+        # What waits on the operator is on Tasks and Decide: it is not read here.
+        self.assertEqual((found["rows"], [query for query in self.gh.searches if "@me" in query]), ([], []))
         ana, bo, _ = found["entries"]
         self.assertEqual(ana["text"], "When you have a moment, these could use your eyes:\n- Fix ‹it› (example/app#7)\n"
                                       "  https://github.com/example/app/pull/7")

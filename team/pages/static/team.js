@@ -27,6 +27,8 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   let DOC = null, VIEW = 'week', SHEET = null, NTH = 0, TICKED = new Map(), TYPED = {}, busy = false, reader = null, SENTENCES = {}, STALE = false, FAILED = false;
   let PICKED = -1, PICTURE = -1, PLAYING = false, SHOWN = '', MEETS = null, LATER = new Set();
   const whole = doc => doc.state === 'read' || doc.state === 'unset';
+  // Why an empty view is not "all is done": a read that failed again is said by the document, not by its parts. The operator alone reads all there is.
+  const unread = () => (DOC.state === 'partial' || (DOC.state === 'unset' && !DOC.alone) ? DOC.reason : '');
   const item = () => new URLSearchParams(location.search).get('item') || '';
   const you = who => (who === 'me' ? 'you' : who);
 
@@ -126,12 +128,12 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
     const patch = (r, c) => { const n = at(r, c), p = here[n]; if (!p) return GAP;
       const star = STARRED.has(p.url);
       return html`<button type="button" class="patch on" data-patch="${String(n)}" tabindex="${n === stop ? '0' : '-1'}" aria-pressed="${String(n === PICKED)}" aria-label="${p.title}, by ${you(p.who)}${star ? ', starred' : ''}"><svg viewBox="0 0 100 100" aria-hidden="true">${cloth(cell(r, c))}${EDGE}${star ? STAR : ''}</svg></button>`; };
-    return html`<section aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">${full ? 'The picture is whole' : here.length ? 'What we made, sewn together' : 'A new picture starts'}</h2>${here.length ? html`<button type="button" class="btn quiet" data-play>Play the week</button>` : ''}</div>
+    return html`<section aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">${full ? 'The picture is whole' : here.length ? 'What we made, sewn together' : unread() ? 'Not read whole' : 'A new picture starts'}</h2>${here.length ? html`<button type="button" class="btn quiet" data-play>Play the week</button>` : ''}</div>
       <div class="quilt${PLAYING ? ' playing' : ''}" role="group" aria-label="One patch for each change that landed this week. Arrow keys move between patches.">${grid(patch)}</div>${q.band}
       <div class="told">${x ? html`<p><b>${x.title}</b><br><span class="quiet-text">Landed ${x.day}, by ${you(x.who)}. ${link(x.url, 'Open the change')}</span></p>${x.who === 'me' ? html`<p class="quiet-text">Yours. Nice one.</p>` : html`<button type="button" class="btn quiet" data-star>${STARRED.has(x.url) ? 'Take the star off' : 'Add a star'}</button><p class="quiet-text">A star stays in this browser.</p>`}`
-        : html`<p class="quiet-text">${full ? 'Every patch is in. The next change starts a new picture.' : here.length ? 'Each patch is one change that landed. Pick one to see it.' : 'The first change that lands sews the first patch.'}</p>`}</div>
+        : html`<p class="quiet-text">${full && !unread() ? 'Every patch is in. The next change starts a new picture.' : here.length ? 'Each patch is one change that landed. Pick one to see it.' : unread() || 'The first change that lands sews the first patch.'}</p>`}</div>
       ${last ? html`<ul class="whole" aria-label="This week's other pictures">${Array.from({ length: last + 1 }, (_, n) => (n === now ? '' : html`<li><button type="button" data-picture="${String(n)}" aria-label="Open picture ${String(n + 1)}">${small(patches.length - n * ALL)}</button></li>`))}</ul>` : ''}
-      <div class="under">${q.said}${DOC.alone && DOC.state !== 'partial' ? html`<p class="quiet-text">Only your own changes are here. Set a team area in the plugin's Settings to add the team's.</p>` : DOC.state === 'unset' ? html`<p class="quiet-text">${DOC.reason}</p>` : ''}${MEETS && MEETS.some(id => !gone[id]) ? html`<p><a href="#view=word">Your work meets a teammate's this week</a></p>` : ''}${publish()}</div></section>`;
+      <div class="under">${q.said}${DOC.alone && DOC.state !== 'partial' ? html`<p class="quiet-text">Only your own changes are here. Set a team area in the plugin's Settings to add the team's.</p>` : ''}${MEETS && MEETS.some(id => !gone[id]) ? html`<p><a href="#view=word">Your work meets a teammate's this week</a></p>` : ''}${publish()}</div></section>`;
   }
 
   // ---------- Worth a word ----------
@@ -149,7 +151,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
     return html`<section class="narrow" aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">${list.length ? 'A short word now helps here' : DOC.state === 'partial' ? 'Not read whole' : DOC.state === 'unset' ? (DOC.alone ? 'Just you for now' : 'Not set up yet') : put ? 'Enough for today' : 'Clear road'}</h2></div>${list.length ? html`<ul class="heads">${list.map(c => { const [art, title, text] = MEET[c.kind], [a, b, d, e] = DRAWN[art];
       return html`<li>${LATER.has(c.id) ? html`<p class="aside"><span>${title(c)}: put aside until tomorrow, in this browser.</span><button type="button" class="btn bare" data-undo="${c.id}">Undo</button></p>`
         : html`<div class="meet"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="${d}" class="f-${a}"/><path d="${e}" class="f-${b}"/></svg><div><h3>${title(c)}</h3><p class="quiet-text">${text}${c.draft ? link(c.url, c.title) : c.title}</p><div class="acts-line">${c.draft ? html`<button type="button" class="btn quiet" data-sheet="digest" data-of="${c.who}"${busy ? html` disabled` : ''}>Message ${c.who}</button>` : html`<a class="btn quiet" href="${c.url}" target="_blank" rel="noopener noreferrer">Open the change</a>`}<button type="button" class="btn bare" data-later="${c.id}">Not today</button></div></div></div>`}</li>`; })}</ul>`
-      : html`<p class="calm">${DOC.alone && DOC.state === 'unset' ? 'No teammate is on this page yet. Set a team area in the plugin\'s Settings to see where your work meets theirs.' : DOC.state === 'partial' ? 'A card may be missing here.' : DOC.reason || (put ? 'What was here is put aside until tomorrow.' : 'Nobody is in anyone\'s way right now.')}</p>`}</section>`;
+      : html`<p class="calm">${DOC.alone && DOC.state === 'unset' ? 'No teammate is on this page yet. Set a team area in the plugin\'s Settings to see where your work meets theirs.' : DOC.state === 'partial' ? `A card may be missing here. ${DOC.reason}` : DOC.reason || (put ? 'What was here is put aside until tomorrow.' : 'Nobody is in anyone\'s way right now.')}</p>`}</section>`;
   }
 
   // ---------- Cheers ----------
@@ -158,18 +160,17 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   function thanks() {
     if (!DOC) return html`<section class="narrow" aria-busy="true"><div class="view-head"><h2>Reading what to cheer…</h2></div></section>`;
     const t = DOC.thanks, { all, nameless } = turn();
-    return t && (t.reason || nameless || !all) ? html`<section class="narrow under">${t.reason ? html`<p class="quiet-text">${t.reason}</p>` : ''}${nameless ? html`<p>${link(nameless.url, nameless.what)}</p>${all > 1 ? another() : ''}` : !all && whole(t) && !t.reason ? html`<p class="quiet-text">Every thanks is said.</p>` : ''}</section>` : html``;
+    return t && (t.reason || nameless || !all) ? html`<section class="narrow under">${t.reason ? html`<p class="quiet-text">${t.reason}</p>` : ''}${nameless ? html`<p>${link(nameless.url, nameless.what)}</p>${all > 1 ? another() : ''}` : !all && !t.reason ? html`<p class="quiet-text">${unread() || 'Every thanks is said.'}</p>` : ''}</section>` : html``;
   }
   function stickers() {
     const s = DOC && DOC.stickers, by = DOC && DOC.thanks && DOC.thanks.giving ? DOC.thanks.giving.by : [];
     const gave = by.length ? html`<p class="quiet-text">You gave this month: ${by.map(b => `${b.points} points for ${b.value}`).join(', ')}.</p>` : '';
     if (!s) return html`${gave}`;
     // What was not read, or not whole, is not "no sticker".
-    const unread = s.state !== 'read' ? s : DOC.state === 'partial' ? DOC : null;
     const names = list => { const all = list.map(you); return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0]; };
     return html`${gave}<section class="narrow" aria-labelledby="stickers-h"><h2 id="stickers-h">Last week's stickers</h2>${s.kinds.length ? html`<ul class="stickers">${s.kinds.filter(k => STICKER[k.kind]).map(k => { const [label, fill, d] = STICKER[k.kind], on = SHOWN === k.kind;
       return html`<li><button type="button" class="sticker" data-sticker="${k.kind}" aria-expanded="${String(on)}"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" class="f-thread"/><circle cx="50" cy="50" r="41" class="f-${fill}"/><path d="${d}"/></svg>${label}<span class="names">${on ? `Thanks to ${names(k.who)}` : ''}</span></button></li>`; })}</ul>`
-      : html`<p class="calm">${s.state === 'down' ? `The stickers were not read. ${s.reason}` : unread ? unread.reason : 'No sticker last week. The next changes bring the next ones.'}</p>`}${s.kinds.length && s.state === 'partial' ? html`<p class="quiet-text">${s.reason}</p>` : ''}</section>`;
+      : html`<p class="calm">${s.state === 'down' ? `The stickers were not read. ${s.reason}` : s.reason || unread() || 'No sticker last week. The next changes bring the next ones.'}</p>`}${s.kinds.length && s.state === 'partial' ? html`<p class="quiet-text">${s.reason}</p>` : ''}</section>`;
   }
 
   // ---------- The page ----------
@@ -195,7 +196,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
     put($('mine-tally'), html`${d && !view ? `${rows.length}${d.period ? `, ${d.period}` : ''}` : ''}`);
     put($('cols'), html`${(COLS[VIEW] || ['Title', 'Why', 'Since']).map(c => html`<th scope="col">${c}</th>`)}`);
     put($('rows'), rows.length ? html`${rows.map(r => html`<tr data-id="${r.url || r.what}"><td class="what">${r.url ? html`<a href="${r.url}"${r.url.startsWith('https://') ? html` target="_blank" rel="noopener noreferrer"` : ''}>${r.what}</a>` : r.what}</td><td class="why">${r.why}</td><td class="when">${r.since}</td></tr>`)}`
-      : html`<tr class="empty"><td colspan="3">${NONE[VIEW] || ''}</td></tr>`);
+      : html`<tr class="empty"><td colspan="3">${(d && !view && unread()) || NONE[VIEW] || ''}</td></tr>`);
     drawOut(); back();
   }
   function show(selector) { draw(); const el = $('page').querySelector(selector); if (el) el.focus(); }

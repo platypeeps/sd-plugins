@@ -19,13 +19,12 @@ from .lib import optin, recognition
 def _document(read):
     from .lib import forge_read, messages, press, views
 
-    job = "job" in read.parameters
     given = (read.parameters.get("item") or [""])[0]
     if given and not re.fullmatch(r"[1-9][0-9]{0,11}", given):
         return 400, {"error": "item is not an item's number"}
-    with forge_read.answers(last=not job) as answers:
+    with forge_read.answers(last="job" not in read.parameters) as answers:
         name = read.path.rsplit("/", 1)[1]
-        found = views.VIEWS[name](read.connection) if name in views.VIEWS else messages.build(read.connection, name, int(given) if given else None, job=job)
+        found = views.VIEWS[name](read.connection) if name in views.VIEWS else messages.build(read.connection, name, int(given) if given else None)
     said = forge_read.said(answers if found["state"] != "down" else [])
     if said["unread"]:
         at = datetime.fromisoformat(said["read"]).astimezone().strftime("%Y-%m-%d %H:%M %Z")

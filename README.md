@@ -259,8 +259,9 @@ from `sd_dashboard`.
     Decide, with no author.
   - `sd-team digest` and `sd-team recap` are for a daily and a Monday
     job: each tells you once that messages wait. `digest` counts the
-    people whose card on Worth a word offers a message, and the thanks.
-    No command and no job drafts or sends.
+    people whose card on Worth a word offers a message, and nothing
+    else: your own waiting items and open decisions are on Tasks and
+    Decide, a thanks on Cheers. No command and no job drafts or sends.
   - For one contributor, `sd config set team.features
     wins,recap,badges,quest` is the whole setup. The recap also holds
     the badges and the quest's bar when those two are on.

@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.team_support import ANA, BO, SLUG  # first: it puts the core on the path
+from tests.team_support import ANA, BO, CY, SLUG  # first: it puts the core on the path
 from tests.test_pages import ROOT
 
 from sd_dashboard import v2  # noqa: E402
@@ -273,53 +273,47 @@ class TheCommand(unittest.TestCase):
 
     ROW = {"what": "A secret title", "url": "https://example.test", "since": "2026-09-01", "why": "x"}
 
+    @staticmethod
+    def cards(*drafts, **over):
+        """Worth a word's document with a card for each `(who, whether a draft is offered)`."""
+        return {"word": {"state": "read", "reason": "", "cards": [{"who": who, "draft": draft} for who, draft in drafts], **over}}
+
     def test_the_command_drafts_sends_and_queues_nothing(self):
-        docs = {"digest": document([entry(ANA), entry(BO, "drafted")], rows=[self.ROW] * 2), "kudos": document([entry("x")]),
-                "word": {"state": "read", "reason": "", "cards": [{"who": ANA, "draft": True}]}, "recap": document([entry("channel")], rows=[self.ROW], period="2026-W36")}
-        done, calls = self.run_command("digest", docs=docs)
-        self.assertEqual((done.returncode, calls), (0, [
-            ["plugin", "api", "/api/team/digest?job=1"], ["plugin", "api", "/api/team/kudos?job=1"], ["plugin", "api", "/api/team/word?job=1"],
-            ["notify", "Team: what waits", "2 things wait on you, 2 messages for your press on /team.", "--key", "team:digest:2026-09-09"]]))
-        done, calls = self.run_command("recap", docs=docs)
-        self.assertEqual(calls[1:], [["notify", "Team: week 2026-W36", "1 pull request merged, 1 message for your press on /team.", "--key", "team:recap:2026-W36"]])
+        done, calls = self.run_command("digest", docs=self.cards((ANA, True)))
+        self.assertRegex(calls[1].pop(), r"^team:digest:\d{4}-\d\d-\d\d$")
+        self.assertEqual((done.returncode, calls), (0, [["plugin", "api", "/api/team/word?job=1"], ["notify", "Team: what waits", "1 message for your press on /team.", "--key"]]))
+        done, calls = self.run_command("recap", docs={"recap": document([entry("channel")], rows=[self.ROW], period="2026-W36")})
+        self.assertEqual(calls, [["plugin", "api", "/api/team/recap?job=1"],
+                                 ["notify", "Team: week 2026-W36", "1 pull request merged, 1 message for your press on /team.", "--key", "team:recap:2026-W36"]])
         self.assertNotIn("secret", json.dumps(calls) + done.stdout)
 
-    def test_the_digest_counts_the_people_whose_card_offers_a_message(self):
-        """An open digest entry of anybody else has no card on the page, so it is not announced."""
-        cards = [{"who": ANA, "draft": True}, {"who": ANA, "draft": True}, {"who": BO, "draft": False}, {"who": "a teammate", "draft": False}]
-        digest = document([entry(ANA), entry(BO), entry("cy-example")])
-        done, calls = self.run_command("digest", docs={"digest": digest, "kudos": document(state="off"), "word": {"state": "read", "reason": "", "cards": cards}})
-        self.assertEqual((done.returncode, calls[-1][2]), (0, "0 things wait on you, 1 message for your press on /team."))
-        done, calls = self.run_command("digest", docs={"digest": digest, "kudos": document(state="off"), "word": {"state": "down", "reason": "HTTP 502", "cards": []}})
-        self.assertEqual((done.returncode, "notify" in [call[0] for call in calls], "HTTP 502" in done.stderr), (1, False, True))
-        self.assertIn("not all was read", done.stdout)
-        # With the digest off no card offers a message, so the cards are not read.
-        self.assertNotIn("/api/team/word?job=1", json.dumps(self.run_command("digest", docs={"digest": document(state="off"), "kudos": document()})[1]))
+    def test_the_digest_announces_the_people_whose_card_offers_a_message_and_nothing_else(self):
+        """The page shows three cards. What waits on the operator is on Tasks and Decide, a thanks on Cheers."""
+        other = {"digest": document([entry(ANA), entry(BO)], rows=[self.ROW] * 2), "kudos": document([entry("x")])}
+        for drafts, said in ((((ANA, True), (ANA, True), (BO, False), (CY, True)), "1 message for your press on /team."),
+                             (((ANA, True), (BO, True)), "2 messages for your press on /team."), (((ANA, False),), None), ((), None)):
+            with self.subTest(drafts=drafts):
+                done, calls = self.run_command("digest", docs={**other, **self.cards(*drafts)})
+                self.assertEqual((done.returncode, next((call[2] for call in calls if call[0] == "notify"), None)), (0, said))
+                self.assertEqual("digest: nothing waits" in done.stdout, said is None)
 
     def test_what_was_not_read_is_no_nothing_waits(self):
-        off, down = document(state="off"), document(state="down", reason="gh: HTTP 502")
-        for docs, code, said in (({"digest": down, "kudos": off}, 1, "HTTP 502"), ({"kudos": off}, 1, "no answer"), ({"digest": off, "kudos": off}, 0, "nothing waits"),
-                                 ({"digest": document(), "kudos": down, "word": {"state": "read", "reason": "", "cards": []}}, 1, "not all was read")):
+        for docs, code, said in ((self.cards(state="down", reason="HTTP 502"), 1, "HTTP 502"), ({}, 1, "no answer"), (self.cards(state="partial", reason="line 4"), 1, "not all was read"),
+                                 ({"word": {"state": "off", "reason": "x"}}, 0, "nothing waits")):
             with self.subTest(said=said):
                 done, calls = self.run_command("digest", docs=docs)
-                self.assertEqual(done.returncode, code)
+                self.assertEqual((done.returncode, "nothing waits" in done.stdout), (code, not code))
                 self.assertIn(said, done.stdout + done.stderr)
                 self.assertNotIn("notify", [call[0] for call in calls])
 
-    def test_a_notice_after_a_failed_read_says_so_and_counts_no_unread_rows(self):
-        done, calls = self.run_command("digest", docs={"digest": document(state="down", reason="gh: HTTP 502"), "kudos": document([entry("x")])})
-        self.assertEqual((done.returncode, calls[-1][2]), (1, "Not all was read: look on /team. 1 message waits for your press there."))
-
-    def test_a_roster_that_did_not_read_fails_the_command(self):
+    def test_a_recap_that_was_not_read_whole_says_so_and_counts_no_rows(self):
         reason = "You see your own rows alone: the roster does not read: line 4: agreed is not a date"
-        for verb in ("digest", "recap"):
-            for rows, notice in (([], None), ([self.ROW], "Not all was read: look on /team. 0 messages wait for your press there.")):
-                with self.subTest(verb=verb, rows=len(rows)):
-                    unread = document(state="partial", reason=reason, rows=rows)
-                    done, calls = self.run_command(verb, docs={verb: unread, "kudos": document(state="partial", reason=reason), "word": {"state": "partial", "reason": reason, "cards": []}})
-                    self.assertEqual((done.returncode, next((call[2] for call in calls if call[0] == "notify"), None)), (1, notice))
-                    self.assertIn("line 4", done.stderr)
-                    self.assertNotIn("nothing waits", done.stdout)
+        for rows, notice in (([], None), ([self.ROW], "Not all was read: look on /team. 0 messages wait for your press there.")):
+            with self.subTest(rows=len(rows)):
+                done, calls = self.run_command("recap", docs={"recap": document(state="partial", reason=reason, rows=rows)})
+                self.assertEqual((done.returncode, next((call[2] for call in calls if call[0] == "notify"), None)), (1, notice))
+                self.assertIn("line 4", done.stderr)
+                self.assertNotIn("nothing waits", done.stdout)
 
     def test_a_notice_that_did_not_go_fails_and_another_verb_is_refused(self):
         self.assertEqual(self.run_command("recap", docs={"recap": document(rows=[self.ROW])}, NOTIFY="1")[0].returncode, 1)

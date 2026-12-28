@@ -98,7 +98,7 @@ With it set and no roster line, the team's repositories are read, and the operat
 
 | Feature | Id | With the operator alone | Reads | Missing today | Goes out, at a press |
 | --- | --- | --- | --- | --- | --- |
-| Waiting on you | `digest` | what waits on me | the forge read, below; the operator's open questions (pack `dashboard/sd_dashboard/v2/pages/decide.py:24`) | a question for another person: only a forge mention names one | a Slack message per person with a line |
+| Waiting on you | `digest` | nothing: Decide and Tasks hold what waits on me (sd-plugins sd:16162) | the forge read, below | a question for another person: only a forge mention names one | a Slack message per person with a line |
 | Team wall | `wall` | my own work | items of the team areas, the lane's rows (pack `lib/sd_db/lane_rows.py:15`), `blocked_by`, the forge read, by person and by repository | nothing | a Notion copy, which any teammate reads |
 | Decision log | `decisions` | my rulings, kept past 7 days | the rulings and each one's area (pack `decide.py:24`) | rulings older than 7 days; a read of Notion comments | a Notion page per project, which any teammate reads and comments |
 | Review load | `load` | my own review queue | the forge read | nothing | nothing of a person; the oldest waiting review of the team's repositories, in the recap |
@@ -117,11 +117,12 @@ The page shows what the team made and where a short word helps. It is not there 
 - *Worth a word* holds three cards at most, only where the operator's open work meets another person's: a review or an answer waits,
   or two open changes name the same ticket, else the same repository. `load` and `digest` feed the first kind, `wall` the second.
   The same files would need one more query for each pull, so they are not read. The digest's message to one person is on the card of a change that waits on them.
-  A change that waits on two people is a card for each.
+  A change that waits on two people is a card for each. One whose review asks for something is the operator's turn, and waits on nobody.
   Every other card opens the change: the message does not speak of a shared ticket.
 - *Cheers* shows one thanks at a time from `kudos`, the named ones and then the reviews with no name, and last week's `badges` as stickers that say who at a press.
 - *Decisions*, *Weekly recap*, *Write a handoff* and *Skills and plugins* are small links under each view.
 
+A view that was not read whole says so and why. It never says that every thanks is said, that the road is clear, or that a new picture starts.
 No answer of the three views holds an age, a count or a rank of a person. A star and "Not today" stay in the browser, and the page says so.
 Each view reads through the gate of its features: one that is off leaves its part out, and with all of them off the view is off.
 An old link opens the view that covers it. The suggestion of a reviewer went with the Reviews view: no card has a place for it.
@@ -147,7 +148,7 @@ Both forms keep these rules.
 Each search is narrowed to the owners of the team areas' repositories.
 Each runs under the operator's forge login, so it returns what the forge already shows the operator.
 The last answer stays in the dashboard's memory, and never on disk. After ten minutes the page still shows it at once, with its time, and one refresh runs; a press and a job wait for the new answer (sd:16136).
-The operator's own rows are not taken from `shadow`: its `reason` folds a review request into `watched` (pack `shadow_sync.py:129`).
+The operator's own reviews on Worth a word are not taken from `shadow`: its `reason` folds a review request into `watched` (pack `shadow_sync.py:129`).
 
 **Sends are ask-class.** Nothing leaves the machine for another person without the operator's own press.
 That covers a message, a draft to a person, a channel post, a shared page and a comment on a ticket.
@@ -157,9 +158,10 @@ The operator ruled so (ruling 4): a schedule builds texts, and sends none.
 What holds the rule:
 
 - `team/bin/sd-team` has two verbs, `digest` and `recap` (manifest `bin`, as `research/sd-plugin.json:7`).
-  Each builds the texts and tells the operator that they wait. Neither drafts, sends or queues.
-  `digest` counts the people whose card on Worth a word offers a message, from the read of that view: the page opens no other message (sd-plugins sd:16162).
-- That one message goes to the operator alone, by `notify_operator` (pack `lib/sd_pack/sd_notify.py:77`). It holds counts and ages, and no title.
+  Each tells the operator that a message waits. Neither drafts, sends or queues.
+  `digest` reads Worth a word alone. It counts the people on its three cards that offer a message, and nothing else (sd-plugins sd:16162).
+  Tasks and Decide hold the operator's own waiting items and open decisions, and Cheers the thanks: the job announces none of them.
+- That one message goes to the operator alone, by `notify_operator` (pack `lib/sd_pack/sd_notify.py:77`). It holds counts, and no title.
 - The page has three writes: Draft, Send and Publish. Each is a journal command, so each press leaves a row with its principal
   (pack `dashboard/sd_dashboard/command_journal.py:67`).
 - Send refuses a feature that is not in `team.send`, and the page then shows no Send.
@@ -280,12 +282,12 @@ The query asks for each review's author, to leave out a review that a suggestion
 That login stays in the dashboard's memory with the read. No answer, row, watermark or text holds it.
 The line holds no person, no points, no box and no press. It names the set value that claims `review`, when one does, as a hint.
 The operator opens the link, and gives in the service's own page by hand. The page gives nothing for it, and the service gets no call.
-The line drops when its pull's merge is 7 days old. `sd-team digest` counts these lines among what waits.
+The line drops when its pull's merge is 7 days old. Cheers shows these lines, and no job announces them.
 Code builds the default sentence from the deed's kind, its day and its link, and the value's name.
 That default holds no title and no text of the item: the link's own access rule holds.
 The points are the line's `points`, else the smallest amount the service allows.
 The operator may also start a kudos on any item by hand, as before, and picks the value from the set lines.
-`sd-team digest` counts the suggestions among what waits, and tells the operator. It gives none.
+Cheers shows the suggestions. No job announces or gives one (sd-plugins sd:16162).
 
 *The sentence is the operator's.* A thanks is the one text here that should be a person's own words.
 The Kudos view shows each suggestion's sentence in an edit box, with the built sentence as its default. An empty box keeps the built one.
@@ -610,7 +612,7 @@ Each slice needs the core as the large merge leaves it. Each has its own switch 
    With a team area set and no roster line, the wall holds the open pulls of the team's repositories, and names the operator alone.
 2. **Messages (sd-plugins sd:15871).** The Waiting view, `sd-team digest` and its daily job, and `slack_message.py`.
    It adds Draft and Send, `team.send`, the handoff and kudos.
-   Each morning the operator is told what waits. One press drafts the list of each person with a line.
+   Each morning the operator is told how many people a message waits for. One press drafts the message to one person with a line.
    The digest serves people with a line alone: a direct message needs one.
    The handoff's Send comments on the item's ticket for a `github:` ref, and offers the text for a `jira:` ref.
 3. **Decision log (sd-plugins sd:15872).** The Decisions view, with a watermark that carries the log past 7 days.

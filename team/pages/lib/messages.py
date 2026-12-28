@@ -140,39 +140,24 @@ def parts(slugs) -> list[str]:
 
 
 def _digest(connection, now, people, slugs, alone) -> dict:
-    from sd_dashboard import decisions
-    from sd_db import pr_attention, reads
+    from sd_db import pr_attention
 
+    # A text asks for a look and checks on nothing: what they wrote themselves is not read (sd:16162).
     asked = {(who["login"], why): query.replace("@me", who["login"]) + scope(slugs)
-             for who in people for why, query in pr_attention.SEARCHES
-             # A text to another person asks for a look and checks on nothing: what they wrote themselves is not read (sd:16162).
-             if who["login"] == optin.ME or why != "author"}
+             for who in people[1:] for why, query in pr_attention.SEARCHES if why != "author"}
     # With a team area set and no repository in one, a search would be narrowed to nothing: it is not made.
-    found = forge_read.read("digest", asked) if alone or slugs else {}
-    lists: dict[str, list] = {who["login"]: [] for who in people}
-    for who in people:
-        seen = set()
-        for why, _ in pr_attention.SEARCHES:
-            for pull in found.get((who["login"], why), ()):
-                # shortcut: a red optional check counts as failing, read `_optional_red` too when that misleads.
-                states = pr_attention.states(pull, why, now=now)
-                if states and pull["url"] not in seen and (alone or slug(pull).lower() in slugs):
-                    seen.add(pull["url"])
-                    lists[who["login"]].append({"what": name(pull), "url": pull["url"], "since": day(pull["createdAt"]),
-                                                "why": ", ".join(pr_attention.LABELS[state] for state in states)})
-        lists[who["login"]].sort(key=lambda row: (row["since"], row["url"]))
-    owns = optin.placed(connection)
-    questions = [{"what": line(row["question"]), "url": "/decide#view=decisions", "since": day(row["asked"]), "why": "your ruling"}
-                 for row in decisions.document(connection)["decisions"]
-                 if alone or owns(item=reads.item_by_id(connection, row["item"]))]
+    found = forge_read.read("digest", asked) if asked and slugs else {}
     period = now.date().isoformat()
     entries = []
     for who in people[1:]:
-        rows = [f"- {row['what']}\n  {row['url']}" for row in lists[who["login"]]]
+        pulls = {pull["url"]: pull for why, _ in pr_attention.SEARCHES for pull in found.get((who["login"], why), ())
+                 # shortcut: a red optional check counts as failing, read `_optional_red` too when that misleads.
+                 if pr_attention.states(pull, why, now=now) and slug(pull).lower() in slugs}
+        rows = [f"- {name(pull)}\n  {pull['url']}" for pull in sorted(pulls.values(), key=lambda pull: (day(pull["createdAt"]), pull["url"]))]
         entries.append(_entry(connection, who["login"], f"team:digest:{who['login']}:{period}", who["slack"],
                               capped("When you have a moment, these could use your eyes:", rows) if rows else "",
                               "nothing waits on them" if not rows else "" if who["slack"] else "their roster line has no slack id"))
-    return {"period": period, "rows": lists.get(optin.ME, []) + questions, "entries": entries}
+    return {"period": period, "entries": entries}
 
 
 def digest_open(connection, who: dict, now: datetime) -> bool:
@@ -290,8 +275,8 @@ def key(document: dict) -> str:
     return hashlib.sha256(json.dumps(held, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def build(connection, feature: str, item: int | None = None, texts: dict | None = None, job: bool = False) -> dict:
-    """One feature's document, with the operator's own `texts` for a kudos by entry id. A `job` asks no recognition service. `state` is `off`, `down` for a read that failed, `unset` and `partial` with `reason`, or `read`."""
+def build(connection, feature: str, item: int | None = None, texts: dict | None = None) -> dict:
+    """One feature's document, with the operator's own `texts` for a kudos by entry id. `state` is `off`, `down` for a read that failed, `unset` and `partial` with `reason`, or `read`."""
     out = {"feature": feature, "state": "off", "reason": f"{feature} is off. Turn it on: add it to team.features.",
            "period": "", "rows": [], "entries": [], "send": False, "key": ""}
     if not optin.on(connection, feature):
@@ -311,7 +296,7 @@ def build(connection, feature: str, item: int | None = None, texts: dict | None 
         if feature == "kudos":
             from . import kudos
 
-            out.update(kudos.build(connection, now, people, slugs, alone, texts or {}, job))
+            out.update(kudos.build(connection, now, people, slugs, alone, texts or {}))
         elif feature == "handoff":
             out.update(_handoff(connection, now, people, slugs, alone, item))
         else:
