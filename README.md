@@ -15,7 +15,10 @@ dashboard core, so the core stays a general tool.
   is the Drive attachments of the HOA map and of Home's Map.
   `hoa` and `home` load it from this folder, beside their own, so
   register them from a clone of the whole repository: a copy of one
-  plugin folder alone does not load.
+  plugin folder alone does not load. `claude_text.py` and its command
+  `claude_stdin.sh` are one `claude -p` run with its prompt on stdin,
+  inside the plugin's budget: `mail` and `team` load it, so the same
+  holds for those two.
 
 A plugin's pages sit in `<plugin>/pages/`: one module per page that
 defines `PAGE`, its HTML and `static/` files. The code behind them sits
@@ -274,9 +277,11 @@ core's own engine and page answer first.
 Registering `mail` changes nothing until the core calls it: sd-workflow
 sd:13652 repoints the core's callers and drops its own copies. Both
 copies keep their record and locks in the same state folder, so no
-realm runs twice at once. The HOA and Research plugins still call the
-core's `realm_sweep`, and all three use the realm-free parts of the
-core's `sweep`; `tests/test_mail_plugin.py` lists each, and sd:13652
+realm runs twice at once. The HOA, Mail, Mezmo and Team plugins
+start each `claude` run through the core's `realm_sweep.ask` with
+their own prefix, so the plugin's budget covers it, and Research reads
+its accounts there. HOA, Mail and Research use the realm-free parts of
+the core's `sweep`; `tests/test_mail_plugin.py` lists each, and sd:13652
 keeps those parts in the core.
 
 ## Cutover

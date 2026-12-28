@@ -70,8 +70,6 @@ import fcntl
 import json
 import os
 import re
-import shutil
-import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -86,7 +84,7 @@ except ModuleNotFoundError:  # run by hand: the pack's lib/ is not on the path y
     from sd_db.untrusted import RULE
     from sd_db.workflow import SWEEP_WAIT_QUESTION
 
-from sd_dashboard.claude_env import SHELL_ENV
+from sd_dashboard.realm_sweep import ask, claude_binary
 from sd_dashboard.sweep import DASHBOARD, lock_held, state_dir
 
 REALMS = ("work", "personal")
@@ -94,9 +92,6 @@ SERIES = {"work": "Work sweep", "personal": "Personal sweep"}
 EXIT_OK, EXIT_NONE, EXIT_ERROR = 0, 3, 1
 TIMEOUT = 3600
 SD_SECONDS = 60
-#: How long a stopped run's pipes are read once it is killed: a grandchild a refused group kill left can hold
-#: them open (sd:7910).
-REAP_SECONDS = 5
 #: The core checkout, which the briefs belong to: `sd reports brief add` files a brief only under a registered repository.
 REPO = DASHBOARD.parent
 #: Runs this file as `__main__` with the core dashboard's folder first on the path, so `sd_dashboard` imports in a runner
@@ -157,7 +152,7 @@ DENIED = (
 #: The Work run's other servers, as the user's Claude config defines them: `--setting-sources project` skips that
 #: config (sd:5764). No credential is written here or reaches argv. notion finds the login it stored under its name;
 #: claude expands github's `${NAME}` when it starts the server, and jira's process inherits its JIRA_* variables, both
-#: from env.sh, which the run's shell sources (`WITH_TOKEN`).
+#: from env.sh, which the run's shell sources (`realm_sweep.WITH_TOKEN`).
 WORK_MCP = {
     "notion": {"type": "http", "url": "https://mcp.notion.com/mcp"},
     "jira": {"type": "stdio", "command": "npx", "args": ["-y", "mcp-jira-stdio@latest"]},
@@ -171,14 +166,6 @@ TOLD = (
     "the run starts: if ToolSearch reports it still connecting, wait and search again, up to five times, before "
     "treating that source as unreachable."
 )
-#: What the model's `sd` reads (`sd_work.NOTE_KINDS_ENV`): it writes action notes alone, so no decision and no
-#: `--answers`, which closes a wait (sd:13023). The runner's own `sd` calls do not carry it.
-RUN_LIMITS = {"SD_HANDOFF_RESTORE": "0", "SD_NOTE_KINDS": "action"}
-RUN_ENV_DEFAULTS = {"MCP_CONNECT_TIMEOUT_MS": "60000", "MCP_TOOL_TIMEOUT": "600000"}
-# The dashboard server under launchd has no token. env.sh holds it as CUSTOM_CLAUDE_CODE_OAUTH_TOKEN, so SHELL_ENV
-# (claude_env) sources env.sh and maps it (sd:5791). A machine without the file runs on.
-WITH_TOKEN = SHELL_ENV + 'exec "$@"'
-RESULT_OK = re.compile(r"^RESULT: ok\s*$")
 #: The reply's line naming the sources it read in full, as `READ: mail, drive`.
 READ_LINE = re.compile(r"^READ:(.*)$")
 #: The reply's line naming the filed waits whose thread has a reply, as `ANSWERED: 7, 12` (sd:13023).
@@ -473,58 +460,6 @@ def claude_argv(claude: str, realm: str, prompt: str, mcp_url: str, allowed: lis
     ]
 
 
-def claude_binary() -> str:
-    """CLAUDE_BIN, then `claude` on PATH, then ~/.local/bin/claude, as local-cron-jobs does."""
-    return os.environ.get("CLAUDE_BIN") or shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
-
-
-def ask(argv: list[str], cwd: Path, timeout: int, out, keep: tuple[int, ...] = ()) -> tuple[int, str, list[str]]:
-    """Run claude headless, its reply to `out`, and judge the reply's last line: `RESULT: ok` is 0, anything else 1,
-    so a malformed failure after an earlier ok fails the run.
-
-    The third value is what the reply's last `READ:` line names, and empty without one: an unnamed source was not read.
-
-    `claude -p` exits 0 whatever the prompt concluded. The run gets its own process group, so a timeout stops its MCP
-    children too. SD_HANDOFF_RESTORE=0: an unattended run must not consume a handoff written for a person's session.
-    `keep` are descriptors the run inherits, such as the lock its caller holds.
-    """
-    env = {**RUN_ENV_DEFAULTS, **os.environ, **RUN_LIMITS}
-    try:
-        proc = subprocess.Popen(["sh", "-c", WITH_TOKEN, "claude-run", *argv], cwd=cwd, env=env, text=True,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                start_new_session=True, pass_fds=keep)
-    except OSError as error:
-        return EXIT_ERROR, f"cannot start {argv[0]}: {error}", []
-    try:
-        stdout, stderr = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        except PermissionError:  # EPERM: macOS for an exiting group, or a sandbox (sd:7900)
-            proc.kill()
-        try:
-            proc.communicate(timeout=REAP_SECONDS)
-        except subprocess.TimeoutExpired:
-            # A grandchild the group kill missed holds the pipes; the run is dead, so stop reading them.
-            proc.stdout.close()
-            proc.stderr.close()
-            proc.wait()
-        return EXIT_ERROR, f"the run passed {timeout}s and was stopped", []
-    print(stdout.rstrip(), file=out)
-    if proc.returncode != 0:
-        tail = (stderr or stdout).strip().splitlines()[-1:] or [""]
-        return EXIT_ERROR, f"claude exited {proc.returncode}: {tail[0][:200]}", []
-    last = (stdout.strip().splitlines() or [""])[-1]
-    reads = [m[1] for m in map(READ_LINE.match, stdout.splitlines()) if m]
-    # The names the since block shows, read loosely: case, stray punctuation, and gmail for mail, as followup refs say.
-    names = [name.strip(" .`").lower() for name in reads[-1].split(",")] if reads else []
-    read = ["mail" if name == "gmail" else name for name in names if name]
-    return (EXIT_OK, last, read) if RESULT_OK.match(last) else (
-        EXIT_ERROR, last if last.startswith("RESULT: ") else f"the reply's last line is no RESULT: line: {last[:200]!r}", read)
-
-
 def sd(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run([os.environ.get("REALM_SWEEP_SD", "sd"), *args], capture_output=True, text=True,
                           timeout=SD_SECONDS, check=False, stdin=subprocess.DEVNULL)
@@ -605,14 +540,25 @@ def checkpoints(realm: str, previous: dict) -> dict:
     return {source: previous.get("started") if source in read else before.get(source) for source in SOURCES[realm]}
 
 
-def answered(log: Path) -> list[str]:
-    """The ids the reply's last `ANSWERED:` line names, as written; none without one or when the log does not read."""
+def said(log: Path, line: re.Pattern) -> str:
+    """What the reply's last `line` names; "" without one or when the log does not read."""
     try:
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
-        return []
-    found = [m[1] for m in map(ANSWERED_LINE.match, lines) if m]
-    return [name.strip(" .`") for name in re.split(r"[,;\s]+", found[-1]) if name.strip(" .`")] if found else []
+        return ""
+    return next((m[1] for m in map(line.match, reversed(lines)) if m), "")
+
+
+def sources_read(log: Path) -> list[str]:
+    """The sources the reply names as read in full: an unnamed source was not read. The names are read loosely: case,
+    stray punctuation, and gmail for mail, as followup refs say."""
+    names = [name.strip(" .`").lower() for name in said(log, READ_LINE).split(",")]
+    return ["mail" if name == "gmail" else name for name in names if name]
+
+
+def answered(log: Path) -> list[str]:
+    """The ids of the answered waits the reply names, as written."""
+    return [name.strip(" .`") for name in re.split(r"[,;\s]+", said(log, ANSWERED_LINE)) if name.strip(" .`")]
 
 
 #: The question an answered wait gets, once (sd:13023); its first line marks it as this sweep's.
@@ -755,8 +701,9 @@ def sweep(realm: str, state: Path, out, err, lock: int) -> int:
     with log.open("a", encoding="utf-8") as logged:
         if not sent:
             print(UNCHECKED, file=logged, flush=True)
-        code, reason, read = ask(argv, folder, int(os.environ.get("REALM_SWEEP_TIMEOUT", TIMEOUT)), logged,
-                                 keep=(lock,))
+        code, reason, _ = ask(argv, folder, int(os.environ.get("REALM_SWEEP_TIMEOUT", TIMEOUT)), logged,
+                              keep=(lock,), plugin="mail")
+    read = sources_read(log)
     # Only a configured source the reply names counts as read; the rest keep their checkpoints and show as gaps.
     record.update(read=[source for source in configured if source in read],
                   gaps=[source for source in configured if source not in read])

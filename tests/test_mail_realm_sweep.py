@@ -46,6 +46,12 @@ prompt = argv[argv.index("-p") + 1]
 with open(os.environ["STUB_SEEN"], "a") as seen:
     seen.write(json.dumps(argv) + "\n")
 mode = os.environ.get("STUB_MODE", "")
+# STUB_JSON is the run's dollars: the reply is then the JSON claude prints for `--output-format json`.
+if os.environ.get("STUB_JSON"):
+    import atexit, io
+    said, sys.stdout = sys.stdout, io.StringIO()
+    atexit.register(lambda: said.write(json.dumps({"type": "result", "result": sys.stdout.getvalue(),
+                                                   "total_cost_usd": float(os.environ["STUB_JSON"])})))
 # "hang" names its pid in STUB_READY, then outlives any test: the test kills it.
 if mode == "hang":
     import time
@@ -226,6 +232,16 @@ class Run(unittest.TestCase):
 
     def sd_calls(self):
         return self.calls.read_text().splitlines() if self.calls.exists() else []
+
+    def test_the_run_is_charged_to_the_mail_plugin_and_a_spent_budget_starts_none(self):
+        self.assertEqual(self.sweep("run", "work", STUB_JSON="0.25").returncode, 0)
+        rows = [tuple(row) for row in self.connection.execute("SELECT plugin, usd FROM cost")]
+        self.assertEqual(rows, [("mail", 0.25)])
+        self.assertEqual(self.record("work")["read"], ["mail", "drive"])  # READ: is found in a JSON reply too
+        self.set(**{"dashboard.plugin_budgets": "mail 0.25"})
+        self.assertEqual(self.sweep("run", "work").returncode, 1)
+        self.assertIn("the mail plugin spent $0.25 of its $0.25 budget", self.record("work")["reason"])
+        self.assertEqual(len(self.prompts()), 1)
 
     def test_the_prompt_marks_what_the_sweep_reads_as_outside_text(self):
         """sd:12599. The sweep fetches mail, Notion, Jira and GitHub itself: its prompt carries the shared rule."""
