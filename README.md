@@ -59,6 +59,15 @@ from `sd_dashboard`.
   Pull requests reads both. `mezmo.repos` and `mezmo.watchers` name the
   checkouts and the message watchers that are this area's.
 
+  Jenkins lists the newest build of each open pull request you opened
+  under `mezmo.owners`, failed first, with at most 10 redacted failing
+  lines. The page reads the workflow database alone. The collector,
+  `sd-mezmo jenkins <path to jenkins.sh>`, fills it: run it from a job
+  every 10 minutes on the machine where Jenkins answers. It calls
+  `jenkins.sh wait <owner/repo#N> --timeout 0` for each pull request and
+  exits 1 when one was not read. That one keeps its last result, with
+  the time of that read and the reason.
+
   This plugin was `work/`, the Work report page at `/work/report`. A
   machine that still has it runs `sd plugin remove work`, which offers
   to delete the old keys.

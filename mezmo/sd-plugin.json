@@ -1,12 +1,13 @@
 {
   "prefix": "mezmo",
-  "description": "Adds the Mezmo area: the day job's overview, tasks, briefs and reports, and its experiments.",
+  "description": "Adds the Mezmo area: the day job's overview, Jenkins builds, tasks, briefs and reports, and its experiments.",
+  "bin": ["sd-mezmo"],
   "dashboard": {
     "pages": "pages"
   },
   "config": {
     "owners": {
-      "description": "The GitHub owners whose pull requests need a ticket, comma-separated: GitHub's No ticket filter reads it",
+      "description": "The GitHub owners whose pull requests need a ticket, comma-separated: GitHub's No ticket filter and the Jenkins view read it",
       "pattern": "[A-Za-z0-9-]+(?: *, *[A-Za-z0-9-]+)*"
     },
     "exempt_repos": {

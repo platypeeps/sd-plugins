@@ -12,3 +12,8 @@
   .ledger.xp tbody tr { grid-template-columns: 1.75rem minmax(0, 1fr) auto; grid-template-areas: "g what acts" ". upd upd" ". asks asks" ". links links"; }
   .ledger.xp .upd { grid-area: upd; } .ledger.xp .ask { grid-area: asks; } .ledger.xp .lnk { grid-area: links; }
 }
+/* Jenkins (sd:16130): one row per open pull request, its failing lines folded. */
+.jk td { vertical-align: top; padding-top: var(--space-xs); padding-bottom: var(--space-xs); }
+.jk .what, .jk .res { min-width: 0; overflow-wrap: anywhere; }
+.jk .line { display: block; margin-top: var(--space-3xs); color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.4; }
+.jk pre { margin: var(--space-2xs) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 var(--text-xs)/1.4 var(--font-data); }
