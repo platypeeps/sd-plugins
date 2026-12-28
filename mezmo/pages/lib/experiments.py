@@ -732,7 +732,7 @@ def run(folder: Path, out, err) -> int:
     except (KeyError, OSError, ValueError) as error:
         return end("failed", f"the run was not built: {error}")
     with (folder / "run.log").open("a", encoding="utf-8") as logged:
-        code, reason, _ = realm_sweep.ask(argv, folder, timeout, logged, keep=(lock,))
+        code, reason, _ = realm_sweep.ask(argv, folder, timeout, logged, keep=(lock,), plugin="mezmo")
     if code != realm_sweep.EXIT_OK:
         return end("failed", reason)
     try:

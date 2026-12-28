@@ -128,7 +128,7 @@ A search that the forge cut short is "not read" for its repositories, and no sha
 Both forms keep these rules.
 Each search is narrowed to the owners of the team areas' repositories.
 Each runs under the operator's forge login, so it returns what the forge already shows the operator.
-The answer stays in the dashboard's memory for ten minutes, and never on disk.
+The last answer stays in the dashboard's memory, and never on disk. After ten minutes the page still shows it at once, with its time, and one refresh runs; a press and a job wait for the new answer (sd:16136).
 The operator's own rows are not taken from `shadow`: its `reason` folds a review request into `watched` (pack `shadow_sync.py:129`).
 
 **Sends are ask-class.** Nothing leaves the machine for another person without the operator's own press.
@@ -535,6 +535,7 @@ The cases of every slice, built or not:
 | A row from a personal area | Each page shows it to the operator | Dropped before any view, message or mirror; so is a row of unknown area | `test_a_row_of_an_area_off_the_list_or_unknown_never_leaves` |
 | `team.areas` names a personal area | No such key | The save refuses the value | `test_the_team_areas_refuse_home_hoa_and_personal` |
 | The forge read fails | The operator's own alerts name it | The view says "not read" and why, never "nothing waits"; no text is built | `test_a_failed_forge_read_is_unknown_and_builds_no_digest` |
+| The refresh of an old answer fails | No such refresh | The page keeps the last answer, says when it is from and why the forge was not read again; a press refuses with that reason; a job says "not read" | `test_a_refresh_that_failed_keeps_the_answer_and_says_why`, `test_a_press_and_a_job_never_take_an_old_answer` |
 | The read by repository fails, or the forge cuts it short | No such read | Those repositories say "not read"; no wall copy and no recap is built from a part | `test_a_cut_repository_read_is_unknown_and_builds_no_shared_text` |
 | A handoff on an item with a `github:` ref | The operator writes it on the ticket by hand | A Send press posts one comment on that ticket; one watermark; the journal row names the ref | `test_a_handoff_press_comments_once_on_the_items_ticket` |
 | The run stops between the comment and its record | The same | The `posting` watermark stays; the next press finds the mark among the ticket's comments, completes the watermark and posts none | `test_a_handoff_cut_off_before_its_record_is_not_posted_again` |

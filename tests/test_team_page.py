@@ -65,6 +65,18 @@ class TheScript(unittest.TestCase):
         self.assertIn("It may have gone already", rows[2])
         self.assertIn("Not offered: no slack id.", rows[4])
 
+    def test_an_old_answer_is_shown_with_its_time_and_read_once_more(self):
+        out = self.run_page("await view('kudos'); await flush(); R.sub = ELS.sub.textContent; R.msgs = ELS.msgs.html;",
+                            document([entry(ANA, **self.GIVE)], feature="kudos"),
+                            "if (OUT.gets.length === 1) return [200, { ...DOC, refreshing: true }]; R.first = ELS.sub.textContent;"
+                            " R.box = ELS.msgs.html;")
+        self.assertEqual(out["gets"], ["/api/team/kudos"] * 2)
+        self.assertIn("As of 2026-09-09 12:00 UTC, refreshing", out["R"]["first"])
+        self.assertNotIn("refreshing", out["R"]["sub"])
+        # A redraw would take the box from under the operator's cursor.
+        self.assertRegex(out["R"]["box"], r"<textarea[^>]* disabled")
+        self.assertNotRegex(out["R"]["msgs"], r"<textarea[^>]* disabled")
+
     def test_a_second_unknown_outcome_takes_a_second_tick(self):
         out = self.run_page("await view('digest'); tick(0, true); R.ticked = ELS.msgs.html.includes(' checked'); await press('send'); R.after = ELS.msgs.html.includes(' checked');"
                             " await press('send');", document([entry(ANA, "unknown", was={"state": "unknown", "at": "1"})], send=True),

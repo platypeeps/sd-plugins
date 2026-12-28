@@ -105,6 +105,8 @@ def request(payload: dict, principal: str):
             if asked["mode"] == "send" and not optin.sends(connection, feature):
                 raise ValueError(f"team.send does not hold {feature}: this press can only draft.")
             shown = messages.build(connection, feature, asked.get("item"), asked["texts"])
+            if shown["state"] == "down":
+                return 409, {"error": shown["reason"]}
             if shown["key"] != asked["key"]:
                 return 409, {"error": "The messages changed since the page showed them. Read them again, then press."}
             entries = {entry["id"]: entry for entry in shown["entries"] if messages.pressable(feature, entry)}

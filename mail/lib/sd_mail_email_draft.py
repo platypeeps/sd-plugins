@@ -9,12 +9,13 @@ revision it read; `request` checks the body before the server opens a writer, an
 1. The item as it is now. Its revision must be the one the page read (`StaleItem`, a 409), so a second click from the
    same page, after the first one's note landed, drafts nothing. Its kind must be one of `KINDS`, and the Gmail account
    must be set: `EMAIL_FROM`, the account `local-notify` sends from and Notes reads (`notes_screen.workspace`), for a
-   Personal, HOA or Home item; any other realm's item, and any item a realm sweep filed (`<realm>-sweep:` ref), drafts
-   in that realm's `google.accounts.<realm>.email` or is refused.
+   Personal, HOA or Home item, and one of any other area of type personal; an item of an area of type work, and any item
+   a realm sweep filed (`<realm>-sweep:` ref), drafts in `google.accounts.<realm>.email` or is refused. So is one of an
+   area whose type is not known (sd:16133).
 2. `claude -p` writes the draft: the fixed `PROMPT` and the item's title, description and notes, all on stdin, never in
-   argv or a shell line. It runs with no tools and no MCP servers, sources `~/.config/shell/env.sh` on the same line for
-   its token, and is bounded by `MODEL_TIMEOUT`: past it the whole process group is killed. The reply must be a
-   `Subject:` line, a blank line and a body; anything else saves nothing.
+   argv or a shell line. It runs with no tools and no MCP servers, through `shared/claude_text.py`, so the mail plugin's
+   budget covers it, and is bounded by `MODEL_TIMEOUT`. The reply must be a `Subject:` line, a blank line, a body and
+   `RESULT: ok`; anything else saves nothing.
 3. workspace-mcp's `draft_gmail_message` saves it, with no recipient, through `local-mail-intake`'s client. No other
    Gmail tool is called; `tests/test_mail_email_draft.py` fails a send. A call refused by the server saved nothing; a call with no
    answer may have saved a draft, and the note says so.
@@ -28,14 +29,13 @@ the first one's note in the revision and is refused.
 
 from __future__ import annotations
 
+import importlib.util
 import json
-import os
 import re
 import shlex
-import signal
 import sqlite3
-import subprocess
 import threading
+from pathlib import Path
 from urllib.parse import quote
 
 from sd_db import workflow
@@ -45,7 +45,12 @@ from sd_db.untrusted import wrap
 
 import sd_mail_realm_sweep as realm_sweep
 from sd_dashboard import notes_screen
-from sd_dashboard.claude_env import SHELL_ENV
+
+_spec = importlib.util.spec_from_file_location("sd_plugins_shared_claude_text",
+                                               Path(__file__).resolve().parents[2] / "shared" / "claude_text.py")
+claude_text = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(claude_text)
+area_type = realm_sweep.area_type
 
 __all__ = ["KINDS", "MODEL_TIMEOUT", "GMAIL_TIMEOUT", "TOOL", "prompt", "reply", "request", "start"]
 
@@ -61,15 +66,9 @@ DRAFTING = threading.Lock()
 
 PROMPT = ("Write a short plain-text email about the work item below, in the first person, from the person who owns "
           "it. Name no recipient and invent no fact, name, address or date the item does not state. Reply with "
-          "exactly this and nothing else: one line `Subject: <subject>`, one blank line, then the body.")
-#: After a kill, how long the run's pipes are read before they are closed unread.
-REAP_TIMEOUT = 5
-#: The `sh -c` line of one `claude -p` with no built-in tools. launchd gives the dashboard 256 open files, and claude
-#: aborts below that need (local-cron-jobs raises it too); the LaunchAgent's PATH lacks ~/.local/bin, where the native
-#: installer puts claude. `SHELL_ENV` (claude_env) sources ~/.config/shell/env.sh and maps its CUSTOM_ token (sd:5791).
-CLAUDE = (SHELL_ENV + 'ulimit -S -n 65536 2>/dev/null; '
-          'exec "${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")}" -p --model sonnet '
-          '--restricted --strict-mcp-config --tools "" --no-session-persistence')
+          "exactly this and nothing else: one line `Subject: <subject>`, one blank line, the body, then one last line: "
+          "`RESULT: ok`. When you cannot write it, that last line is `RESULT: failed, <why, in one short sentence>`.")
+ARGUMENTS = ("-p", "--model", "sonnet", "--restricted", "--strict-mcp-config", "--tools", "", "--no-session-persistence")
 NOTE = 'Draft email: saved Gmail draft "{subject}" (draft {draft}); it is not sent. Open it in Drafts: {link}'
 FAILED = "Draft email failed: {why}"
 
@@ -105,33 +104,6 @@ def reply(text: str) -> tuple[str, str]:
     if not body:
         raise ValueError("the reply had no body")
     return found[1].strip(), body
-
-
-def _model(text: str) -> str:
-    """The reply of one bounded run of `CLAUDE`; `TimeoutError` or `RuntimeError` saying why there is none."""
-    child = subprocess.Popen(["sh", "-c", CLAUDE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, text=True, start_new_session=True)
-    try:
-        out, err = child.communicate(text, timeout=MODEL_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(child.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        except PermissionError:  # EPERM: macOS for an exiting group, or a sandbox (sd:7900)
-            child.kill()
-        try:
-            child.communicate(timeout=REAP_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            # A descendant that left the group still holds the pipes; the run is dead, so stop reading them.
-            child.stdout.close()
-            child.stderr.close()
-            child.wait()
-        raise TimeoutError(f"claude -p gave no answer in {MODEL_TIMEOUT} s") from None
-    if child.returncode != 0:
-        said = (err.strip() or out.strip() or "no output").splitlines()[-1]
-        raise RuntimeError(f"claude -p exited {child.returncode}: {said}")
-    return out
 
 
 def _save(url: str, account: str, subject: str, body: str) -> str:
@@ -188,9 +160,7 @@ def start(connection, item: int, *, expected_revision: str, who: str):
         elif not account:
             return 503, {"error": f"Draft email needs the Gmail account. {why}"}
         try:
-            subject, body = reply(_model(prompt(state)))
-        except TimeoutError as error:
-            return _failed(connection, item, who, 504, f"{error}. No Gmail draft was saved.")
+            subject, body = reply(claude_text.run("mail", prompt(state), ARGUMENTS, MODEL_TIMEOUT))
         except (OSError, RuntimeError, ValueError) as error:
             return _failed(connection, item, who, 503, f"{error}. No Gmail draft was saved.")
         try:
@@ -212,17 +182,17 @@ def start(connection, item: int, *, expected_revision: str, who: str):
         return state
 
 
-#: The realms whose items draft in the notify account (`notes_screen.workspace`), as before the review of
-#: build/sd-3311: Personal, HOA and the built-in Home area. Every other realm drafts in its own account or not at all.
+#: The areas whose items draft in the notify account (`notes_screen.workspace`), as before the review of
+#: build/sd-3311: Personal, HOA and the built-in Home area. Any other area's type picks the account (`area_type`).
 NOTIFY_REALMS = ("personal", "hoa", "home")
 
 
 def _realm_account(connection, row) -> tuple[str | None, str, str]:
     """`(None, "", "")` for an item that drafts in the notify account, else `(realm, address, why none)` (review of
     build/sd-3311, sd:11218). The realm is the item's own area, else its repository's (`places.realm_of`), as Tasks
-    places it; a followup others owe is placed by its own area alone. A sweep realm's address is its `google.accounts.<realm>.email` (`realm_sweep.account`); any other realm,
-    or one not known, has none, so a draft about it is refused before the model reads it: work correspondence must not
-    land in the personal account."""
+    places it; a followup others owe is placed by its own area alone. An area of type work has the address
+    `google.accounts.work.email` (`realm_sweep.account`), whatever its id; one whose type is not known has none, so a
+    draft about it is refused before the model reads it: work correspondence must not land in the personal account."""
     from sd_db import writes
 
     from sd_dashboard.places import checkout, realm_of, realms
@@ -233,7 +203,7 @@ def _realm_account(connection, row) -> tuple[str | None, str, str]:
         # area says; Personal's notify account may be another address.
         key = realm_sweep.ACCOUNT.format(realm=swept)
         return (swept, *realm_sweep.account(swept, writes.read_settings(connection, [key])))
-    realm = workflow.item_area(row)
+    realm, rules = workflow.item_area(row), None
     if not realm and _others_owe(row):
         # Round 3: a followup others owe is correspondence, and a repository no realm glob matches reads Personal
         # (`places.realm_of`), so an inferred realm could still put a work one in the personal account.
@@ -242,14 +212,19 @@ def _realm_account(connection, row) -> tuple[str | None, str, str]:
         found = realms(connection)
         rules = found["list"] if found["state"] in ("read", "partial") else None
         realm = realm_of(row["repo"], row["kind"], rules, checkout(connection)[0])
-    if realm in NOTIFY_REALMS:
+    placed = realm == "personal" and rules is not None and row["repo"]  # Personal by no line, not by its own word
+    if realm in NOTIFY_REALMS and not placed:
         return None, "", ""
     if realm is None:
         return "unplaced", "", "its realm is not known, as the dashboard.realms row did not read"
-    if realm not in realm_sweep.REALMS:
-        return realm, "", "no Gmail account is set for that realm"
-    key = realm_sweep.ACCOUNT.format(realm=realm)
-    return (realm, *realm_sweep.account(realm, writes.read_settings(connection, [key])))
+    try:
+        kind = area_type.type_of(realm, area_type.types(), rules)
+    except ValueError as why:
+        return realm, "", str(why)
+    if kind != "work":
+        return None, "", ""
+    key = realm_sweep.ACCOUNT.format(realm=kind)
+    return (realm, *realm_sweep.account(kind, writes.read_settings(connection, [key])))
 
 
 def _swept_by(row) -> str | None:

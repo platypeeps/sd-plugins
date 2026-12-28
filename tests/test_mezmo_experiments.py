@@ -73,7 +73,7 @@ def dead_pid() -> int:
 
 
 class Case(Plugged, ScreenCase):
-    """With the plugin's page registered: the work area is an area only while a page stands for it (`places.placer`)."""
+    """With the plugin's page registered: the mezmo area is an area only while a page stands for it (`places.placer`)."""
 
     def setUp(self):
         super().setUp()
@@ -95,8 +95,8 @@ class Case(Plugged, ScreenCase):
         opened.start()
         self.addCleanup(opened.stop)
         writes.set_setting(self.connection, screens.experiments.SOURCE_KEY, f"collection://{SOURCE}")
-        # The checkouts under research/ are the work area's, as the operator's realm rows place them.
-        writes.set_setting(self.connection, "dashboard.realms", f"realm|work|Work|{self.root}/research/*\n")
+        # The checkouts under research/ are the mezmo area's, as the operator's realm rows place them.
+        writes.set_setting(self.connection, "dashboard.realms", f"realm|mezmo|Mezmo|{self.root}/research/*\n")
         self.state = screens.experiments.state_dir()
 
     def knows(self):
@@ -132,7 +132,8 @@ class Case(Plugged, ScreenCase):
         `files` in its folder."""
         seen = {}
 
-        def ask(argv, cwd, timeout, out, keep=()):
+        def ask(argv, cwd, timeout, out, keep=(), plugin=None):
+            self.assertEqual(plugin, "mezmo", "the run is in no plugin's budget")
             seen["argv"], seen["keep"] = argv, keep
             for name, value in (files or {}).items():
                 (Path(cwd) / name).write_text(value if isinstance(value, str) else json.dumps(value))
@@ -331,7 +332,7 @@ class TheAttach(Case):
             (self.root / key / "research.conf.py").write_text("DOCUMENTS = []\n")
             self.repo(str(self.root / key))
         self.knows()
-        writes.set_setting(self.connection, "dashboard.realms", f"realm|work|Work|{self.root}/group/*\n")  # gamma is the work area's
+        writes.set_setting(self.connection, "dashboard.realms", f"realm|mezmo|Mezmo|{self.root}/group/*\n")  # gamma is the mezmo area's
         repos.set_declaration(self.connection, self.root / "group" / "gamma", "experiment", {"page": PAGE, "data_source": SOURCE})
         self.cache()
         for asked in ("", "research/alpha"):
@@ -380,11 +381,11 @@ class TheAttach(Case):
 
 
 class TheArea(Case):
-    """Closing review of sd:15830: the page's picker lists the work area's checkouts, and the Slides route checks the
+    """Closing review of sd:15830: the page's picker lists the mezmo area's checkouts, and the Slides route checks the
     area again at the write. The attach, draft and apply routes checked the checkout and its link, not its area: a
     personal checkout's key reached the draft launcher, which reads that checkout for a work experiment."""
 
-    REFUSED = ("notes/home is not a checkout of the work area (its area is personal): an experiment is linked, drafted "
+    REFUSED = ("notes/home is not a checkout of the mezmo area (its area is personal): an experiment is linked, drafted "
                "and applied only for a checkout of that area. Nothing was read or written.")
 
     def setUp(self):
@@ -416,11 +417,11 @@ class TheArea(Case):
         self.assertEqual((doc["link"], doc["link_error"]), (None, self.REFUSED))
         self.assertNotIn(PAGE2, json.dumps(doc))
         self.assertEqual(screens.experiments.document(self.connection, "research/alpha")["link"]["page"], PAGE)
-        # An area that was not read is not the work area: no link is listed, and the project's own read says why.
+        # An area that was not read is not the mezmo area: no link is listed, and the project's own read says why.
         with mock.patch("sd_dashboard.places.placer", return_value=lambda **_: None):
             doc = screens.experiments.document(self.connection, "research/alpha")
         self.assertEqual((doc["links"], doc["link"], doc["link_error"].split(":")[0]),
-                         ({}, None, "research/alpha is not a checkout of the work area (its area was not read)"))
+                         ({}, None, "research/alpha is not a checkout of the mezmo area (its area was not read)"))
 
     def test_a_run_of_a_checkout_of_another_area_is_not_in_the_answer(self):
         """Second pass over the fixes: the GET filtered `link` and `links` and returned the recent runs whole, so a
@@ -447,7 +448,7 @@ class TheArea(Case):
                 text = json.dumps(doc)
                 self.assertEqual([held for held in (PAGE2, "notion.example.test", "Pond pump", "research/gone", *list(theirs)[:3])
                                   if held in text], [])
-        # An area that was not read is not the work area: only the run that names no checkout is listed.
+        # An area that was not read is not the mezmo area: only the run that names no checkout is listed.
         with mock.patch("sd_dashboard.places.placer", return_value=lambda **_: None):
             doc = screens.experiments.document(self.connection)
         self.assertEqual([run["run"] for run in doc["runs"]], ["20261019-100003-000001"])
@@ -455,17 +456,17 @@ class TheArea(Case):
     def test_a_draft_of_a_checkout_that_left_the_area_is_not_applied(self):
         self.link()
         run, fingerprint = self.draft("status", STATUS)
-        work = f"realm|work|Work|{self.root}/research/*\n"
-        writes.set_setting(self.connection, "dashboard.realms", f"realm|work|Work|{self.root}/elsewhere/*\n")
+        work = f"realm|mezmo|Mezmo|{self.root}/research/*\n"
+        writes.set_setting(self.connection, "dashboard.realms", f"realm|mezmo|Mezmo|{self.root}/elsewhere/*\n")
         status, body = self.apply(run, fingerprint)
         self.assertEqual((status, body["error"].split(":")[0]),
-                         (409, "research/alpha is not a checkout of the work area (its area is personal)"))
-        # An area that was not read is not the work area.
+                         (409, "research/alpha is not a checkout of the mezmo area (its area is personal)"))
+        # An area that was not read is not the mezmo area.
         writes.set_setting(self.connection, "dashboard.realms", work)
         with mock.patch("sd_dashboard.places.placer", return_value=lambda **_: None):
             status, body = self.apply(run, fingerprint)
         self.assertEqual((status, body["error"].split(":")[0]),
-                         (409, "research/alpha is not a checkout of the work area (its area was not read)"))
+                         (409, "research/alpha is not a checkout of the mezmo area (its area was not read)"))
         self.assertEqual([p.name for p in (self.state / "runs").iterdir()], [run], "no apply run starts")
         status, started = self.apply(run, fingerprint)
         self.assertEqual(status, 202, started)
@@ -693,8 +694,8 @@ class TheRegistration(ScreenCase):
         (found,) = [entry for entry in pages if entry.routes[0] == "/mezmo"]
         self.assertEqual((found.section, found.routes, tuple(api_paths(found))),
                          ("Mezmo", ("/mezmo",), ("/api/mezmo/experiments", "/api/mezmo/experiments/act", "/api/mezmo/slides", "/api/mezmo/slides/status")))
-        # The page stands for the realm `work`: the rail lists it in place of the realm's built-in page.
-        self.assertEqual((found.area.icon, found.area.realm, found.area.group, found.area.under), ("monitor", "work", "", ""))
+        # The page stands for the realm `mezmo`: the rail lists it in place of the realm's built-in page.
+        self.assertEqual((found.area.icon, found.area.realm, found.area.group, found.area.under), ("monitor", "mezmo", "", ""))
         self.assertEqual(sorted(name for name in assets if name.startswith("mezmo/")),
                          ["mezmo/experiments.js", "mezmo/mezmo.css"])
         slides, act = found.commands
@@ -754,7 +755,7 @@ class TheScript(ScreenCase):
             project("research/alpha", "Alpha"), project("research/beta", "Beta"), project("group/gamma", "Gamma")]})
         rows = {row["key"]: row for row in self.doc["projects"]}
         for row in rows.values():
-            row["area"] = "work"  # as the Research plugin's board places each checkout (`research._board`)
+            row["area"] = "mezmo"  # as the Research plugin's board places each checkout (`research._board`)
         rows["research/alpha"]["experiment"] = {
             "state": "Waiting on review", "tone": "caution", "updated": "2026-08-20", "stale": True,
             "line": "11 pull requests are open.", "error": "", "deck": True, "deck_url": "https://example.test/deck",
@@ -775,7 +776,7 @@ class TheScript(ScreenCase):
 
     def run_page(self, body, answer=None, *, row="null", view="'experiments'"):
         script = (STAND_IN + MARKUP_JS + "\nconst mk = window.markup.html;\n" + SHELL + SHELL_MORE
-                  + f"\nROW = {row}; VIEW = {view};\ndocument.body.dataset.place = 'work';\nANSWER = {answer or self.answer()};\n" + inner(EXPERIMENTS_JS)
+                  + f"\nROW = {row}; VIEW = {view};\ndocument.body.dataset.place = 'mezmo';\nANSWER = {answer or self.answer()};\n" + inner(EXPERIMENTS_JS)
                   + "\nvar R = {};\n(async () => { try {\n(DOC_LISTENERS.DOMContentLoaded || []).forEach(f => f());\nawait flush();\n"
                   + body + "\n} catch (e) { OUT.error = String(e) + ' ' + e.stack; } })();\n"
                   + "function run() { OUT.R = R; OUT.toasts = OUT.toasts.map(t => [t.msg, !!t.undo]); return JSON.stringify(OUT); }\n")
@@ -799,6 +800,13 @@ class TheScript(ScreenCase):
                                                "/api/research/deck/status", "/api/research/page"])
         self.assertEqual(out["R"]["selected"], "research/alpha", "the first brief is selected while the view shows")
         self.assertEqual(out["posts"], [])
+
+    def test_a_checkout_whose_git_was_not_read_keeps_its_row_and_its_details_say_why(self):
+        # sd:16084: the brief is a file read, so a slow git call takes no experiment off the list.
+        self.doc["projects"][0]["git"] = {"error": "git took longer than 1 second"}
+        out = self.run_page("R.rows = ELS['xp-rows'].html; R.det = ELS.details.html;")
+        self.assertEqual(re.findall(r'<tr data-id="([^"]+)"', out["R"]["rows"]), ["research/alpha", "research/beta"])
+        self.assertIn("<dt>Git</dt><dd>not read: git took longer than 1 second</dd>", out["R"]["det"])
 
     def test_experiments_lists_each_status_brief_with_its_state_staleness_asks_and_links(self):
         """pack sd:5525: one row per brief; a stale Updated day and an unread brief each say so; each row has its action."""

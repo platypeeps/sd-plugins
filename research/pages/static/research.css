@@ -98,6 +98,30 @@
 .claim .meta .chip { font-size: var(--text-2xs); }
 .claim .meta .chip .i { width: 0.8rem; height: 0.8rem; }
 
+/* Evidence map (sd:16088): geometry is in the SVG's attributes; colour, dash and light are here. A line's dash and the legend say
+ * its state without colour. The curves' box is stretched, so their stroke keeps its own width. */
+.evmap { display: block; }
+.ev { fill: none; vector-effect: non-scaling-stroke; }
+.ev-supported { stroke: var(--color-ok); }
+.ev-unverified { stroke: var(--color-unknown); stroke-dasharray: 5 3; }
+.evkey { vertical-align: middle; }
+.evkey .ev { stroke-width: 2; }
+.evmap path { stroke-width: 1.25; opacity: .6; }
+.evmap[data-on] .ev { opacity: .12; }
+.evmap[data-on] .ev[data-lit] { opacity: 1; }
+.evmap[data-on] path[data-lit] { stroke-width: 2; }
+.edoc div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--text-xs)/16px var(--font-data); color: var(--color-ink-2); }
+.esrc rect { fill: var(--color-panel); stroke: var(--color-rule); }
+.esrc[data-i] { cursor: pointer; outline: none; }
+.esrc[data-idle] rect { fill: none; stroke-dasharray: 3 3; }
+.esrc[data-i]:hover rect { fill: var(--color-well); stroke: var(--color-ink-2); }
+.esrc[aria-current="true"] rect { fill: var(--color-accent-bg); stroke: var(--color-accent); }
+.esrc:focus-visible rect { stroke: var(--color-focus); stroke-width: 2; }
+.esl { display: flex; gap: var(--space-2xs); padding: 0 var(--space-2xs); font: 400 var(--text-xs)/20px var(--font-ui); color: var(--color-ink); }
+.esl span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.esl :is(b, i) { font: 500 var(--text-xs)/20px var(--font-data); }
+.esl i, .esrc:is([data-idle], [data-past]) .esl { color: var(--color-muted); }
+
 .proposal .label { color: var(--color-ink-2); }
 .proposal .tag { margin-left: auto; font: 500 var(--text-2xs)/1 var(--font-data); color: var(--color-muted); border: 1px dashed var(--color-rule); padding: 2px 5px; border-radius: var(--radius-sm); }
 .details .kind { font: 600 var(--text-2xs)/1 var(--font-label); letter-spacing: 0.09em; text-transform: uppercase; color: var(--color-muted); }

@@ -15,7 +15,12 @@ dashboard core, so the core stays a general tool.
   is the Drive attachments of the HOA map and of Home's Map.
   `hoa` and `home` load it from this folder, beside their own, so
   register them from a clone of the whole repository: a copy of one
-  plugin folder alone does not load.
+  plugin folder alone does not load. `claude_text.py` and its command
+  `claude_stdin.sh` are one `claude -p` run with its prompt on stdin,
+  inside the plugin's budget: `mail` and `team` load it, so the same
+  holds for those two. `area_type.py` reads an area's type, `work` or
+  `personal`, from the loaded plugins and refuses one it does not know:
+  `mail` and `research` pick a Google account by it.
 
 A plugin's pages sit in `<plugin>/pages/`: one module per page that
 defines `PAGE`, its HTML and `static/` files. The code behind them sits
@@ -43,9 +48,9 @@ from `sd_dashboard`.
   water is plain while the last test is 14 days old or newer, half
   hatched to 35 days, and fully hatched after that or with no test.
 
-- `mezmo/`: the Mezmo page, `/mezmo`: the operator's day job, an area
-  over the realm `work`. Overview, Tasks, Briefs and Reports are that
-  realm's, from the core. Experiments ties a research checkout to a
+- `mezmo/`: the Mezmo page, `/mezmo`: the operator's day job, the
+  area `mezmo`, of type work. Overview, Tasks, Briefs and Reports are
+  that area's, from the core. Experiments ties a research checkout to a
   row of the team's experiments list (`sd.notion_experiments`) and
   imports a built deck into Google Slides. Set these with
   `sd config set`, each optional. `mezmo.owners` names the GitHub
@@ -119,12 +124,19 @@ from `sd_dashboard`.
   Overview tile, run by the core. Both keys are optional:
   `mws.studio` is where the studio listens (`http://127.0.0.1:8740`
   unset) and `mws.tile` the tile, as `<area>/<tile id>`
-  (`work/simulator` unset).
+  (`mezmo/simulator` unset).
   - `mws.remotes` names studios on your other machines, such as
     `work=https://<machine>.<tailnet>.ts.net:8740`; a Studio pick then
     reads one. On that machine, start the studio with
     `MEZMO_WORLD_SIMULATOR_STUDIO_ALLOW_HOSTS=<machine>.<tailnet>.ts.net`
     and run `tailscale serve --bg --https=8740 http://127.0.0.1:8740`.
+  - Start, Stop and Status for the studio `work` are those of the tile
+    `mezmo/simulator-work`: the tile's id, then `-` and the studio's
+    name. Its line in `place-tiles.conf` names the other machine as its
+    host, and that machine's own file holds the same tile and actions.
+    A press is a request, which that machine runs within five minutes.
+    With no such tile the page names the line to add, and it never
+    offers this machine's buttons for another studio.
   - The studio has no login: every device your tailnet lets reach that
     port can start its runs, paid ones too.
 
@@ -157,7 +169,9 @@ from `sd_dashboard`.
   The kit finds the core's `sd_lib` through `SD_PACK`, else the `sd`
   on PATH. The board read moved to `/api/research/page`; every other
   route and journal command keeps its address. `make fonts` refetches
-  the deck's faces.
+  the deck's faces. Sources and Claim map each have a View dropdown,
+  List or Evidence map: the map draws a curve from each claim to each
+  source it cites (`?show=map`).
 
 - `mail/`: the mail code behind three core pages (sd:15142): the Work and
   Personal sweeps' runner (`sd_mail_realm_sweep`) and its start and
@@ -191,6 +205,9 @@ from `sd_dashboard`.
     a work item next.
   - `catalogue`: Catalogue, the plugins and skills of your registered
     plugin repositories (sd:15874).
+  - A view shows the forge's last answer at once. Past ten minutes it
+    says the answer's time and refreshes it in the background. A press
+    and a job wait for the new answer. A restart forgets it.
   - `team.areas` names the areas whose repositories are the team's.
     Until it is set, nobody else is read and nothing leaves. `home`,
     `hoa` and `personal` are refused.
@@ -254,9 +271,11 @@ core's own engine and page answer first.
 Registering `mail` changes nothing until the core calls it: sd-workflow
 sd:13652 repoints the core's callers and drops its own copies. Both
 copies keep their record and locks in the same state folder, so no
-realm runs twice at once. The HOA and Research plugins still call the
-core's `realm_sweep`, and all three use the realm-free parts of the
-core's `sweep`; `tests/test_mail_plugin.py` lists each, and sd:13652
+realm runs twice at once. The HOA, Mail, Mezmo and Team plugins
+start each `claude` run through the core's `realm_sweep.ask` with
+their own prefix, so the plugin's budget covers it, and Research reads
+its accounts there. HOA, Mail and Research use the realm-free parts of
+the core's `sweep`; `tests/test_mail_plugin.py` lists each, and sd:13652
 keeps those parts in the core.
 
 ## Cutover

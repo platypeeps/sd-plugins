@@ -31,6 +31,15 @@ const PICK = () => html`<p class="why">No project is selected. <button class="li
 // The tally filters the board by state; the URL carries it (?state=), and the tally's Clear or a second tap removes it.
 const STATE_WORDS = { caution: 'render-stale', unknown: 'config or render unread', ok: 'current' };
 let stateFilter = null;
+// sd:16088: Sources and Claim map each draw as a list or as the evidence map: one choice, kept in the address (?show=map).
+const SHOWS = ['reader-show', 'claims-show'];
+let mapped = new URLSearchParams(location.search).get('show') === 'map';
+const syncShow = () => SHOWS.forEach(id => { document.getElementById(id).value = mapped ? 'map' : 'list'; });
+syncShow();
+SHOWS.forEach(id => document.getElementById(id).addEventListener('change', e => {
+  mapped = e.target.value === 'map'; syncShow(); redraw();
+  if (LOADED) writeURL(); // before the board is read, the address still holds filters adopt() has not taken
+}));
 
 // build (sd:5657): a populated stage whose page Documents serves is a link to it; /api/research/page names the address
 // (research_screen.linked). Every other pip stays inert, and its title says why it opens nothing.
@@ -50,8 +59,9 @@ function stageCell(p) {
 function roundsCell() {
   return html`<span class="d" title="${ROUNDS}"><span class="g-unknown">▨</span> not recorded</span>`;
 }
+// sd:16084: a checkout whose git ran past its share of the reading carries the reason (`error`) in place of the facts.
 function gitSub(g) {
-  return g ? `${g.branch || '?'}${g.dirty ? ` · ${g.dirty} dirty` : ''}${g.behind ? ` · ${g.behind} behind` : ''}` : 'not a git checkout';
+  return g?.error ? g.error : g ? `${g.branch || '?'}${g.dirty ? ` · ${g.dirty} dirty` : ''}${g.behind ? ` · ${g.behind} behind` : ''}` : 'not a git checkout';
 }
 const tbody = document.getElementById('rows');
 let selected = null, filterText = '', picked = [];
@@ -79,7 +89,7 @@ function renderBoard() {
       <td class="stage" data-l="Stage">${stageCell(p)}</td>
       <td class="render" data-l="Render"><span class="d"><span class="g-${p.render.s}">${GLYPH[p.render.s]}</span> ${p.render.txt}<span class="sub">${p.render.sub}</span></span>${runLine(p)}</td>
       <td class="rnd" data-l="Rounds">${roundsCell(p)}</td>
-      <td class="last"><span class="d">${p.git?.last_iso ? html`<time class="rel" datetime="${p.git.last_iso}"></time>` : 'no commit read'}<span class="sub">${gitSub(p.git)}</span></span></td>
+      <td class="last"><span class="d">${p.git?.last_iso ? html`<time class="rel" datetime="${p.git.last_iso}"></time>` : p.git?.error ? html`<span class="g-unknown">▨</span> not read` : 'no commit read'}<span class="sub">${gitSub(p.git)}</span></span></td>
       <td class="acts">${shell.commands.rowActions(p.key)}</td></tr>`)}`);
   document.getElementById('empty').hidden = !!list.length || !PROJECTS.length;
   const n = s => PROJECTS.filter(p => p.s === s).length;
@@ -107,7 +117,7 @@ function clearSelection() {
   shell.view.count('sources', null); shell.view.count('claims', null);
 }
 function writeURL() {
-  const q = new URLSearchParams(); if (stateFilter) q.set('state', stateFilter); if (filterText) q.set('q', filterText);
+  const q = new URLSearchParams(); if (stateFilter) q.set('state', stateFilter); if (filterText) q.set('q', filterText); if (mapped) q.set('show', 'map');
   shell.url(shell.list.listQuery(q, L, LIST)); // the shell keeps ?row=
 }
 document.getElementById('rows-head').addEventListener('click', e => { if (shell.list.sortBy(e, L)) { shell.list.keepFocus(e, renderBoard); writeURL(); } });
@@ -221,7 +231,7 @@ function drawReader(p, s) {
   }
   // A row the claim map cites carries its count (◆ n); tapping it lights those claims. A lit row is a tapped claim's source.
   let lastSec = null;
-  put(reader, html`${s.files.map(f => html`<p class="prov"><b>${f.file}</b> · modified ${f.mtime.replace('T', ' ')}${f.error ? ` · not read: ${f.error}` : f.prov ? `\n${f.prov}` : ''}</p>`)}${
+  put(reader, mapped ? evidenceMap(p, s) : html`${s.files.map(f => html`<p class="prov"><b>${f.file}</b> · modified ${f.mtime.replace('T', ' ')}${f.error ? ` · not read: ${f.error}` : f.prov ? `\n${f.prov}` : ''}</p>`)}${
     s.rows.length ? html`<ul class="srcs">${s.rows.map((r, i) => {
       const head = r.sec !== lastSec ? html`<li class="grp label">${r.sec || r.f}</li>` : ''; lastSec = r.sec;
       return html`${head}<li class="src" data-i="${i}" aria-current="${String(curSource === i)}"${r.cited ? html` data-cited` : ''}${r.key && litKeys.includes(r.key) ? html` data-lit` : ''}>
@@ -231,10 +241,11 @@ function drawReader(p, s) {
     })}</ul>` : html`<p class="why">No table rows in the ledger: the reader reads Markdown tables.</p>`}${
     // build: the reader does not page; the document carries the first rows and the whole count.
     s.total > s.rows.length ? html`<p class="more">${s.rows.length} of ${s.total} rows shown. Open the ledger in the checkout for the rest.</p>` : ''}`);
-  const grades = {}; s.rows.forEach(r => { const g = r.grade || r.id; if (/^[ABCUM]$/.test(g)) grades[g] = (grades[g] || 0) + 1; });
+  const grades = {}; s.rows.forEach(r => { const g = gradeOf(r); if (g) grades[g] = (grades[g] || 0) + 1; });
   put(document.getElementById('reader-tally'), html`${['A', 'B', 'C', 'U', 'M'].filter(g => grades[g]).map(g => html`<span>${g} ${grades[g]}</span>`)}<span>${plural(s.total, 'row')}</span>`);
   shell.view.count('sources', s.total);
 }
+const gradeOf = r => (/^[ABCUM]$/.test(r.grade || r.id) ? r.grade || r.id : '');
 // sd:5101: a source's adversarial reviews are briefs filed with its key (adversarial.source_reviews), newest first.
 const reviewsOf = (s, r) => (r.key && s.reviews?.[r.key]) || [];
 const day = b => b.filed.slice(0, 10);
@@ -253,6 +264,7 @@ const sourceId = (key, r) => `source:${key} ${r.key || r.id}`;
 reader.addEventListener('click', e => {
   const to = e.target.closest('[data-view]'); if (to) { shell.view.show(to.dataset.view); return; }
   const cites = e.target.closest('[data-cites]'); if (cites) { claimsOf(+cites.dataset.cites); return; }
+  if (e.target.closest('[data-more-claims]')) { moreClaims(); return; }
   const li = e.target.closest('.src'); if (!li || e.target.closest('a')) return;
   selectSource(+li.dataset.i, true);
 });
@@ -296,29 +308,93 @@ function chip(s, key) {
   const r = s.rows.find(x => x.key === key);
   return r ? html`<span class="chip"><b>${r.id}</b> ${r.title.length > 40 ? `${r.title.slice(0, 39)}…` : r.title}</span>` : html`<span class="chip">a source past the rows shown</span>`;
 }
+const notRead = (p, s) => html`<p class="unknown"><span class="g-unknown">▨</span>Claims not read for ${p.label}: ${s.error ? s.error.replace(/\.$/, '') : 'the reader sent no claim map'}.${retry(s.error)}</p>`;
+// A document the reader skipped is named, so an empty map is never mistaken for a read one.
+const unreadDocs = c => html`${c.unread.map(u => html`<p class="unknown"><span class="g-unknown">▨</span>${u.doc} not read: ${u.error}.</p>`)}`;
+const noClaims = c => html`<p class="why">No claims: no sentence in ${c.dirs.join(', ')} links a URL in the ledger. ${plural(c.read, 'document')} read.</p>${unreadDocs(c)}`;
+const gradesButton = c => html`<button class="help" type="button" aria-label="Help: source grades" data-help="${gradeHelp(c)}">${I('circle-help')}</button>`;
+// The claims past the reader's print bound: why the last read of them failed, and the button that reads the next.
+const showMore = c => html`${c.moreError ? `The next claims were not read: ${c.moreError}. ` : ''}<button type="button" class="linkbtn" data-more-claims${c.loading ? html` disabled` : ''}>${c.loading ? 'Reading…' : 'Show more'}</button>`;
 function drawClaims(p, s) {
   const c = s.claims;
-  if (s.error || !c) {
-    put(claimsEl, html`<p class="unknown"><span class="g-unknown">▨</span>Claims not read for ${p.label}: ${s.error ? s.error.replace(/\.$/, '') : 'the reader sent no claim map'}.${retry(s.error)}</p>`);
-    shell.view.count('claims', null); return;
-  }
-  // A document the reader skipped is named, so an empty map is never mistaken for a read one.
-  const unread = html`${c.unread.map(u => html`<p class="unknown"><span class="g-unknown">▨</span>${u.doc} not read: ${u.error}.</p>`)}`;
+  if (s.error || !c) { put(claimsEl, notRead(p, s)); shell.view.count('claims', null); return; }
   shell.view.count('claims', c.total);
-  if (!c.total) {
-    put(claimsEl, html`<p class="why">No claims: no sentence in ${c.dirs.join(', ')} links a URL in the ledger. ${plural(c.read, 'document')} read.</p>${unread}`);
-    return;
-  }
+  if (!c.total) { put(claimsEl, noClaims(c)); return; }
+  document.getElementById('claims-for').textContent = `· ${plural(c.total, 'claim')}`;
+  if (mapped) { put(claimsEl, evidenceMap(p, s)); return; }
   // The verdict filter: All and both verdicts always, so it reads as a control; a verdict with no claims is off.
   put(claimsEl, html`<div class="vbar" role="group" aria-label="Show claims by verdict"><span class="vlabel">Show</span><button type="button" class="v-all" data-verdict="" aria-pressed="${String(!verdict)}">All ${c.total}</button>${['supported', 'unverified'].map(v => html`<button type="button" class="v-${v}" data-verdict="${v}" aria-pressed="${String(verdict === v)}"${c.tally[v] ? '' : html` disabled`} title="${typeTip(c, v)}" aria-describedby="claim-type-${v}">${VERDICT[v][0]} ${c.tally[v] || 0} ${v}</button>`)}</div>
-    <p class="vlegend">${['supported', 'unverified'].map(v => html`<span title="${typeTip(c, v)}" aria-describedby="claim-type-${v}">${VERDICT[v][0]} ${v}: ${ruleOf(c, v)}</span><span class="sr" id="claim-type-${v}">${typeTip(c, v)}</span>`)}<button class="help" type="button" aria-label="Help: source grades" data-help="${gradeHelp(c)}">${I('circle-help')}</button>${
+    <p class="vlegend">${['supported', 'unverified'].map(v => html`<span title="${typeTip(c, v)}" aria-describedby="claim-type-${v}">${VERDICT[v][0]} ${v}: ${ruleOf(c, v)}</span><span class="sr" id="claim-type-${v}">${typeTip(c, v)}</span>`)}${gradesButton(c)}${
       c.tally.ungraded ? html`<span>${!c.graded ? `The ledger has no grades, so all ${plural(c.tally.ungraded, 'claim')} are unverified` : `${c.tally.ungraded} of the unverified cite only ungraded sources`}</span>` : ''}</p>
     <ul class="claims">${c.rows.map((x, i) => html`<li class="claim" data-c="${i}" aria-current="${String(curClaim === i)}"${litClaims.includes(i) ? html` data-lit` : ''}${verdict && x.s !== verdict ? html` hidden` : ''}>
       <span class="g g-${VERDICT[x.s][1]}" title="${claimTip(c, x)}"><span aria-hidden="true">${VERDICT[x.s][0]}</span><span class="sr">${x.s}</span></span>
       <button type="button" aria-describedby="claim-type-${x.s}">${x.text}</button>
       <span class="meta"><span>${x.doc}:${x.line}</span>${x.keys.map(k => chip(s, k))}</span></li>`)}</ul>${
-    c.total > c.rows.length ? html`<p class="more">${c.rows.length} of ${c.total} claims shown. ${c.moreError ? `The next claims were not read: ${c.moreError}. ` : ''}<button type="button" class="linkbtn" data-more-claims${c.loading ? html` disabled` : ''}>${c.loading ? 'Reading…' : 'Show more'}</button></p>` : ''}${unread}`);
-  document.getElementById('claims-for').textContent = `· ${plural(c.total, 'claim')}`;
+    c.total > c.rows.length ? html`<p class="more">${c.rows.length} of ${c.total} claims shown. ${showMore(c)}</p>` : ''}${unreadDocs(c)}`);
+}
+// ---------- Evidence map (sd:16088) ----------
+// The claims read so far against the ledger: a bar per claim under its document, a block per source, a curve per citation.
+// x is in percent, so the picture fits any width with no script; y is in pixels. The curves sit in a box stretched to its share.
+const EV = { left: 26, right: 58, doc: 16, gap: 8, block: 20, cite: 3, between: 4, min: 6, max: 24 };
+const px = n => +n.toFixed(1);
+function evidenceMap(p, s) {
+  const c = s.claims;
+  if (!c) return notRead(p, s);
+  if (!c.total) return noClaims(c);
+  const drawn = new Map(); // a ledger key: how many drawn claims cite it
+  c.rows.forEach(x => x.keys.forEach(k => drawn.set(k, (drawn.get(k) || 0) + 1)));
+  // One block per key, the most cited first. Rows that share a key are one source; the first is the one a press opens.
+  const seen = new Set(), srcs = [];
+  s.rows.forEach((r, i) => { if (!seen.has(r.key)) srcs.push({ i, r, n: r.cited, keys: r.key ? [r.key] : [] }); if (r.key) seen.add(r.key); });
+  srcs.sort((a, b) => b.n - a.n);
+  const idle = srcs.filter(x => !x.n).length, past = [...drawn.keys()].filter(k => !seen.has(k));
+  if (past.length) srcs.push({ n: past.reduce((n, k) => n + drawn.get(k), 0), keys: past });
+  const at = new Map();
+  let y = 0;
+  srcs.forEach((x, k) => {
+    Object.assign(x, { k, y, h: EV.block + EV.cite * x.n, ends: x.keys.reduce((n, key) => n + (drawn.get(key) || 0), 0), used: 0 });
+    x.keys.forEach(key => at.set(key, x)); y += x.h + EV.between;
+  });
+  // The claims spread over the sources' height, inside bounds that keep a bar apart from the next and near its document.
+  const docs = new Map(c.rows.map(x => [x.doc, []]));
+  c.rows.forEach(x => docs.get(x.doc).push(x));
+  const pitch = Math.min(EV.max, Math.max(EV.min, (y - docs.size * (EV.doc + EV.gap)) / (c.rows.length || 1)));
+  let top = 0;
+  const curves = [], groups = [...docs].map(([doc, rows]) => {
+    const head = top; top += EV.doc;
+    const bars = rows.map(x => {
+      const mid = px(top + pitch / 2), to = x.keys.map(key => at.get(key)); top += pitch;
+      to.forEach(b => { const end = px(b.y + b.h * (b.used++ + 0.5) / b.ends); curves.push(html`<path class="ev ev-${x.s}" data-src="${b.k}" d="M0 ${mid}C50 ${mid} 50 ${end} 100 ${end}"/>`); });
+      return html`<line class="ev ev-${x.s}" data-src="${to.map(b => b.k).join(' ')}" x1="0" x2="${EV.left}%" y1="${mid}" y2="${mid}" stroke-width="4"><title>${x.doc}:${x.line} ${x.text}</title></line>`;
+    });
+    top += EV.gap;
+    return html`<foreignObject class="edoc" x="0" y="${px(head)}" width="${EV.left}%" height="${EV.doc}"><div title="${doc}">${doc}</div></foreignObject>${bars}`;
+  });
+  const H = Math.ceil(Math.max(top, y));
+  const links = [...drawn.values()], total = links.reduce((a, b) => a + b, 0), best = links.sort((a, b) => b - a).slice(0, 3), cut = s.total > s.rows.length;
+  return html`<p class="vlegend"><span>${c.rows.length} of ${plural(c.total, 'claim')} drawn</span>${c.total > c.rows.length ? html`<span>${showMore(c)}</span>` : ''}${
+      total ? html`<span>Top ${plural(best.length, 'source')}: ${Math.round(100 * best.reduce((a, b) => a + b, 0) / total)}% of ${plural(total, 'drawn citation')}</span>` : ''}<span>On one source alone: ${plural(c.rows.filter(x => x.keys.length === 1).length, 'drawn claim')}</span><span>Cited by no claim: ${plural(idle, 'source')}${cut ? ` in the ${s.rows.length} of ${s.total} rows shown` : ''}</span></p>
+    <p class="vlegend">${['supported', 'unverified'].map(v => html`<span><svg class="evkey" width="28" height="8" aria-hidden="true"><line class="ev ev-${v}" x1="0" x2="28" y1="4" y2="4"/></svg> ${v}: ${ruleOf(c, v)}</span>`)}<span>A letter is the source's grade, – is no grade</span>${gradesButton(c)}</p>
+    <svg class="evmap" width="100%" height="${H}" role="group" aria-label="Evidence map: ${plural(c.rows.length, 'claim')} and ${plural(srcs.length, 'source')}">
+      <g aria-hidden="true">${groups}<svg x="${EV.left}%" y="0" width="${EV.right - EV.left}%" height="${H}" viewBox="0 0 100 ${H}" preserveAspectRatio="none">${curves}</svg></g>${srcs.map(({ i, r, n, k, y: up, h }) => {
+        const box = html`<rect x="${EV.right}%" y="${px(up)}" width="${100 - EV.right}%" height="${px(h)}" rx="3"/>`;
+        const label = (grade, title, count) => html`<foreignObject x="${EV.right}%" y="${px(up)}" width="${100 - EV.right}%" height="${EV.block}"><div class="esl"><b>${grade}</b><span>${title}</span><i>${count}</i></div></foreignObject>`;
+        if (!r) return html`<g class="esrc" data-past data-k="${k}">${box}${label('?', 'Sources past the rows shown', n)}</g>`;
+        const g = gradeOf(r), title = `${r.id === g ? '' : `${r.id} `}${r.title}`;
+        return html`<g class="esrc"${n ? '' : html` data-idle`} data-k="${k}" data-i="${i}" role="button" tabindex="0" aria-label="${title}, ${g ? `grade ${g}` : 'no grade'}, cited by ${plural(n, 'claim')}" aria-current="${String(curSource === i)}"><title>${title}</title>${box}${label(g || '–', title, n)}</g>`;
+      })}</svg>${unreadDocs(c)}`;
+}
+// Hover or focus on a source lights its claims and curves and dims the rest; the light goes back to the focused source, if any.
+function light(svg, g) {
+  svg.toggleAttribute('data-on', !!g);
+  svg.querySelectorAll('.ev').forEach(el => el.toggleAttribute('data-lit', !!g && el.dataset.src.split(' ').includes(g.dataset.k)));
+}
+function watchMap(el) {
+  const source = e => e.target.closest('.esrc[data-i]'), open = e => { const g = source(e); if (g) selectSource(+g.dataset.i, true); return !!g; };
+  for (const type of ['pointerover', 'focusin']) el.addEventListener(type, e => { const g = source(e); if (g) light(g.closest('svg'), g); });
+  for (const type of ['pointerout', 'focusout']) el.addEventListener(type, e => { const g = source(e); if (g) light(g.closest('svg'), type === 'pointerout' && document.activeElement?.closest('.esrc[data-i]')); });
+  el.addEventListener('click', open);
+  el.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && open(e)) e.preventDefault(); });
 }
 // Show more (past the reader's print bound): the next claims, from the count already held, appended to the cached map.
 function moreClaims() {
@@ -337,6 +413,7 @@ claimsEl.addEventListener('click', e => {
   if (v) { verdict = !v.dataset.verdict || verdict === v.dataset.verdict ? null : v.dataset.verdict; redraw(); claimsEl.querySelector(`[data-verdict="${v.dataset.verdict}"]`)?.focus(); return; }
   const li = e.target.closest('.claim[data-c]'); if (li && e.target.closest('button')) selectClaim(+li.dataset.c);
 });
+[reader, claimsEl].forEach(watchMap);
 // Draw the reader and the map again from the cache, keeping what is lit.
 function redraw() {
   const p = PROJECTS.find(x => x.key === selected), s = SOURCES.get(selected);
@@ -377,8 +454,8 @@ function showProject(key) {
   const notFresh = p.docs.filter(d => d.state !== 'fresh');
   put(details, html`<p class="kind"><span class="g-${p.s}" aria-hidden="true">${GLYPH[p.s]}</span> Research project · ${kindWord(p.s)}</p>
     <h2>${p.label}</h2>
-    <dl><dt>Checkout</dt><dd>${p.path}</dd><dt>Branch</dt><dd>${p.git ? `${p.git.branch || '?'}${p.git.dirty ? ` · ${p.git.dirty} dirty` : ' · clean'}${p.git.behind ? ` · ${p.git.behind} behind` : ''}` : 'not a git checkout'}</dd>
-      <dt>Last commit</dt><dd>${p.git?.last_iso ? html`<time class="rel" datetime="${p.git.last_iso}"></time> · ${p.git.subject}` : 'not read'}</dd>
+    <dl><dt>Checkout</dt><dd>${p.path}</dd><dt>Branch</dt><dd>${p.git?.error ? `not read: ${p.git.error}` : p.git ? `${p.git.branch || '?'}${p.git.dirty ? ` · ${p.git.dirty} dirty` : ' · clean'}${p.git.behind ? ` · ${p.git.behind} behind` : ''}` : 'not a git checkout'}</dd>
+      <dt>Last commit</dt><dd>${p.git?.last_iso ? html`<time class="rel" datetime="${p.git.last_iso}"></time> · ${p.git.subject}` : p.git?.error ? `not read: ${p.git.error}` : 'not read'}</dd>
       <dt>Stage</dt><dd>${p.dirs ? (p.dirs.join(' · ') || 'numbered layout, no Markdown yet') : 'no numbered layout'}</dd>
       <dt>Render</dt><dd>${p.render.txt}${p.render.sub ? ` · ${p.render.sub}` : ''}${runLine(p)}</dd>
       <dt>Documents</dt><dd>${plural(p.docs_total ?? p.docs.length, 'document')} in research.conf.py${p.docs.length < (p.docs_total ?? 0) ? ` · ${p.docs.length} listed: the board passed its print bound` : ''} · <a href="/documents">Documents</a></dd>
@@ -391,7 +468,7 @@ function showProject(key) {
       <details class="report"><summary>Report</summary><pre>${REVIEWS[p.key].output || 'It printed nothing.'}</pre></details>` : ''}
     ${RENDERS[p.key] ? html`<h3>Last render</h3><p class="why">${RENDERS[p.key].state === 'done' ? 'Rendered' : RENDERS[p.key].reason || 'failed'} · <time class="rel" datetime="${RENDERS[p.key].finished || ''}"></time></p>
       ${(RENDERS[p.key].mirrors || []).length ? html`<ul>${RENDERS[p.key].mirrors.map(line => html`<li>${line}</li>`)}</ul>` : html`<p class="why">It queued no Notion mirror.</p>`}` : ''}
-    ${p.experiment && p.area === 'work' /* the one area whose checkouts the Mezmo page lists (sd:15919) */ ? html`<p class="why"><a href="/mezmo?row=${encodeURIComponent(p.key)}#view=experiments">Its experiment, deck and Slides</a> are on Mezmo.</p>` : ''}
+    ${p.experiment && p.area === 'mezmo' /* the one area whose checkouts the Mezmo page lists (sd:15919) */ ? html`<p class="why"><a href="/mezmo?row=${encodeURIComponent(p.key)}#view=experiments">Its experiment, deck and Slides</a> are on Mezmo.</p>` : ''}
     <p class="why">Render, Review and Build deck run one at a time. The kit runs research.conf.py only after you run sd-research-kit render once by hand in this checkout.</p>`);
   shell.commands.select(p.key);
   // build: the reference's suggestions named one project's open questions; these name the selected project only.
@@ -454,7 +531,7 @@ function select(key, open) {
 }
 function selectSource(i, open) {
   curSource = i;
-  document.querySelectorAll('.src[data-i]').forEach(li => li.setAttribute('aria-current', +li.dataset.i === i));
+  document.querySelectorAll('.src[data-i], .esrc[data-i]').forEach(li => li.setAttribute('aria-current', +li.dataset.i === i));
   showSource(i); if (open) shell.openPane('tab-details');
 }
 // A stage bar is a link: it opens its document, not the row's Details.

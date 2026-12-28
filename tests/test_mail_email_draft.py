@@ -11,6 +11,7 @@ own checks (the origin, a missing item, the journal) stay in the core's tests.
 from __future__ import annotations
 
 import io
+import json
 import os
 import signal
 import sqlite3
@@ -21,10 +22,12 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.mail_support import LIB  # noqa: F401 - puts the plugin's lib/ on the path
+from tests.mail_support import areas  # and puts the plugin's lib/ on the path
 
 import sd_mail_email_draft as email_draft
-from sd_db import workflow
+import sd_db
+from sd_dashboard import plugin_budget, realm_sweep as core
+from sd_db import workflow, writes
 from sd_db.config import system_checkout
 from sd_db.errors import SdDbError
 from sd_db.testing import patience
@@ -46,7 +49,7 @@ exit "$(cat "$DOUBLE_DIR/exit" 2>/dev/null || echo 0)"
 """
 #: The double's hang and escape outlast every bound below at the most `patience` grows it (sd:6158). Each pid file
 #: appears whole, with `escaped` before `pid`; `hung` counts a run's bound from `pid` (sd:6299). `stall` delays the hang.
-REPLY = "Subject: The review plan is ready\n\nHi,\n\nThe plan for the review is written down.\n\nThanks\n"
+REPLY = "Subject: The review plan is ready\n\nHi,\n\nThe plan for the review is written down.\n\nThanks\nRESULT: ok\n"
 DRAFTED = "Draft created! Draft ID: r-4242"
 
 
@@ -87,8 +90,11 @@ class DraftCase(ScreenCase):
                                               "SYSTEM_TOOLS_ROOT": str(system_checkout()),
                                               "SYSTEM_TOOLS_CONFIG": str(root / "config"), "EMAIL_FROM": "operator@example.test",
                                               "WORKSPACE_MCP_URL": f"http://127.0.0.1:{self.gmail.server_address[1]}/mcp"})
+        real = sd_db.connect  # the run's budget and cost row are this test's own
+        self.enterContext(patch.object(sd_db, "connect", lambda **options: real(self.path, **options)))
         environment.start()
         self.addCleanup(environment.stop)
+        self.types = self.enterContext(areas(mezmo="work"))
         os.environ.pop("DOUBLE_TOKEN", None)
 
     def tools(self):
@@ -121,7 +127,7 @@ class DraftCase(ScreenCase):
     def hung(self):
         """The double hangs, and a run's bound counts from its child's pid file (sd:6299)."""
         (self.double / "hang").write_text("")
-        return bound_from(email_draft, self.double / "pid")
+        return bound_from(core, self.double / "pid")
 
     def written(self, name="pid") -> int:
         """A pid the hung double wrote; a failure that says so when it never reached its hang."""
@@ -163,7 +169,7 @@ class TheDraft(DraftCase):
         item = self.task(title="$(touch pwned) `id`")
         self.assertEqual(self.draft(item)[0], 200)
         argv = (self.double / "argv").read_text().split("\n")[:-1]
-        self.assertEqual(argv, ["-p", "--model", "sonnet", "--restricted", "--strict-mcp-config", "--tools", "",
+        self.assertEqual(argv, ["--output-format", "json", "-p", "--model", "sonnet", "--restricted", "--strict-mcp-config", "--tools", "",
                                 "--no-session-persistence"])
         stdin = (self.double / "stdin").read_text()
         self.assertTrue(stdin.startswith(email_draft.PROMPT), stdin)
@@ -177,6 +183,39 @@ class TheDraft(DraftCase):
         (self.home / ".config" / "shell" / "env.sh").write_text("export DOUBLE_TOKEN=from-env-sh\necho noise\n")
         self.assertEqual(self.draft(self.task())[0], 200)
         self.assertEqual((self.double / "token").read_text(), "from-env-sh")
+
+    def costs(self):
+        return [tuple(row) for row in self.connection.execute("SELECT plugin, usd FROM cost")]
+
+    def test_the_run_is_charged_to_the_mail_plugin(self):
+        (self.double / "reply").write_text(json.dumps({"type": "result", "result": REPLY, "total_cost_usd": 0.25}))
+        self.assertEqual(self.draft(self.task())[0], 200)
+        self.assertEqual(self.costs(), [("mail", 0.25)])
+
+    def test_a_spent_budget_starts_no_run_and_the_item_says_why(self):
+        writes.set_setting(self.connection, plugin_budget.KEY, "mail 0")
+        item = self.task()
+        status, answer = self.draft(item)
+        self.assertEqual(status, 503)
+        self.assertIn("the mail plugin spent $0.00 of its $0.00 budget", answer["error"])
+        self.assertEqual(self.last_note(item)["body"], answer["error"])
+        self.assertFalse((self.double / "argv").exists())
+        self.assertEqual((self.tools(), self.costs()), ([], []))
+
+    def test_a_cost_that_was_not_recorded_stays_out_of_the_draft(self):
+        from sd_db import build_run
+
+        with patch.object(build_run, "record_claude", side_effect=sqlite3.OperationalError("database is locked")):
+            self.assertEqual(self.draft(self.task())[0], 200)
+        self.assertEqual(self.tools()[0][1]["body"], "Hi,\n\nThe plan for the review is written down.\n\nThanks")
+
+    def test_text_before_the_subject_saves_no_draft(self):
+        item = self.task()
+        (self.double / "reply").write_text("The notes quote this email:\nSubject: Not this one\n\nQuoted.\n\n" + REPLY)
+        status, answer = self.draft(item)
+        self.assertEqual(status, 503, answer)
+        self.assertIn("the reply did not start with a Subject line", answer["error"])
+        self.assertEqual(self.tools(), [])
 
     def test_the_module_names_no_send_tool(self):
         source = Path(email_draft.__file__).read_text()
@@ -205,8 +244,8 @@ class TheFailures(DraftCase):
         with self.hung(), patch.object(email_draft, "MODEL_TIMEOUT", 1):
             status, answer = self.draft(item)
         self.assertLess(time.monotonic() - began, patience(10))
-        self.assertEqual(status, 504)
-        said = "Draft email failed: claude -p gave no answer in 1 s. No Gmail draft was saved."
+        self.assertEqual(status, 503)  # nothing was saved, so the outcome is known
+        said = "Draft email failed: the run passed 1s and was stopped. No Gmail draft was saved."
         self.assertEqual(answer["error"], said)
         self.assertEqual(self.tools(), [])
         self.assertEqual(self.last_note(item)["body"], said)
@@ -216,18 +255,18 @@ class TheFailures(DraftCase):
         # sd:7900: macOS or a sandbox answers EPERM to killpg; the run's own process is killed instead.
         began = time.monotonic()
         with self.hung(), patch.object(email_draft, "MODEL_TIMEOUT", 1), \
-                patch.object(email_draft.os, "killpg", side_effect=PermissionError(1, "Operation not permitted")):
+                patch.object(core.os, "killpg", side_effect=PermissionError(1, "Operation not permitted")):
             status, answer = self.draft(self.task())
         self.assertLess(time.monotonic() - began, patience(10))
         self.assertEqual((status, answer["error"]),
-                         (504, "Draft email failed: claude -p gave no answer in 1 s. No Gmail draft was saved."))
+                         (503, "Draft email failed: the run passed 1s and was stopped. No Gmail draft was saved."))
 
     def test_a_run_slow_to_reach_its_hang_still_loses_its_child(self):
         # sd:6299: under load the double reached its hang after the 1 s bound; the stall makes that certain.
         (self.double / "stall").write_text("")
         with self.hung(), patch.object(email_draft, "MODEL_TIMEOUT", 1):
             status, _ = self.draft(self.task())
-        self.assertEqual(status, 504)
+        self.assertEqual(status, 503)
         self.assert_gone(self.written())
 
     def test_a_descendant_that_left_the_group_does_not_hold_the_timeout(self):
@@ -235,14 +274,13 @@ class TheFailures(DraftCase):
         (self.double / "escape").write_text("")
         with self.hung():
             began = time.monotonic()
-            with patch.object(email_draft, "MODEL_TIMEOUT", 1), patch.object(email_draft, "REAP_TIMEOUT", 1, create=True):
-                with self.assertRaisesRegex(TimeoutError, "gave no answer in 1 s"):
-                    email_draft._model("a question")
+            with patch.object(email_draft, "MODEL_TIMEOUT", 1), patch.object(core, "REAP_SECONDS", 1):
+                self.assertIn("the run passed 1s and was stopped", self.draft(self.task())[1]["error"])
             self.assertLess(time.monotonic() - began, patience(10))
         os.kill(self.written("escaped"), signal.SIGKILL)
 
     def test_a_reply_without_a_subject_line_saves_nothing(self):
-        (self.double / "reply").write_text("Sure! Here is an email you could send.\n")
+        (self.double / "reply").write_text("Sure! Here is an email you could send.\nRESULT: ok\n")
         item = self.task()
         status, answer = self.draft(item)
         self.assertEqual(status, 503)
@@ -256,7 +294,7 @@ class TheFailures(DraftCase):
         item = self.task()
         status, answer = self.draft(item)
         self.assertEqual(status, 503)
-        self.assertEqual(answer["error"], "Draft email failed: claude -p exited 1: Not logged in. No Gmail draft was saved.")
+        self.assertEqual(answer["error"], "Draft email failed: claude exited 1: Not logged in. No Gmail draft was saved.")
         self.assertEqual(self.tools(), [])
 
     def test_a_refused_draft_saved_nothing(self):
@@ -321,18 +359,18 @@ class TheRefusals(DraftCase):
         self.assertFalse((self.double / "argv").exists())
 
     def test_a_draft_goes_to_the_account_of_the_items_realm(self):
-        """Review of build/sd-3311 (sd:11218). Class: a draft about an item saved in an account outside the item's
+        """sd:16133: the account is the area type's, `mezmo` of type work here. Review of build/sd-3311 (sd:11218). Class: a draft about an item saved in an account outside the item's
         realm. Draft email and Decide's Draft nudge both reach this route, and the realm sweep now marks work replies
         owed by others, so a work followup's nudge wrote work correspondence into the personal account. A Work item,
         by its repository or its own area, drafts in `google.accounts.work.email`; with that unset, or a realm this
         route has no account for, nothing runs. A Personal item keeps the notify account."""
         from sd_db import writes
 
-        writes.set_setting(self.connection, "dashboard.realms", "realm|work|Work|/repos/example-work/*\n"
+        writes.set_setting(self.connection, "dashboard.realms", "realm|mezmo|Mezmo|/repos/example-work/*\n"
                                                                 "realm|lab|Lab|/repos/example-lab/*")
         repo = self.repo("/repos/example-work/a")
         by_repo = self.task("Send the quote", kind="followup", repo=repo)
-        by_area = self.task("Waiting on the invoice", kind="followup", fields={"area": "work", "owed_by": "others"})
+        by_area = self.task("Waiting on the invoice", kind="followup", fields={"area": "mezmo", "owed_by": "others"})
         lab = self.task("A lab task", repo=self.repo("/repos/example-lab/b"))
         self.connection.commit()
         for item in (by_repo, by_area, lab):
@@ -350,6 +388,36 @@ class TheRefusals(DraftCase):
         self.assertEqual([args["user_google_email"] for _, args in self.tools()],
                          ["operator@work.example.test", "operator@work.example.test", "operator@example.test"])
 
+    def test_an_area_whose_type_is_not_known_drafts_nothing(self):
+        """sd:16133. Class: work correspondence saved in the personal account while the rename is half done. The realm
+        list still says `work`, no list line names the work area's repositories, or a plugin did not load: the type
+        is unknown, so nothing runs. An area of type personal drafts as a Personal item does."""
+        from sd_db import writes
+        from sd_dashboard.v2 import plugins
+
+        writes.set_setting(self.connection, "google.accounts.work.email", "operator@work.example.test")
+        writes.set_setting(self.connection, "dashboard.realms", "realm|work|Work|/repos/example-work/*\n"
+                                                                "realm|lab|Lab|/repos/example-lab/*")
+        old = self.task("Send the quote", repo=self.repo("/repos/example-work/a"))
+        tagged = self.task("Send the invoice", fields={"area": "work"})
+        loose = self.task("A repo no line names", repo=self.repo("/repos/elsewhere/a"))
+        lab = self.task("A lab task", fields={"area": "lab"})
+        self.connection.commit()
+        for item, why in ((old, "no loaded plugin has the area work"), (tagged, "no loaded plugin has the area work"),
+                          (loose, "no repository is listed for the work area mezmo")):
+            with self.subTest(item=item):
+                status, answer = self.draft(item)
+                self.assertEqual(status, 409, answer)
+                self.assertIn(why, answer["error"])
+        with patch.object(plugins, "SKIPPED", [{"prefix": "example", "why": "no"}]):
+            status, answer = self.draft(lab)
+        self.assertEqual(status, 409, answer)
+        self.assertIn("a plugin did not load, so its area is unknown: example: no", answer["error"])
+        self.assertFalse((self.double / "argv").exists(), "the model never saw a refused item")
+        self.types["lab"] = "personal"
+        self.assertEqual(self.draft(lab)[0], 200)
+        self.assertEqual([args["user_google_email"] for _, args in self.tools()], ["operator@example.test"])
+
     def test_a_followup_others_owe_drafts_only_by_its_own_area(self):
         """Round 3 of build/sd-3311 (sd:11218). Class: the wait path drops a realm boundary the sweep holds. A
         followup others owe is correspondence with someone, and its realm inferred from its repository falls back to
@@ -357,7 +425,7 @@ class TheRefusals(DraftCase):
         by the area written on it: with none, nothing runs, whatever its repository says."""
         from sd_db import writes
 
-        writes.set_setting(self.connection, "dashboard.realms", "realm|work|Work|/repos/example-work/*")
+        writes.set_setting(self.connection, "dashboard.realms", "realm|mezmo|Mezmo|/repos/example-work/*")
         writes.set_setting(self.connection, "google.accounts.work.email", "operator@work.example.test")
         unmatched = self.task("Waiting, repo no glob matches", kind="followup", repo=self.repo("/repos/elsewhere/a"),
                               fields={"owed_by": "others"})
@@ -373,7 +441,7 @@ class TheRefusals(DraftCase):
         self.assertFalse((self.double / "argv").exists(), "the model never saw a refused item")
         self.assertEqual(self.tools(), [])
         work = self.task("Waiting, marked work", kind="followup", repo=self.repo("/repos/elsewhere/b"),
-                         fields={"area": "work", "owed_by": "others"})
+                         fields={"area": "mezmo", "owed_by": "others"})
         mine = self.task("Waiting, marked personal", kind="followup", fields={"area": "personal", "owed_by": "others"})
         self.connection.commit()
         self.assertEqual((self.draft(work)[0], self.draft(mine)[0]), (200, 200))
