@@ -121,6 +121,9 @@ from `sd_dashboard`.
     (`ld.production`) it asks for the flag's key, typed. Anywhere else
     the same press shows a text to copy and a link. No job and no
     command turns a flag on or off.
+  - `ld.area` is the id of the area the page sits under in the
+    sidebar, and its rows are that area's too. Unset, the page lists
+    under Plugins.
   - `/ld?at=<time>&minutes=<n>#view=incident` is the link for an
     incident's page. `ld.notify` names the environments whose on and
     off changes go to your notification channels.

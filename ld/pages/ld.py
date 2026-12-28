@@ -3,7 +3,7 @@
 Every view reads those rows, so it works on every machine and costs the service no call. Two reads are live, on the hub:
 the Incident view (`lib/ld_window.py`) and the dialog of a flip (`lib/ld_flip.py`). The one write is that flip: the
 operator's own press, one flag and one environment at a time, a command of the execution journal. The page has no `Area`:
-a public repository names no employer's area, so it lists under Plugins."""
+a public repository names no employer's area, so the operator's `ld.area` places it, and unset it lists under Plugins."""
 
 from __future__ import annotations
 

@@ -194,6 +194,29 @@ class ThePlugin(unittest.TestCase):
 
         self.assertEqual(plugins.load(entries(["ld"]), core_without_ours(), v2.TYPES, assets)[4], [])
 
+    def test_its_area_key_places_the_page_and_the_code_names_no_area(self):
+        """sd:16125, ruling 7: this repository is public, so the operator's `ld.area` names the area, never the page's code."""
+        from sd_dashboard import places
+        from sd_dashboard.v2 import pages
+        from tests.test_pages import core_without_ours, entries
+
+        config = json.loads((ROOT / "ld" / "sd-plugin.json").read_text(encoding="utf-8"))["config"]
+        self.enterContext(mock.patch.object(v2, "CORE", core_without_ours()))
+        self.addCleanup(plugins.install, [])
+        said = {}
+        self.enterContext(mock.patch("sd_dashboard.pack_call", lambda *_: {"area": {"value": said["area"]}}))
+        for value, placed in ((None, {}), ("home", {"ld": ("home", "")}), ("personal", {"ld": ("personal", "")})):
+            with self.subTest(value=value):
+                said["area"] = value
+                plugins.install([{**each, "config": config} if each["prefix"] == "ld" else each for each in entries(["home", "ld"])])
+                self.assertEqual(plugins.SKIPPED, [])
+                self.assertIsNone(next(page for page in pages.PAGES if page.routes[0] == "/ld").area)
+                self.assertEqual(places.setting_areas(), placed)
+                self.assertEqual(places.owner_areas().get("ld"), value)
+        for value, takes in (("home", True), ("a-1", True), ("Home", False), ("-a", False), ("a,b", False), ("a\n", False), ("", False)):
+            with self.subTest(pattern=value):
+                self.assertEqual(bool(re.fullmatch(config["area"]["pattern"], value)), takes)
+
     def test_no_rule_of_the_page_shows_an_element_it_hides(self):
         css, page = ((ROOT / "ld" / "pages" / name).read_text(encoding="utf-8") for name in ("static/ld.css", "ld.html"))
         hides = {f"#{found}" for found in re.findall(r'id="([a-z]+)"[^>]* hidden', page)} | {".window"}

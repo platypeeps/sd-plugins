@@ -7,6 +7,10 @@
     "pages": "pages"
   },
   "config": {
+    "area": {
+      "description": "The id of the area the page sits under in the sidebar, such as personal; its rows are that area's too. Unset, the page lists under Plugins",
+      "pattern": "[a-z0-9][a-z0-9-]*"
+    },
     "projects": {
       "description": "The project keys to read, comma-separated. Unset, the plugin is off: no call and no row",
       "pattern": "[A-Za-z0-9][A-Za-z0-9._-]*(?: *, *[A-Za-z0-9][A-Za-z0-9._-]*)*"
