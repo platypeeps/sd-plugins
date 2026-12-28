@@ -76,8 +76,8 @@ class SlidesCase(Plugged, BrowserSession):
         self.enterContext(mock.patch.dict(os.environ, {"REPO_ROOT": str(self.root), "WORKSPACE_MCP_URL": self.url}))
         self.held = self.enterContext(mock.patch.object(realm_sweep, "held", return_value=(dict(WORK), "")))
         super().setUp()
-        # The checkouts under research/ are the work area's, as the operator's realm rows place them.
-        writes.set_setting(self.connection, "dashboard.realms", f"realm|work|Work|{self.root}/research/*\n")
+        # The checkouts under research/ are the mezmo area's, as the operator's realm rows place them.
+        writes.set_setting(self.connection, "dashboard.realms", f"realm|mezmo|Mezmo|{self.root}/research/*\n")
         self.repo = brief(self.root, "research/alpha")
         self.deck = self.repo / research.research_screen.BUILT
         self.deck.parent.mkdir(parents=True)
@@ -118,12 +118,12 @@ class TheImport(SlidesCase):
         deck.write_bytes(b"pptx personal")
         with mock.patch.object(screens.slides, "built", wraps=screens.slides.built) as read:
             status, body = self.press("notes/home")
-        self.assertEqual((status, body), (409, {"error": "notes/home is not a checkout of the work area (its area is "
+        self.assertEqual((status, body), (409, {"error": "notes/home is not a checkout of the mezmo area (its area is "
                                                          "personal): Import to Slides sends a deck to the work Google account. Nothing was read or sent."}))
         self.assertEqual((read.call_count, self.tools(), screens.slides.records()), (0, [], {}))
         with mock.patch("sd_dashboard.places.placer", return_value=lambda **_: None):
             status, body = self.press()
-        self.assertEqual((status, body["error"].split(":")[0]), (409, "research/alpha is not a checkout of the work area (its area was not read)"))
+        self.assertEqual((status, body["error"].split(":")[0]), (409, "research/alpha is not a checkout of the mezmo area (its area was not read)"))
 
     def test_a_second_press_on_an_unchanged_deck_reuses_its_slides_file_once_drive_still_has_it(self):
         self.press()

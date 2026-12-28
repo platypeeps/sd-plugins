@@ -118,6 +118,15 @@ class TheAgenda(unittest.TestCase):
         start = read.call_args_list[0].args[1]
         self.assertEqual((start.hour, start.minute, start.second, start.utcoffset() is not None), (0, 0, 0, True))
 
+    def test_the_work_accounts_events_are_in_the_one_area_of_type_work(self):
+        """sd:16133. The realm names the account; the Area pick, `unread` and `short` name the area. With none of type
+        work, or more than one, no area has the events, and they keep the account's word."""
+        for types, area in (({"mezmo": "work", "home": "personal"}, "mezmo"), ({}, "work"), ({"mezmo": "work", "acme": "work"}, "work")):
+            with self.subTest(types=types), mock.patch("sd_dashboard.places.area_types", return_value=types):
+                self.assertEqual((page._area("work"), page._area("personal")), (area, "personal"))
+                doc = self.agenda(([], "personal: your answers were not read"), (None, "work: no Google account is set"))
+                self.assertEqual((doc["short"], doc["unread"]), (["personal"], [area]))
+
     def test_the_range_the_address_names_is_the_days_read_and_any_other_value_is_seven(self):
         """Operator 2026-12-26 (sd:15969): "give me a 1 day, 7 days and 30 days filter for the calendar view"."""
         for asked, days in ({}, 7), ({"range": ["24h"]}, 1), ({"range": ["7d"]}, 7), ({"range": ["30d"]}, 30), \

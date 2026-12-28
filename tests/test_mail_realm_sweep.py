@@ -28,7 +28,7 @@ import unittest.mock
 from io import StringIO
 from pathlib import Path
 
-from tests.mail_support import LIB
+from tests.mail_support import LIB, ROOT, areas
 
 import sd_db  # noqa: E402
 import sd_mail_realm_sweep as realm_sweep  # noqa: E402
@@ -124,7 +124,7 @@ WRITE_VERBS = {"send", "forward", "reply", "draft", "create", "update", "modify"
 class Allowlist(unittest.TestCase):
     def test_every_mcp_tool_but_the_draft_reads_and_none_sends_or_writes(self):
         for realm in realm_sweep.REALMS:
-            allowed = realm_sweep.allowed_tools(realm, Path("/runs/x"), "/repos/example-work/a")
+            allowed = realm_sweep.allowed_tools(realm, Path("/runs/x"), "/repos/example-work/a", "mezmo")
             mcp = [tool.split("__", 2)[2] for tool in allowed if tool.startswith("mcp__")]
             self.assertEqual([t for t in allowed if t.endswith("__draft_gmail_message")],
                              ["mcp__workspace-mcp__draft_gmail_message"], realm)
@@ -142,12 +142,12 @@ class Allowlist(unittest.TestCase):
             self.assertIn("Edit(//runs/x/**)", allowed)
             for tool in allowed:
                 if tool.startswith("Bash("):
-                    self.assertRegex(tool, r"^Bash\(sd (store items|task (show|note|add --kind followup --no-repo|add --belongs-to /repos/example-work/a)):\*\)$")
+                    self.assertRegex(tool, r"^Bash\(sd (store items|task (show|note|add --kind followup --no-repo|add --belongs-to /repos/example-work/a --area mezmo)):\*\)$")
                 elif not tool.startswith("mcp__"):
                     self.assertIn(tool, ("Read(//runs/x/**)", "Edit(//runs/x/**)"))
 
     def test_the_work_run_reads_notion_jira_and_github_and_the_personal_run_does_not(self):
-        work = realm_sweep.allowed_tools("work", Path("/runs/x"), "/r")
+        work = realm_sweep.allowed_tools("work", Path("/runs/x"), "/r", "mezmo")
         personal = realm_sweep.allowed_tools("personal", Path("/runs/x"))
         for server in ("notion", "jira", "github"):
             self.assertTrue([t for t in work if t.startswith(f"mcp__{server}__")], server)
@@ -210,8 +210,10 @@ class Run(unittest.TestCase):
                     "PYTHONPATH": str(PACK_LIB),
                     "STUB_SEEN": str(self.seen), "STUB_SD_CALLS": str(self.calls)}
 
-    def accounts(self, accounts):
-        (self.root / "xdg" / "sd-ai-command-pack" / "config.json").write_text(json.dumps({"google": {"accounts": accounts}}))
+    def accounts(self, accounts, plugins=("mezmo",)):
+        """The machine config: the accounts and the registered plugins, the Mezmo page's area among them (sd:16133)."""
+        (self.root / "xdg" / "sd-ai-command-pack" / "config.json").write_text(json.dumps(
+            {"google": {"accounts": accounts}, "plugins": [str(ROOT / prefix) for prefix in plugins]}))
 
     def set(self, **rows):
         for key, value in rows.items():
@@ -310,7 +312,7 @@ class Run(unittest.TestCase):
         self.assertIn(f"- mail: {first}\n", prompts[1])
         self.assertIn(f"- mail: {first}\n", prompts[2])
         # The work followups belong to the followups_repo setting's checkout, its ~ expanded, so they show under Work.
-        self.assertIn(f"Bash(sd task add --belongs-to {self.root / 'home'}/repos/example-work/a:*)",
+        self.assertIn(f"Bash(sd task add --belongs-to {self.root / 'home'}/repos/example-work/a --area mezmo:*)",
                       self.prompts()[0][self.prompts()[0].index("--allowedTools") + 1])
 
     def test_a_malformed_final_failure_after_an_ok_fails_the_run_and_moves_no_checkpoint(self):
@@ -409,13 +411,13 @@ class Run(unittest.TestCase):
         """sd:11218: the sweep is the `owed_by` writer the operator ruled for (note #105194). Each realm's wait add,
         run by the pinned pack's sd under the add rule its allowlist names, files a followup marked owed by others."""
         env = {**self.env, "SD_PACK_ROOT": str(PACK_LIB.parent), "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin"}
-        for realm, followups in (("personal", ""), ("work", ".")):
+        for realm, followups, area in (("personal", "", ""), ("work", ".", "mezmo")):
             with self.subTest(realm=realm):
-                wait = realm_sweep.waiter(realm, followups)
-                self.assertIn(f"Bash({realm_sweep.adder(realm, followups)}:*)",
-                              realm_sweep.allowed_tools(realm, Path("/runs/x"), followups))
-                self.assertTrue(wait.startswith(realm_sweep.adder(realm, followups) + " "))
-        [add] = [realm_sweep.waiter("personal", "").split()[1:]]
+                wait = realm_sweep.waiter(realm, followups, area)
+                self.assertIn(f"Bash({realm_sweep.adder(realm, followups, area)}:*)",
+                              realm_sweep.allowed_tools(realm, Path("/runs/x"), followups, area))
+                self.assertTrue(wait.startswith(realm_sweep.adder(realm, followups, area) + " "))
+        [add] = [realm_sweep.waiter("personal", "", "").split()[1:]]
         ref = "personal-sweep:gmail-m2"
         filed = subprocess.run([sys.executable, str(PACK_LIB.parent / "bin" / "sd"), *add, "--priority", "3", "--ref",
                                 ref, "--json", "Waiting on the quote"],
@@ -423,7 +425,7 @@ class Run(unittest.TestCase):
         self.assertEqual(filed.returncode, 0, filed.stdout + filed.stderr)
         item = json.loads(filed.stdout)["item"]
         self.assertEqual((item["kind"], json.loads(item["fields"])), ("followup", {"area": "personal", "owed_by": "others"}))
-        self.assertIn(" --area personal --owed-by others", realm_sweep.waiter("personal", "."))
+        self.assertIn(" --area personal --owed-by others", realm_sweep.waiter("personal", ".", ""))
         self.assertEqual(self.sweep("run", "personal").returncode, 0)
         prompt = self.prompts()[0][self.prompts()[0].index("-p") + 1]
         self.assertIn("sd task add --kind followup --no-repo --area personal --owed-by others --priority 3", prompt)
@@ -432,20 +434,43 @@ class Run(unittest.TestCase):
     def test_the_work_wait_files_in_a_store_whose_tasks_name_no_work_realm(self):
         """Review of build/sd-3481 (sd:11218). Class: a sweep write that needs a setting the sweep does not require.
         A Work sweep needs only its `sweep.work.*` settings, but its wait add wrote `--area work`, which `sd task add`
-        refuses unless `dashboard.realms` names a work realm: no wait was ever filed. The ref names the sweep, and the
-        draft route reads the account from it, so the wait files with no area."""
+        refused unless `dashboard.realms` named a work realm: no wait was ever filed. sd takes any area id since sd:15785,
+        so the wait files under the one area of type work (sd:16133), with no realm line."""
         env = {**self.env, "SD_PACK_ROOT": str(PACK_LIB.parent), "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin"}
         repo = (self.root / "work-repo").resolve(strict=False)
         repo.mkdir()
         sd_db.upsert_repo(self.connection, str(repo))
         self.connection.commit()
-        [add] = [realm_sweep.waiter("work", str(repo)).split()[1:]]
+        [add] = [realm_sweep.waiter("work", str(repo), "mezmo").split()[1:]]
         filed = subprocess.run([sys.executable, str(PACK_LIB.parent / "bin" / "sd"), *add, "--priority", "3", "--ref",
                                 "work-sweep:gmail-m3", "--json", "Waiting on the review"],
                                cwd=self.root, env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(filed.returncode, 0, filed.stdout + filed.stderr)
         item = json.loads(filed.stdout)["item"]
-        self.assertEqual((item["kind"], json.loads(item["fields"])), ("followup", {"owed_by": "others"}))
+        self.assertEqual((item["kind"], json.loads(item["fields"])), ("followup", {"area": "mezmo", "owed_by": "others"}))
+
+    def test_the_work_sweep_files_under_the_one_area_of_type_work_or_refuses(self):
+        """sd:16133. Class: an item filed under an area id no page has, or under one of two. With no area of type work
+        the run refuses before the model starts and says why; the Personal sweep needs none."""
+        self.assertEqual(self.sweep("run", "work").returncode, 0)
+        prompt = self.prompts()[0][self.prompts()[0].index("-p") + 1]
+        self.assertIn("/repos/example-work/a --area mezmo --priority <1-4>", prompt)
+        self.assertIn("/repos/example-work/a --area mezmo --kind followup --owed-by others --priority 3", prompt)
+        self.accounts({"personal": {"email": "me@example.test"}, "work": {"email": "work@example.test"}}, plugins=())
+        self.assertEqual(self.sweep("run", "work").returncode, 1)
+        self.assertIn("the work sweep files under the one area of type work, and no loaded plugin has one", self.record("work")["reason"])
+        self.assertEqual(len(self.prompts()), 1, "the model never started")
+        self.assertEqual(self.sweep("run", "personal").returncode, 0)
+
+    def test_two_areas_of_type_work_or_a_skipped_plugin_name_no_work_area(self):
+        with areas(mezmo="work", acme="work", home="personal") as types:
+            with self.assertRaisesRegex(ValueError, "there are 2: acme, mezmo"):
+                realm_sweep.area_type.work_area()
+            del types["acme"]
+            self.assertEqual(realm_sweep.area_type.work_area(), "mezmo")
+            with unittest.mock.patch("sd_dashboard.v2.plugins.SKIPPED", [{"prefix": "example", "why": "no"}]), \
+                    self.assertRaisesRegex(ValueError, "a plugin did not load"):
+                realm_sweep.area_type.work_area()
 
     def test_each_sweep_reads_its_sent_mail_for_the_replies_the_operator_waits_on(self):
         """Review of build/sd-3311 (sd:11218). Class: a prompt rule that asks for a fact its run never reads. The wait
@@ -464,7 +489,7 @@ class Run(unittest.TestCase):
                 sent = {"personal": "`in:sent newer_than:14d -to:hoa@example.test`", "work": "`in:sent newer_than:14d`"}
                 self.assertIn(f"Then search Gmail with {sent[realm]}", mail)
                 self.assertNotIn("in:inbox", mail)
-                # Review of build/sd-3481: Work's wait carries no --area (its ref names the sweep's account).
+                # Review of build/sd-3481: Work's wait carries no --area personal (its ref names the sweep's account).
                 self.assertIn("--owed-by others --priority 3", prompt)
                 self.assertIn("last message is the operator's", mail)
                 rule = prompt[prompt.index("- A reply the operator waits on"):prompt.index("Drafts. ")]

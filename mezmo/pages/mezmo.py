@@ -1,6 +1,6 @@
-"""Mezmo (sd:15772), at /mezmo: the operator's day job, an area over the realm `work`.
+"""Mezmo (sd:15772), at /mezmo: the operator's day job, the area `mezmo`, of type work (sd:16133).
 
-Overview, Tasks, Briefs and Reports are that realm's, from the core's `/api/place/work/<view>`. Untracked PRs is what the
+Overview, Tasks, Briefs and Reports are that realm's, from the core's `/api/place/mezmo/<view>`. Untracked PRs is what the
 page keeps of the former Work report (sd:14727): the operator's pull requests with no ticket, which `lib/work_report.py`
 reads from the shadow table. Who the operator is and where their work sits come from the plugin's config
 (`sd config set mezmo.<key>`); that view names a required key that is unset.
@@ -71,4 +71,4 @@ PAGE = Page(section="Mezmo", routes=("/mezmo",), html="mezmo.html", item="sd:157
                       # Attach links a checkout to a page in the database; list, draft and apply start a run.
                       Command(r"/api/mezmo/experiments/act", "Experiments", key("verb", "action", "project", "run"),
                               run=EXPERIMENT, runs=lambda payload: payload.get("verb") != "attach")),
-            area=Area("monitor", key="", realm="work"))
+            area=Area("monitor", key="", realm="mezmo", type="work"))
