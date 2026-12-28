@@ -222,7 +222,8 @@ from `sd_dashboard`.
     registered plugin repositories (sd:15874).
   - A view shows the forge's last answer at once. Past ten minutes it
     says the answer's time and refreshes it in the background. A press
-    and a job wait for the new answer. A restart forgets it.
+    and a job wait for the new answer. A restart forgets it: the first
+    look then asks the forge, and any other look waits for that answer.
   - `team.areas` names the areas whose repositories are the team's.
     Until it is set, nobody else is read and nothing leaves. `home`,
     `hoa` and `personal` are refused.

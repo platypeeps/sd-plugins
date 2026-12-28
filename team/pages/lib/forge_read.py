@@ -3,7 +3,8 @@
 The query of a list asks for no login, so none can reach a page, a log or the database: whose a pull request is comes from the
 search that found it. A search that failed, that the forge cut short, or whose answer lacks a field raises `Unread`:
 the caller says "not read", never "nothing waits". The last answer stays in this process and never on disk. After ten minutes
-it is old: a page shows it at once while one thread asks again, and a press or a job waits for the new one (sd:16136)."""
+it is old: a page shows it at once while one thread asks again, and a press or a job waits for the new one (sd:16136).
+With no answer kept, as after each restart, the first caller asks and every other one waits for that answer (sd:16195)."""
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 KEEP_SECONDS = 600
@@ -22,14 +23,20 @@ KEEP_SECONDS = 600
 RETRY_SECONDS = 60
 TIMEOUT = 30
 #: The forge works out each pull request's merge state as it answers, and gives up with a 502 after 10 seconds: a page of
-#: 100 failed, 50 took 6 seconds, 25 under 4 (sd:16135).
-PAGE = 25
+#: 100 failed, 50 took 6 seconds, 25 under 4 (sd:16135). A list without that state gave 100 in under 5
+#: seconds, and what a badge reads of a person's own work gave 50 in 6 (sd:16195).
+PAGE, OWN_PAGE, LIGHT = 25, 50, 100
 #: The forge gives at most this many results of one search: more is a cut read.
 MOST = 1000
+#: What every list reads of a pull request, and what one feature reads besides: each field more costs the forge time.
 QUERY = """query($q: String!, $n: Int!, $after: String) { search(query: $q, type: ISSUE, first: $n, after: $after) {
   issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { url number title
-    repository { nameWithOwner } reviewDecision mergeable mergeStateStatus isDraft createdAt mergedAt
-    reviews(first: 1) { totalCount } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }"""
+    repository { nameWithOwner } createdAt mergedAt %s } } } }"""
+MORE = {"word": ("reviewDecision", "isDraft"),
+        "wall": ("reviewDecision", "isDraft", "mergeable", "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }")}
+#: What stands for a field that was not asked, where the core's check of a pull request looks for every one.
+UNASKED = {"reviewDecision": None, "isDraft": False, "mergeable": "", "mergeStateStatus": "", "reviews": {"totalCount": 0},
+           "commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]}}
 #: The operator's merged pulls with who reviewed each (sd:15886). `reviewed` keeps the logins of persons alone, for the
 #: caller to leave out the ones a thanks names: a login that is on no roster goes no further than that caller.
 REVIEWERS = """query($q: String!, $n: Int!, $after: String) { search(query: $q, type: ISSUE, first: $n, after: $after) {
@@ -47,12 +54,14 @@ REVIEWED = _DEED % (", $who: String!", """reviews(first: 100, author: $who) { no
 
 @dataclass(eq=False)
 class _Answer:
-    """What the forge said to `asked`, and the refresh that is to replace it: its thread, or its failure and when."""
+    """What the forge said to `asked`, and the refresh that is to replace it: its thread, or its failure and when.
+    Until the first read ends `moment` is "", and the caller that asks holds `first`."""
 
     asked: tuple
-    rows: object
-    moment: str
-    at: float
+    rows: object = None
+    moment: str = ""
+    at: float = 0.0
+    first: threading.Lock = field(default_factory=threading.Lock)
     refresh: threading.Thread | None = None
     failure: Exception | None = None
     failed: float = 0.0
@@ -101,17 +110,20 @@ def _page(search: str, after: str | None, shape: str, size: int, who: str) -> di
     return found
 
 
-def _pull(node) -> dict:
+def _pull(node, more: tuple) -> dict:
+    """A list's node, with each field that was asked: `more` besides the ones of every list."""
     from sd_db import pr_attention
 
-    merged = node.get("mergedAt") if isinstance(node, dict) else 0
-    if not (pr_attention._well_formed(node) and node["url"].startswith("https://")
+    asked = {each.split("(")[0] for each in more}
+    whole = {**{key: value for key, value in UNASKED.items() if key not in asked}, **node} if isinstance(node, dict) else {}
+    merged = whole.get("mergedAt", 0)
+    if not (pr_attention._well_formed(whole) and node["url"].startswith("https://")
             and (merged is None or isinstance(merged, str) and pr_attention._moment(merged))):
         raise Unread("the forge's answer lacks a field")
     return node
 
 
-def search(query: str, shape: str = QUERY, make=_pull, size: int = PAGE, who: str = "") -> list[dict]:
+def search(query: str, shape: str, make, size: int = PAGE, who: str = "") -> list[dict]:
     """Every pull request `query` finds, each as `make` reads its node."""
     rows, after = [], None
     while True:
@@ -164,20 +176,42 @@ def _renewed(feature: str, held: _Answer, make, last: bool) -> tuple[_Answer, bo
     if held.refresh:
         held.refresh.join()
     now = _KEPT.get(feature)
-    if now and now is not held and now.asked == held.asked:
+    if now and now is not held and now.asked == held.asked and now.moment:
         return now, False
     if not last:
         raise held.failure or Unread("the question changed while the forge was asked")
     return held, False
 
 
+def _begin(feature: str, held: _Answer, make) -> None:
+    """Fill `held` in place, so one that was dropped meanwhile serves its own callers and does not come back. The first
+    caller asks, and the others wait here. A failure is each one's who waited; the next call asks again."""
+    with held.first:
+        if held.failure:
+            raise held.failure
+        if held.moment:
+            return
+        try:
+            new = _answer(held.asked, make)
+        except Exception as error:
+            held.failure = error
+            with _LOCK:
+                if _KEPT.get(feature) is held:
+                    del _KEPT[feature]
+            raise
+        held.rows, held.at, held.moment = new.rows, new.at, new.moment  # the moment last: it says that the rest is there
+
+
 def _kept(feature: str, asked: tuple, make):
     """`make()`, or its kept answer to the same question."""
     last, given = _READER.get() or (False, [])
-    held, refreshing = _KEPT.get(feature), False
-    if not held or held.asked != asked:
-        _KEPT.pop(feature, None)
-        held = _KEPT[feature] = _answer(asked, make)
+    refreshing = False
+    with _LOCK:
+        held = _KEPT.get(feature)
+        if not held or held.asked != asked:
+            held = _KEPT[feature] = _Answer(asked)
+    if not held.moment:
+        _begin(feature, held, make)
     elif time.monotonic() - held.at >= KEEP_SECONDS:
         held, refreshing = _renewed(feature, held, make, last)
     given.append((held.moment, refreshing, held.failure))
@@ -202,7 +236,13 @@ def said(given: list) -> dict:
             "unread": "" if failure is None else str(failure) if isinstance(failure, Unread) else type(failure).__name__}
 
 
-def read(feature: str, searches: dict, shape: str = QUERY, make=_pull) -> dict:
+def read(feature: str, searches: dict) -> dict:
+    """The lists of `feature`, with the fields it reads."""
+    more = MORE.get(feature, ())
+    return _read(feature, searches, QUERY % " ".join(more), lambda node: _pull(node, more), PAGE if "mergeable" in more else LIGHT)
+
+
+def _read(feature: str, searches: dict, shape: str, make, size: int = PAGE) -> dict:
     """`{name: rows}` for `searches`, `{name: query}`; `Unread` when any one has no whole answer. With no search the forge is
     not asked, and the last answer is dropped: the last person of it may have left the roster."""
     if not searches:
@@ -211,7 +251,7 @@ def read(feature: str, searches: dict, shape: str = QUERY, make=_pull) -> dict:
 
     def found():
         with ThreadPoolExecutor(max_workers=4) as pool:
-            return dict(zip(searches, pool.map(lambda query: search(query, shape, make), searches.values())))
+            return dict(zip(searches, pool.map(lambda query: search(query, shape, make, size), searches.values())))
 
     return _kept(feature, tuple(sorted(searches.items())), found)
 
@@ -257,7 +297,7 @@ def deeds(own: dict, reviewed: dict) -> tuple[dict, dict]:
             return search(reviewed[login], REVIEWED, lambda node: _reviewed(node, who), PAGE, who)
 
         with ThreadPoolExecutor(max_workers=4) as pool:
-            return (dict(zip(own, pool.map(lambda login: search(own[login], OWN, _own), own))), dict(zip(reviewed, pool.map(reviews, reviewed))))
+            return (dict(zip(own, pool.map(lambda login: search(own[login], OWN, _own, OWN_PAGE), own))), dict(zip(reviewed, pool.map(reviews, reviewed))))
 
     return _kept("badges", (tuple(own.items()), tuple(reviewed.items())), make)
 
@@ -278,4 +318,4 @@ def _reviewers(node) -> dict:
 
 
 def reviewed(searches: dict) -> dict:
-    return read("reviewed", searches, REVIEWERS, _reviewers)
+    return _read("reviewed", searches, REVIEWERS, _reviewers)

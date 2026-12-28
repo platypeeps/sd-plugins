@@ -66,6 +66,7 @@ class Gh:
             return self.broken
         shape = next(each for each in argv if each.startswith("query="))
         rows = (self.deeds if "submittedAt" in shape or "deletions" in shape else self.rows)(query)
+        rows = [{key: value for key, value in row.items() if re.search(rf"\b{key}\b", shape)} if isinstance(row, dict) else row for row in rows]  # the forge gives what was asked
         found = {"issueCount": len(rows), "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": rows}
         return SimpleNamespace(returncode=0, stdout=json.dumps({"data": {"search": found}}), stderr="")
 

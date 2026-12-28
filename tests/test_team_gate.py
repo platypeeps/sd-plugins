@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 import threading
 import time
+import traceback
 from types import SimpleNamespace
 from unittest import mock
 
@@ -154,8 +156,87 @@ class TheForgeRead(TeamCase):
         for _ in range(2):
             self.assertEqual([row["number"] for row in forge_read.read("digest", {"x": "is:pr"})["x"]], [1, 2])
         self.assertEqual([("after=next" in argv) for argv in self.gh.argvs], [False, True])
-        # sd:16135: the forge gives up after 10 seconds, and 100 pull requests with their merge state took longer.
-        self.assertEqual([("n=25" in argv) for argv in self.gh.argvs], [True, True])
+        self.assertEqual([("n=100" in argv) for argv in self.gh.argvs], [True, True])
+
+    def test_a_list_asks_only_the_fields_its_feature_reads(self):
+        self.team()
+        slow = {"mergeable", "mergeStateStatus", "commits", "reviews", "reviewDecision", "isDraft"}
+        for view, more in (("digest", set()), ("recap", set()), ("week", set()), ("kudos", set()), ("word", {"reviewDecision", "isDraft"}),
+                           ("wall", {"reviewDecision", "isDraft", "mergeable", "commits"})):
+            with self.subTest(view=view):
+                self.gh.argvs.clear()
+                self.assertEqual(self.view(view)["state"], "read")
+                lists = [" ".join(argv) for argv in self.gh.argvs if re.search(r"\btitle\b", " ".join(argv)) and "deletions" not in " ".join(argv)]
+                self.assertTrue(lists)
+                for argv in lists:
+                    self.assertEqual({field for field in slow if re.search(rf"\b{field}\b", argv)}, more)
+                    # sd:16135: the forge gives up after 10 seconds, and 100 pull requests with their merge state took longer.
+                    self.assertIn("n=25" if view == "wall" else "n=100", argv)
+
+    def test_a_badge_reads_a_persons_own_work_in_pages_of_fifty(self):
+        self.team()
+        self.assertEqual(self.view("cheers")["state"], "read")
+        sizes = {each for argv in self.gh.argvs if "deletions" in " ".join(argv) for each in argv if each.startswith("n=")}
+        self.assertEqual(sizes, {"n=50"})
+
+    def test_a_field_that_was_asked_and_is_gone_is_no_answer(self):
+        self.team()
+        for view, field in (("kudos", "mergedAt"), ("word", "isDraft"), ("word", "reviewDecision"), ("wall", "mergeable"), ("wall", "commits")):
+            with self.subTest(view=view, field=field):
+                forge_read._KEPT.clear()
+                self.gh.rows = lambda query, gone=field: [{key: value for key, value in pull(1).items() if key != gone}]
+                self.assertEqual(self.view(view)["state"], "down")
+
+    def first_reads(self, *questions):
+        """A first read of each question, each in a thread of its own and begun once the one before it waits: `(outcomes, end)`."""
+        outcomes, threads = [None] * len(questions), []
+
+        def reads(thread):
+            """Whether the thread is in the first read, as the one that asks or one that waits."""
+            return any(frame.f_code.co_name == "_begin" for frame, _ in traceback.walk_stack(sys._current_frames().get(thread.ident)))
+
+        def read(at, searches):
+            try:
+                outcomes[at] = forge_read.read("digest", searches)
+            except Exception as error:  # noqa: BLE001 - the test looks at it
+                outcomes[at] = error
+
+        def end():
+            for thread in threads:
+                thread.join(patience(20))
+            return outcomes
+        for at, searches in enumerate(questions):
+            threads.append(threading.Thread(target=read, args=(at, searches), daemon=True))
+            threads[-1].start()
+            deadline = time.monotonic() + patience(5)
+            while threads[-1].is_alive() and not reads(threads[-1]) and time.monotonic() < deadline:
+                time.sleep(0.01)
+        return end
+
+    def test_two_first_reads_at_once_ask_the_forge_once(self):
+        forge = self.held([pull(1)])
+        end = self.first_reads({"x": "is:pr"}, {"x": "is:pr"})
+        forge.go()
+        self.assertEqual([[row["number"] for row in found["x"]] for found in end()], [[1], [1]])
+        self.assertEqual(self.gh.searches, ["is:pr"])
+
+    def test_a_first_read_that_fails_fails_for_each_that_waits_and_the_next_asks_again(self):
+        go = threading.Event()
+        with mock.patch.object(forge_read._module(), "_ask", side_effect=lambda *_: go.wait(patience(5)) and (_ for _ in ()).throw(forge_read.Unread("gh: HTTP 502"))) as ask:
+            end = self.first_reads({"x": "is:pr"}, {"x": "is:pr"})
+            go.set()
+            self.assertEqual([str(each) for each in end()], ["gh: HTTP 502"] * 2)
+            self.assertEqual(ask.call_count, 1)
+        self.gh.rows = lambda query: [pull(1)]
+        self.assertEqual([row["number"] for row in forge_read.read("digest", {"x": "is:pr"})["x"]], [1])
+
+    def test_a_first_read_of_an_old_question_does_not_bring_back_a_person_who_left(self):
+        go = threading.Event()
+        self.gh.rows = lambda query: (go.wait(patience(5)) if ANA in query else True) and [pull(1)]
+        end = self.first_reads({ANA: f"author:{ANA}"}, {BO: f"author:{BO}"})
+        go.set()
+        self.assertEqual([list(found) for found in end()], [[ANA], [BO]])
+        self.assertNotIn(ANA, repr(forge_read._KEPT))
 
     def test_a_kept_answer_says_when_it_was_read(self):
         self.team()
@@ -257,7 +338,7 @@ class TheForgeRead(TeamCase):
         self.assertEqual(status, 500, body)
 
     def test_no_query_asks_the_forge_for_a_login(self):
-        self.assertNotRegex(forge_read.QUERY, r"login|author|requestedReviewer")
+        self.assertNotRegex(f"{forge_read.QUERY} {forge_read.MORE}", r"login|author|requestedReviewer")
 
     def test_a_title_stays_text(self):
         for title, said in (("<!channel> look", "‹!channel› look"), ("[x](https://evil.example.test)", "[x] (https://evil.example.test)"),
