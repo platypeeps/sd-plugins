@@ -123,13 +123,13 @@ def hoa_reads(out) -> list[str]:
 
 
 class HoaJobs:
-    """An operations backend double: `names` and `inspect`, the shape `operations.job_state` reads, and the `cron_root`
-    whose `logs/` holds each job's log. A job not in `jobs` is not installed, refused as `LaunchdBackend` refuses it.
+    """An operations backend double: `names` and `inspect`, the shape `operations.job_state` reads, and the `logs_dir`
+    that holds each job's log. A job not in `jobs` is not installed, refused as `LaunchdBackend` refuses it.
     No launchctl call is made."""
 
     def __init__(self, root, jobs=()):
-        self.cron_root = Path(root) / "local-cron-jobs"
-        (self.cron_root / "logs").mkdir(parents=True, exist_ok=True)
+        self.logs_dir = Path(root) / "job-logs"
+        self.logs_dir.mkdir(parents=True, exist_ok=True)
         self.jobs = dict(jobs)
 
     def names(self):
@@ -144,7 +144,7 @@ class HoaJobs:
                 "runs": 1, "lifetime": None, "boot": None, "reason": "", "_observation": f"{name} {state} {code}"}
 
     def log(self, name, text):
-        (self.cron_root / "logs" / f"{name}.log").write_text(text)
+        (self.logs_dir / f"{name}.log").write_text(text)
 
 
 class Fixture(ScreenCase):

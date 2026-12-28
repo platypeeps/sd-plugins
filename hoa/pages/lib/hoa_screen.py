@@ -277,7 +277,7 @@ def _refresh_jobs(connection, rows: list[dict], backend) -> None:
     installed is the row's `job.error`, with the line that installs it; the read never starts anything."""
     from sd_dashboard.management_screen import job_log
 
-    root = getattr(backend, "cron_root", None)
+    logs_dir = getattr(backend, "logs_dir", None)
     for row in rows:
         name = row.get("job")
         if not name:
@@ -288,7 +288,7 @@ def _refresh_jobs(connection, rows: list[dict], backend) -> None:
             row["job"] = {"name": name, "error": f"{name} is not an installed job ({error}); "
                                                  f"local-cron-jobs/cron-jobs.sh install {name} installs it"}
             continue
-        row["job"] = {key: job.get(key) for key in JOB_KEYS} | {"said": _said(job_log(root, name), name)}
+        row["job"] = {key: job.get(key) for key in JOB_KEYS} | {"said": _said(job_log(logs_dir, name), name)}
 
 
 
