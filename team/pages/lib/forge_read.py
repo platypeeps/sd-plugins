@@ -203,7 +203,12 @@ def said(given: list) -> dict:
 
 
 def read(feature: str, searches: dict, shape: str = QUERY, make=_pull) -> dict:
-    """`{name: rows}` for `searches`, `{name: query}`; `Unread` when any one has no whole answer."""
+    """`{name: rows}` for `searches`, `{name: query}`; `Unread` when any one has no whole answer. With no search the forge is
+    not asked, and the last answer is dropped: the last person of it may have left the roster."""
+    if not searches:
+        _KEPT.pop(feature, None)
+        return {}
+
     def found():
         with ThreadPoolExecutor(max_workers=4) as pool:
             return dict(zip(searches, pool.map(lambda query: search(query, shape, make), searches.values())))

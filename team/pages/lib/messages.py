@@ -146,7 +146,7 @@ def _digest(connection, now, people, slugs, alone) -> dict:
     asked = {(who["login"], why): query.replace("@me", who["login"]) + scope(slugs)
              for who in people[1:] for why, query in pr_attention.SEARCHES if why != "author"}
     # With a team area set and no repository in one, a search would be narrowed to nothing: it is not made.
-    found = forge_read.read("digest", asked) if asked and slugs else {}
+    found = forge_read.read("digest", asked if slugs else {})
     period = now.date().isoformat()
     entries = []
     for who in people[1:]:
@@ -178,7 +178,7 @@ def landed(feature: str, merged: str, people, slugs, alone, more: dict | None = 
     of those a person here wrote; and all that was found, with the searches of `more`."""
     asked = {who["login"]: f"{merged} author:{who['login']}{scope(slugs)}" for who in people}
     asked.update({f"all {at}": merged + inside for at, inside in enumerate(parts(slugs))}, **(more or {}))
-    found = forge_read.read(feature, asked) if alone or slugs else {}
+    found = forge_read.read(feature, asked if alone or slugs else {})
     # A search by a repository's old name answers with the one that has it now, which may be nobody's on the team.
     found = {key: [pull for pull in each if alone or slug(pull).lower() in slugs] for key, each in found.items()}
     by = {pull["url"]: "me" if who["login"] == optin.ME else who["login"] for who in reversed(people) for pull in found.get(who["login"], ())}
@@ -219,7 +219,7 @@ def _kudos(connection, now, people, slugs, alone) -> dict:
     since = start.date()  # the forge searches by day, so the first day's early merges are dropped below
     asked = {who["login"]: f"is:pr is:merged author:@me reviewed-by:{who['login']} merged:>={since.isoformat()}{scope(slugs)}"
              for who in people[1:]}
-    found = forge_read.read("kudos", asked) if asked and slugs else {}
+    found = forge_read.read("kudos", asked if slugs else {})
     entries = []
     for who in people[1:]:
         for _, pull in sorted({pull["url"]: pull for pull in found.get(who["login"], ())}.items()):

@@ -150,6 +150,16 @@ class WorthAWord(ViewCase):
         self.forge(on_me=[pull(1, "Asked")], by_ana=[pull(1, "Asked"), pull(3, "APP-7 hers")], by_me=[pull(2, "APP-7 mine")])
         self.assertEqual(self.cards(), [("review", "a teammate", "Asked"), ("ticket", ANA, "APP-7 hers")])
 
+    def test_a_mention_names_its_author_by_the_digest_alone(self):
+        """The digest alone reads the mentions and drafts, so a person who agreed to `load` is no name and no draft there. A review and a wait need either."""
+        for joined, who in (("load", "a teammate"), ("digest", ANA)):
+            with self.subTest(joined=joined):
+                self.team("digest,load", roster=ROSTER.splitlines()[0].replace(ALL, joined))
+                self.forge(on_me=[pull(1, "Asked")], asked=[pull(3, "A question")], by_ana=[pull(1, "Asked"), pull(3, "A question")], by_me=[pull(2, "Waits")], on_ana=[pull(2, "Waits")])
+                forge_read._KEPT.clear()
+                self.assertEqual([(each["kind"], each["who"], each["draft"]) for each in self.view("word")["cards"]],
+                                 [("review", ANA, False), ("answer", who, False), ("waits", ANA, joined == "digest")])
+
     def test_a_draft_is_offered_only_where_the_digest_holds_one_to_press(self):
         self.team()
         self.forge(by_me=[pull(2, "Waits on Ana")], on_ana=[pull(2, "Waits on Ana")])
@@ -317,8 +327,10 @@ class TheViews(ScriptCase):
             for where in ({"hash": f"#view={old}"}, {"search": f"?view={old}"}):
                 with self.subTest(old=old, where=where):
                     self.assertEqual(self.run_page("", week(), **where)["hash"], [f"#view={now}"])
-        for kept in ("#view=handoff", "#view=week", ""):
-            self.assertNotIn("hash", self.run_page("", week(), hash=kept))
+        for kept in ({"hash": "#view=handoff"}, {"hash": "#view=week"}, {"hash": ""}, {"search": "?view=wall2"}, {"search": "?view=wall-e&item=5"}):
+            with self.subTest(kept=kept):
+                self.assertNotIn("hash", self.run_page("", week(), **kept))
+        self.assertEqual(self.run_page("", week(), search="?view=wall&item=5")["hash"], ["#view=week"])
         out = self.run_page("location.hash = '#view=kudos'; WIN_LISTENERS.hashchange.forEach(f => f());", week())
         self.assertEqual(out["hash"], ["#view=cheers"])
 
@@ -474,6 +486,15 @@ class TheViews(ScriptCase):
                     kept = end == "not started" and view not in ("word", "week")  # no mark is held, so the same batch goes
                     self.assertIn(said, out["R"]["said"])
                     self.assertEqual((out["R"]["free"], [(post[1]["key"][0], post[1]["ids"]) for post in out["posts"]]), (True, [("o", [ident]), ("o" if kept else "n", [ident])]))
+
+    def test_a_message_that_was_not_read_again_says_that_and_not_the_press_before(self):
+        read = json.dumps(document([entry(ANA)]))
+        for again, said in (("[502, { error: 'The forge is away' }]", "The forge is away"), ("[200, " + json.dumps(document([])) + "]", "Nothing waits there any more."),
+                            (f"[200, {read}]", "The messages changed")):
+            with self.subTest(said=said):
+                out = self.run_page("await view('word'); await hit('page', { sheet: 'digest', of: '" + ANA + "' }); await press('draft'); R.said = ELS.said.textContent;", word(card(1, "waits", draft=True)),
+                                    f"if (path === '/api/team/press') return [409, {{ error: 'The messages changed' }}]; if (path.startsWith('/api/team/digest')) return OUT.posts.length ? {again} : [200, {read}];")
+                self.assertEqual(out["R"]["said"], said)
 
     def test_a_tick_on_a_thanks_does_not_hold_for_other_points(self):
         shown = [entry(ANA, "unknown", was={"state": "unknown", "at": "1"}, points=points) for points in (10, 50)]

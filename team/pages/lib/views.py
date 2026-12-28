@@ -43,6 +43,7 @@ def word(connection) -> dict:
     slugs, shared, now = optin.repositories(connection, on[0]), _shared(connection), messages._now()
     out = {**messages.reach(connection, slugs, not shared), "alone": not shared, "cards": []}
     if not shared or not slugs:
+        forge_read.read("word", {})  # nobody is asked about, so the last answer goes
         return out
 
     def drafts(who):

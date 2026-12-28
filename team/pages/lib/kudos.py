@@ -95,7 +95,7 @@ def _nameless(now, people, slugs) -> list[dict]:
     asked = {str(at): f"is:pr is:merged author:@me -review:none merged:>={since.date().isoformat()}"
              + "".join(f" repo:{each}" for each in sorted(slugs)[at:at + 20]) for at in range(0, len(slugs), 20)}
     joined, found = {who["login"] for who in people[1:]}, {}
-    for pull in (pull for rows in forge_read.reviewed(asked).values() for pull in rows) if asked else ():
+    for pull in (pull for rows in forge_read.reviewed(asked).values() for pull in rows):
         if messages.slug(pull).lower() in slugs and _moment(pull["mergedAt"]) > since and pull["reviewers"] - joined:
             found[pull["url"]] = {"what": f"A review of your pull {messages.slug(pull)}#{pull['number']} has no thanks yet", "url": pull["url"],
                                   "since": messages.day(pull["mergedAt"]), "why": ""}
@@ -128,9 +128,9 @@ def build(connection, now, people, slugs, alone, texts: dict) -> dict:
         return {"state": "partial", "reason": f"Nothing is suggested: {wrong or bad}."}
     # Without a service a thanks is a draft, whatever team.send holds: the operator reads it in Slack before it goes.
     out = {**messages._kudos(connection, now, people, slugs, alone), "send": False}
+    out["rows"] = _nameless(now, people, slugs)
     if alone or not slugs:
         return out
-    out["rows"] = _nameless(now, people, slugs)
     hint = next((value["name"] for value in known if "review" in value["for"]), "")
     for row in out["rows"]:
         row["why"] = f"fits {hint}" if hint else ""

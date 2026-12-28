@@ -10,7 +10,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
 (() => {
   // A link to a view that is gone opens the one that covers it. This runs before shell.js reads the address, now and at each change.
   const MOVED = { digest: 'word', load: 'word', wall: 'week', wins: 'week', quest: 'week', badges: 'cheers', kudos: 'cheers' };
-  const moved = () => { const id = (/^#view=([a-z]+)$/.exec(location.hash || '') || /[?&]view=([a-z]+)/.exec(location.hash ? '' : location.search) || [])[1];
+  const moved = () => { const id = (/^#view=([a-z]+)$/.exec(location.hash || '') || /[?&]view=([a-z]+)(?:&|$)/.exec(location.hash ? '' : location.search) || [])[1];
     if (id && `#view=${MOVED[id] || id}` !== location.hash) history.replaceState(history.state, '', `#view=${MOVED[id] || id}`); };
   moved(); addEventListener('hashchange', moved); addEventListener('popstate', moved);  // shell.js follows both
 
@@ -259,7 +259,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
       const said = err.message, was = SHEET;
       busy = false; SHEET = null; $('said').textContent = said; draw();
       if (!err.stale) return undefined;
-      if (was) { await sheet(was.feature, was.id); $('said').textContent = said; return undefined; }
+      if (was) { await sheet(was.feature, was.id); if (SHEET) $('said').textContent = said; return undefined; }  // else the sheet said why it is gone
       return reader.load(true);
     }
     return follow();

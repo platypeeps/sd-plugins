@@ -38,7 +38,7 @@ def _opened(feature: str, people, slugs, alone, more: dict | None = None) -> dic
              for who in people for kind, field in (("by", "author"), ("on", "user-review-requested"))}
     asked.update({("", str(at)): OPENED + inside for at, inside in enumerate(parts(slugs))})
     asked.update(more or {})
-    found = forge_read.read(feature, asked) if alone or slugs else {}
+    found = forge_read.read(feature, asked if alone or slugs else {})
     # A search by a repository's old name answers with the one that has it now, which may be nobody's on the team.
     return {key: [pull for pull in rows if alone or slug(pull).lower() in slugs] for key, rows in found.items()}
 
@@ -125,7 +125,8 @@ def meetings(joined: dict[str, list[dict]], slugs, drafts) -> list[dict]:
         by, on = names("by", "digest", "load"), names("on", "digest", "load")
         kinds.append([meeting("review", first(by.get(pull["url"])), pull) for pull in order(found.get((optin.ME, "on"), ())) if not pull["isDraft"]])
         if joined["digest"]:
-            kinds.append([meeting("answer", first(by.get(pull["url"])), pull) for pull in order(found.get(("", "mentioned"), ()))])
+            asking = names("by", "digest")  # the digest alone reads the mentions
+            kinds.append([meeting("answer", first(asking.get(pull["url"])), pull) for pull in order(found.get(("", "mentioned"), ()))])
         kinds.append([meeting("changes", None, pull) for pull in order(mine.values()) if pull["reviewDecision"] == "CHANGES_REQUESTED"])
     if joined["wall"]:
         by = names("by", "wall")

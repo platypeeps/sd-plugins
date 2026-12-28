@@ -55,6 +55,24 @@ class TheGate(TeamCase):
         self.assertNotIn(ANA, json.dumps(self.view("digest")))
         self.assertNotIn(ANA, repr(forge_read._KEPT))
 
+    def test_the_last_person_who_leaves_is_gone_from_memory_in_every_view(self):
+        hers = pull(1, "Hers", mergedAt="2026-09-08T12:00:00Z")
+        hers["reviews"] = {"totalCount": 1, "nodes": [{"author": {"__typename": "User", "login": ANA}}]}
+        for left, key, value in (("no line", "team.roster", ""), ("no roster that reads", "team.roster", "login=nobody"), ("no area", "team.areas", "")):
+            for view in ("digest", "kudos", "recap", "wall", "week", "cheers", "word"):
+                with self.subTest(left=left, view=view):
+                    self.team(roster=ROSTER.splitlines()[0])
+                    forge_read._KEPT.clear()
+                    self.gh.rows = lambda query: [hers]
+                    self.view(view)
+                    self.assertIn(ANA, repr(forge_read._KEPT))
+                    self.set(key, value)
+                    self.gh.rows = lambda query: []
+                    self.assertNotIn(ANA, json.dumps(self.view(view)))
+                    # Left out: who reviewed the operator's own changes, on the roster or not, and the badges a recap read, which Cheers reads again.
+                    out = {"kudos": "reviewed", "cheers": "reviewed", "recap": "badges"}.get(view) if left == "no line" or view == "recap" else None
+                    self.assertNotIn(ANA, repr({name: held for name, held in forge_read._KEPT.items() if name != out}))
+
     def test_an_unreadable_roster_is_everybody_else_out(self):
         self.team(roster=ROSTER + "\nlogin=dee-example features=digest")
         found = self.view("digest")
