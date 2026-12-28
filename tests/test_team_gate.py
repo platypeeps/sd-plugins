@@ -135,6 +135,8 @@ class TheForgeRead(TeamCase):
         for _ in range(2):
             self.assertEqual([row["number"] for row in forge_read.read("digest", {"x": "is:pr"})["x"]], [1, 2])
         self.assertEqual([("after=next" in argv) for argv in self.gh.argvs], [False, True])
+        # sd:16135: the forge gives up after 10 seconds, and 100 pull requests with their merge state took longer.
+        self.assertEqual([("n=25" in argv) for argv in self.gh.argvs], [True, True])
 
     def test_a_kept_answer_says_when_it_was_read(self):
         self.team()

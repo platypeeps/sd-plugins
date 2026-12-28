@@ -14,7 +14,9 @@ from datetime import datetime
 
 KEEP_SECONDS = 600
 TIMEOUT = 30
-PAGE = 100
+#: The forge works out each pull request's merge state as it answers, and gives up with a 502 after 10 seconds: a page of
+#: 100 failed, 50 took 6 seconds, 25 under 4 (sd:16135).
+PAGE = 25
 #: The forge gives at most this many results of one search: more is a cut read.
 MOST = 1000
 #: The most pull requests one suggestion read takes, and the paths of each.
@@ -165,10 +167,10 @@ def deeds(own: dict, reviewed: dict) -> tuple[dict, dict]:
 
         def reviews(login):
             who = me if login == "@me" else login
-            return search(reviewed[login], REVIEWED, lambda node: _reviewed(node, who), 25, who)
+            return search(reviewed[login], REVIEWED, lambda node: _reviewed(node, who), PAGE, who)
 
         with ThreadPoolExecutor(max_workers=4) as pool:
-            return (dict(zip(own, pool.map(lambda login: search(own[login], OWN, _own, 25), own))), dict(zip(reviewed, pool.map(reviews, reviewed))))
+            return (dict(zip(own, pool.map(lambda login: search(own[login], OWN, _own), own))), dict(zip(reviewed, pool.map(reviews, reviewed))))
 
     return _kept("badges", (tuple(own.items()), tuple(reviewed.items())), make)
 
