@@ -112,7 +112,7 @@ class ThePlugins(unittest.TestCase):
     RAIL = {"/calendar": ("", "Today", "", "", ""), "/demo": None, "/github": ("Work", "", "", "", "b"),
             "/github/checkouts": ("", "Machines", "", "", ""), "/github/repos": ("", "GitHub", "", "", ""),
             "/hoa": ("", "", "", "hoa", "h"), "/home": ("", "", "", "home", "o"), "/koi": ("", "Home", "", "", ""),
-            "/lab": ("", "", "", "", ""), "/ld": None, "/mezmo": ("", "", "", "work", ""), "/mws": ("", "", "", "", ""),
+            "/lab": ("", "", "", "", ""), "/ld": None, "/mezmo": ("", "", "", "mezmo", ""), "/mws": ("", "", "", "", ""),
             "/ponytail": ("", "Today", "", "", ""), "/print": ("", "", "", "", ""), "/research": None,
             "/team": ("Work", "", "", "", "")}
 

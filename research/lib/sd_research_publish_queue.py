@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 from collections.abc import Callable
@@ -20,6 +21,11 @@ from sd_research_publish_base import (
 )
 from sd_research_publish_requests import NOT_WRITTEN, TEAM_REFUSED, enqueue
 from sd_research_publish_targets import existing_database, ignore_dashboard
+
+_spec = importlib.util.spec_from_file_location("sd_plugins_shared_area_type",
+                                               Path(__file__).resolve().parents[2] / "shared" / "area_type.py")
+area_type = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(area_type)
 
 
 def brief_docs(
@@ -87,9 +93,6 @@ def enqueue_briefs(connection: Any, items: set[int] | None = None) -> list[str]:
 #: A writing piece's Drive folder by its stage, the same two in each account
 #: (pack sd:7243, note #40909). A stage not here mirrors nothing.
 PIECE_FOLDERS = {"review": "Writing/Drafts", "ready": "Writing/Drafts", "published": "Writing/Published"}
-#: The realm whose pieces go to the work account; every other realm's go to
-#: the personal one (note #40909).
-WORK_REALM = "work"
 
 
 def piece_accounts(connection: Any) -> Callable[[str], tuple[str, str]]:
@@ -97,10 +100,11 @@ def piece_accounts(connection: Any) -> Callable[[str], tuple[str, str]]:
     or `("", why not)` (pack sd:7243).
 
     The realm is the dashboard's `places.realm_of`, the rule the Writing page
-    and Tasks use; the address is `realm_sweep.account` of `work` for the work
-    realm and of `personal` for any other. Both are read once, here. A realm
-    list that did not read whole, unset, or a setting that did not read is
-    unknown: the piece is held, never sent to the personal Drive by default.
+    and Tasks use; the address is `realm_sweep.account` of the realm's type,
+    `work` or `personal`, which its plugin declares (`area_type`, sd:16133).
+    All are read once, here. A realm list that did not read whole, unset, a
+    type that is not known, or a setting that did not read is unknown: the
+    piece is held, never sent to the personal Drive by default.
     """
     import importlib  # noqa: PLC0415
     import sd_lib  # noqa: PLC0415
@@ -115,9 +119,14 @@ def piece_accounts(connection: Any) -> Callable[[str], tuple[str, str]]:
     import_sd_db()
     from sd_db import writes  # noqa: PLC0415 - the checkout's `lib/`
 
+    # Before the realm list: it takes each loaded plugin's own repositories.
+    try:
+        known, untyped = area_type.types(), ""
+    except ValueError as problem:
+        known, untyped = {}, str(problem)
     found = places.realms(connection)
     # Only a list read whole picks an account: a skipped line may be the one
-    # that defines `work`, and `realm_of` would send its repos to personal
+    # that defines a work area, and `realm_of` would send its repos to personal
     # (lead review). No list set is unknown too: which realm is work is the
     # operator's to say.
     rules = found["list"] if found["state"] == "read" else None
@@ -127,15 +136,18 @@ def piece_accounts(connection: Any) -> Callable[[str], tuple[str, str]]:
         else "the realm list did not read (%s)" % ("; ".join(found["problems"]) or found["state"])
     try:
         rows = writes.read_settings(connection, [sweep.ACCOUNT.format(realm=realm)
-                                                 for realm in (WORK_REALM, "personal")])
+                                                 for realm in ("work", "personal")])
     except Exception as problem:  # unknown, never unset
         rows, unread = {}, unread or "the account settings did not read: %s" % (problem or type(problem).__name__)
 
     def account(repo: str) -> tuple[str, str]:
         realm = places.realm_of(repo, "idea", rules)
-        if realm is None or unread:
-            return "", unread or "its realm is unknown"
-        return sweep.account(WORK_REALM if realm == WORK_REALM else "personal", rows)
+        if realm is None or unread or untyped:
+            return "", unread or untyped or "its realm is unknown"
+        try:
+            return sweep.account(area_type.type_of(realm, known, rules), rows)
+        except ValueError as problem:
+            return "", str(problem)
 
     return account
 

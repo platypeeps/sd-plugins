@@ -44,8 +44,8 @@ from sd_dashboard.source_intake import repo_root, research_checkout
 
 __all__ = ["AREA", "CHECK", "GONE", "PROBE_TIMEOUT", "SLIDES_TIMEOUT", "TOOL", "REPLACE", "attachments", "outside", "request", "start", "status"]
 
-#: The area this page stands for (`mezmo.PAGE.area.realm`): its checkouts' decks go to its Google account.
-AREA = "work"
+#: The area this page stands for (`mezmo.PAGE.area.realm`), and the Google account its checkouts' decks go to, by its type.
+AREA, ACCOUNT = "mezmo", "work"
 #: The tool that makes a Slides file, for an experiment that has none: an import, never a share or a delete.
 TOOL = "import_to_google_slides"
 #: The tool that replaces a file's content in place, for an experiment that has one: the only other write this makes.
@@ -88,8 +88,8 @@ def public(record: dict) -> dict:
 
 
 def _account() -> tuple[str, str]:
-    rows, why = realm_sweep.held(AREA)
-    return ("", why) if why else realm_sweep.account(AREA, rows)
+    rows, why = realm_sweep.held(ACCOUNT)
+    return ("", why) if why else realm_sweep.account(ACCOUNT, rows)
 
 
 def attachments() -> Path:
@@ -254,7 +254,7 @@ def request(values: dict):
         repo = research_checkout(repo_root(), key)
         why = outside(connection, key, repo) if repo is not None else ""  # no checkout: `start` names it
         if why:
-            return 409, {"error": f"{why}: Import to Slides sends a deck to the {AREA} Google account. Nothing was read or sent."}
+            return 409, {"error": f"{why}: Import to Slides sends a deck to the {ACCOUNT} Google account. Nothing was read or sent."}
         return start(key)
 
     return write

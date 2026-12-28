@@ -64,7 +64,7 @@ window.PAGE_VIEWS = [{ id: 'studio', label: 'Overview' }, { id: 'runs', label: '
   async function readTile() {
     const asked = DOC, far = pick, press = sent?.answered ? sent : null;
     if (!asked?.tile && (far || TILE)) return; // never this machine's tile for another studio, nor the default one for the tile in hand
-    const [area, id] = (asked?.tile || 'work/simulator').split('/');
+    const [area, id] = (asked?.tile || 'mezmo/simulator').split('/');
     let tile = null, why = '', read = true;
     try {
       const doc = await window.shell.getJSON(`/api/place/${encodeURIComponent(area)}/overview`);

@@ -200,7 +200,7 @@ class TheStudio(unittest.TestCase):
         out, asked = self.pick("far")
         self.assertEqual((out["studio"], out["studios"], out["base"], asked), ("far", ["far"], self.FAR, {self.FAR}))
         self.assertEqual([job["id"] for job in out["jobs"]], ["new", "old"])
-        self.assertEqual(out["tile"], "work/simulator-far", "this machine's own tile is never a far studio's (sd:16129)")
+        self.assertEqual(out["tile"], "mezmo/simulator-far", "this machine's own tile is never a far studio's (sd:16129)")
 
     def test_a_picked_studio_has_a_tile_of_its_own_name(self):
         """sd:16129: `<mws.tile>-<name>`, from the tile the settings name; a studio they do not name has none."""
@@ -222,7 +222,7 @@ class TheStudio(unittest.TestCase):
 class TheSettings(unittest.TestCase):
     #: What the page reads with nothing set, spelled here and not taken from the module: compared with its own
     #: constants, a wrong address or tile there passed every test (sd:15843).
-    STUDIO, TILE = "http://127.0.0.1:8740", "work/simulator"
+    STUDIO, TILE = "http://127.0.0.1:8740", "mezmo/simulator"
 
     def settings(self, **held):
         with mock.patch.object(page.writes, "read_settings", return_value=held):
@@ -268,7 +268,7 @@ class TheSettings(unittest.TestCase):
         self.assertGreater(taken, 100, "the check must see accepted addresses")
 
     def test_a_tile_that_is_no_place_slash_name_falls_back(self):
-        for named in ("work", "../x/y", "Work/Simulator", "work/simulator/extra"):
+        for named in ("work", "../x/y", "Work/Simulator", "mezmo/simulator/extra"):
             with self.subTest(tile=named):
                 self.assertEqual(self.settings(**{"mws.tile": named})[1], self.TILE)
         self.assertEqual(self.settings(**{"mws.tile": "work/sim-2"})[1], "work/sim-2")
@@ -276,7 +276,7 @@ class TheSettings(unittest.TestCase):
 
 MARKUP_JS = (Path(v2.__file__).resolve().parent / "static" / "markup.js").read_text(encoding="utf-8")
 MWS_JS = (ROOT / "mws" / "pages" / "static" / "mws.js").read_text(encoding="utf-8")
-DOC = {"read": READ.now, "base": "http://127.0.0.1:8090", "tile": "work/simulator", "studio": "", "studios": [], "state": "read", "reason": "", "unread": [],
+DOC = {"read": READ.now, "base": "http://127.0.0.1:8090", "tile": "mezmo/simulator", "studio": "", "studios": [], "state": "read", "reason": "", "unread": [],
        "runs": [{"id": "run-1", "live": True, "endpoint": "", "host": "h", "problem": ""}], "jobs": [], "experiments": []}
 
 
@@ -287,7 +287,7 @@ class TheScript(unittest.TestCase):
              " R.counts = COUNTS; R.said = OUT.states.at(-1); R.sub = document.getElementById('sub').textContent; R.studio = $('studio');")
 
     def run_page(self, doc, body=LISTS, search=""):
-        answers = {"/api/mws/studio": doc, "/api/place/work/overview": {"rows": [], "reason": ""}}
+        answers = {"/api/mws/studio": doc, "/api/place/mezmo/overview": {"rows": [], "reason": ""}}
         script = (STAND_IN + MARKUP_JS + "\nconst mk = window.markup.html;\n" + SHELL
                   + "\nwindow.shell.row = () => null; window.shell.setContext = () => {};\n" + READ_SHELL
                   + "\nconst COUNTS = {}; window.shell.view = { ...(window.shell.view || {}), count: (id, n) => { COUNTS[id] = n; } };\n"
@@ -357,7 +357,7 @@ class TheScript(unittest.TestCase):
     #: Presses a studio in the picker, as calendar's tests press a range.
     PRESS = """const press = async v => { ELS.studios.listeners.click.forEach(f => f({ target: { closest: s => s === '[data-f="studio"]' ? { dataset: { f: 'studio', v } } : null } })); await flush(); };
 """
-    FAR = {**DOC, "studio": "far", "studios": ["far"], "base": "https://far.example-tailnet.ts.net:8740", "tile": "work/simulator-far"}
+    FAR = {**DOC, "studio": "far", "studios": ["far"], "base": "https://far.example-tailnet.ts.net:8740", "tile": "mezmo/simulator-far"}
 
     def test_one_studio_draws_no_picker(self):
         self.assertEqual(self.run_page(DOC, "R.pick = ELS.studios.html;")["pick"], "")
@@ -377,7 +377,7 @@ class TheScript(unittest.TestCase):
     def test_a_switch_drops_this_machine_s_commands_before_the_far_read_answers(self):
         """The old studio's Stop stayed live until the new read landed, and for good when that read failed."""
         tile = {"rows": [{"id": "simulator", "actions": [{"label": "Stop"}]}], "reason": ""}
-        body = (self.PRESS + f"ANSWER = path => path === '/api/place/work/overview' ? [200, {json.dumps(tile)}] : path === '/api/mws/studio' ? [200, {json.dumps({**DOC, 'studios': ['far']})}] : [500, {{}}];"
+        body = (self.PRESS + f"ANSWER = path => path === '/api/place/mezmo/overview' ? [200, {json.dumps(tile)}] : path === '/api/mws/studio' ? [200, {json.dumps({**DOC, 'studios': ['far']})}] : [500, {{}}];"
                 "await window.PAGE_AGAIN.run(); await flush(); R.before = ELS.studio.html; const p = press('far'); R.during = [ELS.studio.html, ELS.runs.html]; await p; R.after = ELS.studio.html;")
         out = self.run_page({**DOC, "studios": ["far"]}, body)
         self.assertIn('data-act="Stop"', out["before"])
@@ -411,7 +411,7 @@ class TheScript(unittest.TestCase):
 
     def far(self, *rows, doc=None, body="", **overview):
         """The far studio's card, with the Overview answering `rows`."""
-        answer = (f"const was = ANSWER; ANSWER = path => path === '/api/place/work/overview' ? [200, {json.dumps({'state': 'read', 'rows': rows, 'problems': [], 'reason': '', **overview})}] : was(path);"
+        answer = (f"const was = ANSWER; ANSWER = path => path === '/api/place/mezmo/overview' ? [200, {json.dumps({'state': 'read', 'rows': rows, 'problems': [], 'reason': '', **overview})}] : was(path);"
                   " await window.PAGE_AGAIN.run(); await flush();")
         return self.run_page(doc or self.FAR, answer + body + "R.studio = ELS.studio.html; R.waits = OUT.waits || []; R.posts = OUT.posts;", search="?studio=far")
 
@@ -428,7 +428,7 @@ class TheScript(unittest.TestCase):
 
     def test_a_press_asks_the_far_tile_alone(self):
         out = self.far(self.HERE, self.hosted(), body=self.ACT + "const read = ANSWER; ANSWER = path => path === '/api/place/tiles' ? [202, { requested: 'r1', host: 'far-mac' }] : read(path); await click();")
-        self.assertEqual([post[:2] for post in out["posts"]], [["/api/place/tiles", {"realm": "work", "tile": "simulator-far", "action": "Stop"}]])
+        self.assertEqual([post[:2] for post in out["posts"]], [["/api/place/tiles", {"realm": "mezmo", "tile": "simulator-far", "action": "Stop"}]])
         self.assertEqual(out["out"], "Stop asked of far-mac; it starts within about five minutes.")
 
     def test_a_press_with_no_answer_is_not_called_refused(self):
@@ -444,7 +444,7 @@ class TheScript(unittest.TestCase):
             with self.subTest(rows=rows):
                 out = self.far(*rows, problems=["line 7: expected tile"])["studio"]
                 self.assertNotIn("data-act", out)
-                self.assertIn("tile|work|simulator-far|&lt;label&gt;|&lt;folder&gt;|-|&lt;host&gt;", out)
+                self.assertIn("tile|mezmo|simulator-far|&lt;label&gt;|&lt;folder&gt;|-|&lt;host&gt;", out)
                 self.assertIn("line 7: expected tile", out)
         unread = self.far(state="unknown", reason="place-tiles.conf was not read: PermissionError")["studio"]
         self.assertIn("place-tiles.conf was not read: PermissionError", unread)
@@ -480,7 +480,7 @@ class TheScript(unittest.TestCase):
         """Review of sd:16129: Stop was accepted, the next read failed, and the card offered Start, Stop and Status again."""
         press = self.ACT + "const read = ANSWER; ANSWER = path => path === '/api/place/tiles' ? [202, { requested: 'r1', host: 'far-mac' }] : read(path); await click();"
         reload = " await window.PAGE_AGAIN.run(); await flush(); R.said = document.getElementById('studio-out').textContent; OUT.waits = OUT.waits.slice(-1);"
-        fails = [("/api/mws/studio", [500, {}]), *(("/api/place/work/overview", answer) for answer in self.unread())]
+        fails = [("/api/mws/studio", [500, {}]), *(("/api/place/mezmo/overview", answer) for answer in self.unread())]
         for path, answer in fails:
             with self.subTest(path=path, answer=answer):
                 fail = f" ANSWER = path => path.startsWith({json.dumps(path)}) ? {json.dumps(answer)} : read(path);"
@@ -500,24 +500,24 @@ class TheScript(unittest.TestCase):
         pending = self.hosted(Stop={"state": "pending", "requested": "2026-01-01T00:09:00Z"})
         for answer in self.unread():
             with self.subTest(answer=answer):
-                body = f"const read = ANSWER; ANSWER = path => path === '/api/place/work/overview' ? {json.dumps(answer)} : read(path); await window.PAGE_AGAIN.run(); await flush(); OUT.waits = OUT.waits.slice(-1);"
+                body = f"const read = ANSWER; ANSWER = path => path === '/api/place/mezmo/overview' ? {json.dumps(answer)} : read(path); await window.PAGE_AGAIN.run(); await flush(); OUT.waits = OUT.waits.slice(-1);"
                 out = self.far(pending, body=body)
                 self.assertIn("Stop: asked of far-mac", out["studio"])
                 self.assertIn("commands were not read", out["studio"])
                 self.assertEqual((out["studio"].count(" disabled"), out["waits"]), (3, [15000]))
 
     def test_a_failed_read_does_not_swap_this_machine_s_tile_for_the_default_one(self):
-        """With no document the page asked for work/simulator, so a press on a tile of another name was forgotten."""
+        """With no document the page asked for mezmo/simulator, so a press on a tile of another name was forgotten."""
         rows = json.dumps({"rows": [{"id": "sim", "host": "", "actions": [{"label": "Start"}, {"label": "Stop"}]}, self.HERE]})
         body = (self.ACT + f"const was = ANSWER; ANSWER = path => path.startsWith('/api/place/') && path.endsWith('/overview') ? [200, {rows}] : path === '/api/place/tiles' ? [202, {{ started: 'now' }}] : was(path);"
                 " await window.PAGE_AGAIN.run(); await flush(); await click(); const read = ANSWER; ANSWER = path => path === '/api/mws/studio' ? [500, {}] : read(path);"
                 " await window.PAGE_AGAIN.run(); await flush(); R.studio = ELS.studio.html; R.gets = OUT.gets;")
         out = self.run_page({**DOC, "tile": "lab/sim"}, body)
         self.assertEqual(out["studio"].count(" disabled"), 2)
-        self.assertNotIn("/api/place/work/overview", out["gets"])
+        self.assertNotIn("/api/place/mezmo/overview", out["gets"])
 
     def test_a_read_that_began_before_the_press_does_not_free_the_buttons(self):
-        body = (self.ACT + "let land; const read = ANSWER, row = read('/api/place/work/overview'); ANSWER = path => path === '/api/place/work/overview' ? new Promise(f => { land = f; })"
+        body = (self.ACT + "let land; const read = ANSWER, row = read('/api/place/mezmo/overview'); ANSWER = path => path === '/api/place/mezmo/overview' ? new Promise(f => { land = f; })"
                 " : path === '/api/place/tiles' ? [202, { requested: 'r1', host: 'far-mac' }] : read(path); await window.PAGE_AGAIN.run(); await flush(); await click(); land(row); await flush(); await click();")
         out = self.far(self.hosted(), body=body)
         self.assertEqual((out["studio"].count(" disabled"), len(out["posts"])), (3, 1))
@@ -525,7 +525,7 @@ class TheScript(unittest.TestCase):
     def test_this_machine_s_tile_that_answers_late_is_not_the_far_studio_s(self):
         """The pick moved while the tile was read, and the page's own read failed on both sides of it."""
         rows = json.dumps({"rows": [{**self.HERE, "host": "other-mac"}]})
-        body = (self.PRESS + "let land; ANSWER = path => path === '/api/place/work/overview' ? new Promise(f => { land = f; }) : [500, {}];"
+        body = (self.PRESS + "let land; ANSWER = path => path === '/api/place/mezmo/overview' ? new Promise(f => { land = f; }) : [500, {}];"
                 f"await window.PAGE_AGAIN.run(); await flush(); await press('far'); land([200, {rows}]); await flush(); R.studio = ELS.studio.html;")
         self.assertNotIn("data-act", self.run_page({**DOC, "studios": ["far"]}, body)["studio"])
 
@@ -535,8 +535,8 @@ class TheScript(unittest.TestCase):
         out = self.far(self.hosted(), body=body)
         self.assertIn("data-act", out["before"])
         self.assertNotIn("data-act", out["studio"])
-        late = ("let land; const row = await ANSWER('/api/place/work/overview'), first = ANSWER;"
-                " ANSWER = path => path === '/api/place/work/overview' ? new Promise(f => { land = f; }) : first(path); await window.PAGE_AGAIN.run(); await flush();"
+        late = ("let land; const row = await ANSWER('/api/place/mezmo/overview'), first = ANSWER;"
+                " ANSWER = path => path === '/api/place/mezmo/overview' ? new Promise(f => { land = f; }) : first(path); await window.PAGE_AGAIN.run(); await flush();"
                 f" ANSWER = path => [200, {json.dumps(gone)}]; await window.PAGE_AGAIN.run(); await flush(); land(row); await flush();")
         self.assertNotIn("data-act", self.far(self.hosted(), body=late)["studio"], "a tile read before the drop landed after it")
 

@@ -18,7 +18,9 @@ dashboard core, so the core stays a general tool.
   plugin folder alone does not load. `claude_text.py` and its command
   `claude_stdin.sh` are one `claude -p` run with its prompt on stdin,
   inside the plugin's budget: `mail` and `team` load it, so the same
-  holds for those two.
+  holds for those two. `area_type.py` reads an area's type, `work` or
+  `personal`, from the loaded plugins and refuses one it does not know:
+  `mail` and `research` pick a Google account by it.
 
 A plugin's pages sit in `<plugin>/pages/`: one module per page that
 defines `PAGE`, its HTML and `static/` files. The code behind them sits
@@ -46,9 +48,9 @@ from `sd_dashboard`.
   water is plain while the last test is 14 days old or newer, half
   hatched to 35 days, and fully hatched after that or with no test.
 
-- `mezmo/`: the Mezmo page, `/mezmo`: the operator's day job, an area
-  over the realm `work`. Overview, Tasks, Briefs and Reports are that
-  realm's, from the core. Untracked PRs reads the workflow database's
+- `mezmo/`: the Mezmo page, `/mezmo`: the operator's day job, the
+  area `mezmo`, of type work. Overview, Tasks, Briefs and Reports are
+  that area's, from the core. Untracked PRs reads the workflow database's
   shadow table alone and calls no tracker: the operator's pull requests
   that name no ticket. Experiments ties a research checkout to a
   row of the team's experiments list (`sd.notion_experiments`) and
@@ -130,14 +132,14 @@ from `sd_dashboard`.
   Overview tile, run by the core. Both keys are optional:
   `mws.studio` is where the studio listens (`http://127.0.0.1:8740`
   unset) and `mws.tile` the tile, as `<area>/<tile id>`
-  (`work/simulator` unset).
+  (`mezmo/simulator` unset).
   - `mws.remotes` names studios on your other machines, such as
     `work=https://<machine>.<tailnet>.ts.net:8740`; a Studio pick then
     reads one. On that machine, start the studio with
     `MEZMO_WORLD_SIMULATOR_STUDIO_ALLOW_HOSTS=<machine>.<tailnet>.ts.net`
     and run `tailscale serve --bg --https=8740 http://127.0.0.1:8740`.
   - Start, Stop and Status for the studio `work` are those of the tile
-    `work/simulator-work`: the tile's id, then `-` and the studio's
+    `mezmo/simulator-work`: the tile's id, then `-` and the studio's
     name. Its line in `place-tiles.conf` names the other machine as its
     host, and that machine's own file holds the same tile and actions.
     A press is a request, which that machine runs within five minutes.

@@ -67,6 +67,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import fcntl
+import importlib.util
 import json
 import os
 import re
@@ -87,6 +88,12 @@ except ModuleNotFoundError:  # run by hand: the pack's lib/ is not on the path y
 from sd_dashboard.realm_sweep import ask, claude_binary
 from sd_dashboard.sweep import DASHBOARD, lock_held, state_dir
 
+_spec = importlib.util.spec_from_file_location("sd_plugins_shared_area_type",
+                                               Path(__file__).resolve().parents[2] / "shared" / "area_type.py")
+area_type = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(area_type)
+
+#: The sweeps, by the area type each reads and the account set it uses, never an area's id (sd:16133).
 REALMS = ("work", "personal")
 SERIES = {"work": "Work sweep", "personal": "Personal sweep"}
 EXIT_OK, EXIT_NONE, EXIT_ERROR = 0, 3, 1
@@ -407,31 +414,25 @@ def filters(realm: str, rows: dict) -> tuple[dict, str]:
     return found, ""
 
 
-def adder(realm: str, followups: str) -> str:
-    """The realm's `sd task add`. sd takes `--ref` on a task or followup only, so Personal files a followup with no
-    repository, which is what puts a row in Personal; a `--kind personal` add refused every ref (sd:5096 review)."""
-    return "sd task add --kind followup --no-repo" if realm == "personal" else f"sd task add --belongs-to {followups}"
+def adder(realm: str, followups: str, area: str) -> str:
+    """The realm's `sd task add`; Work's files under `area`, the one area of type work (sd:16133). sd takes `--ref` on a
+    task or followup only, so Personal files a followup with no repository, which is what puts a row in Personal; a
+    `--kind personal` add refused every ref (sd:5096 review)."""
+    return "sd task add --kind followup --no-repo" if realm == "personal" \
+        else f"sd task add --belongs-to {followups} --area {area}"
 
 
-def waiter(realm: str, followups: str) -> str:
+def waiter(realm: str, followups: str, area: str) -> str:
     """The realm's add for a reply the operator waits on (sd:11218): a followup marked `--owed-by others`. Its prefix is
     `adder`'s, so the allowlist's one add rule covers it. A nudge about it drafts in the account of the sweep its
-    `<realm>-sweep:` ref names (`sd_mail_email_draft._swept_by`), never one inferred from where it was filed. `--area` goes
-    only with a built-in area (`workflow.AREAS`): `sd task add` once refused any other without a `dashboard.realms`
-    line (review of build/sd-3481). It takes any area id since sd:15785; the limit stays, as another realm's add
-    without `--area` is what the sweep files today."""
-    from sd_db.workflow import AREAS
-
-    add = adder(realm, followups)
-    kind = "" if realm == "personal" else " --kind followup"
-    area = f" --area {realm}" if realm in AREAS else ""
-    return f"{add}{kind}{area} --owed-by others"
+    `<realm>-sweep:` ref names (`sd_mail_email_draft._swept_by`), never one inferred from where it was filed."""
+    return f"{adder(realm, followups, area)} {'--area personal' if realm == 'personal' else '--kind followup'} --owed-by others"
 
 
-def allowed_tools(realm: str, folder: Path, followups: str = "") -> list[str]:
+def allowed_tools(realm: str, folder: Path, followups: str = "", area: str = "") -> list[str]:
     """The run's exact allowlist: reads, the run folder, the realm's sd verbs and the one Gmail draft tool. Write's
     grant is an `Edit(path)` rule: Claude Code checks every file write against Edit rules and ignores `Write(path)`."""
-    add = adder(realm, followups)
+    add = adder(realm, followups, area)
     servers = ("workspace-mcp",) if realm == "personal" else tuple(MCP_READS)
     return [
         f"Read(/{folder}/**)", f"Edit(/{folder}/**)",
@@ -666,6 +667,12 @@ def sweep(realm: str, state: Path, out, err, lock: int) -> int:
     found, problem = filters(realm, rows)
     if problem:
         return end(EXIT_ERROR, problem)
+    area = ""
+    if realm == "work":
+        try:
+            area = area_type.work_area()
+        except ValueError as why:
+            return end(EXIT_ERROR, str(why))
     earlier = folder / "earlier.md"
     try:
         shown = sd("reports", "brief", "show", stem)
@@ -684,8 +691,8 @@ def sweep(realm: str, state: Path, out, err, lock: int) -> int:
         since[source] = since[source] or (started - FIRST_WINDOW).isoformat(timespec="seconds")
     write_record(state / "last.json", record)
     # One condition for every part that reads sent mail: the Mail step's search, the wait it files, the open-wait read.
-    sent, add, wait = (sent_query(found.get("mail_query")), adder(realm, found.get("followups_repo") or ""),
-                       waiter(realm, found.get("followups_repo") or ""))
+    sent, add, wait = (sent_query(found.get("mail_query")), adder(realm, found.get("followups_repo") or "", area),
+                       waiter(realm, found.get("followups_repo") or "", area))
     prompt = PROMPT.format(
         label=SERIES[realm].lower(), account=address, folder=folder, brief=brief, realm=realm, series=SERIES[realm],
         since="\n".join(f"- {source}: {since[source] if source in configured else 'not configured'}"
@@ -697,7 +704,7 @@ def sweep(realm: str, state: Path, out, err, lock: int) -> int:
         steps=STEPS[realm].replace(SENT, SENT.replace("<sent>", sent) if sent else NO_SENT),
         waits=WAITS.format(realm=realm, wait=wait) if sent else NO_WAITS, add=add, outside=OUTSIDE)
     argv = claude_argv(claude_binary(), realm, prompt, os.environ.get("WORKSPACE_MCP_URL", "http://127.0.0.1:8083/mcp"),
-                       allowed_tools(realm, folder, found.get("followups_repo") or ""))
+                       allowed_tools(realm, folder, found.get("followups_repo") or "", area))
     with log.open("a", encoding="utf-8") as logged:
         if not sent:
             print(UNCHECKED, file=logged, flush=True)
