@@ -50,26 +50,18 @@ from `sd_dashboard`.
 
 - `mezmo/`: the Mezmo page, `/mezmo`: the operator's day job, the
   area `mezmo`, of type work. Overview, Tasks, Briefs and Reports are
-  that area's, from the core. Untracked PRs reads the workflow database's
-  shadow table alone and calls no tracker: the operator's pull requests
-  that name no ticket. Experiments ties a research checkout to a
+  that area's, from the core. Experiments ties a research checkout to a
   row of the team's experiments list (`sd.notion_experiments`) and
-  imports a built deck into Google Slides. Set who the operator is and
-  where their work sits with `sd config set` on `mezmo.github_login`
-  and `mezmo.owners` (GitHub owners, comma-separated);
-  `mezmo.exempt_repos` names the repos whose pull requests need no
-  ticket. Untracked PRs names a required key that is unset.
-  `mezmo.repos` and `mezmo.watchers` are optional: the checkouts and
-  the message watchers that are this area's. `mezmo.jira_account` is
-  optional too: only the report's `tickets` list reads it, and no view
-  draws that list now.
+  imports a built deck into Google Slides. Set these with
+  `sd config set`, each optional. `mezmo.owners` names the GitHub
+  owners whose pull requests need a ticket, and `mezmo.exempt_repos`
+  the repos of theirs that need none: the No ticket filter on GitHub's
+  Pull requests reads both. `mezmo.repos` and `mezmo.watchers` name the
+  checkouts and the message watchers that are this area's.
 
-  This plugin was `work/`, the Work report page at `/work/report`.
-  Its four keys are now `mezmo.github_login`, `mezmo.jira_account`,
-  `mezmo.owners` and `mezmo.exempt_repos`; no `work.*` key is read. A
-  machine that had them sets each again under its new name with
-  `sd config set`, then runs `sd plugin remove work`, which offers to
-  delete the old keys.
+  This plugin was `work/`, the Work report page at `/work/report`. A
+  machine that still has it runs `sd plugin remove work`, which offers
+  to delete the old keys.
 
 - `calendar/`: the Calendar page, `/calendar`, listed under Today: the
   operator's Google calendars as one agenda, for today, the next 7 days
