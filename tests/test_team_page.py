@@ -38,9 +38,9 @@ def cheers(*entries, **over):
 
 
 class ScriptCase(unittest.TestCase):
-    def run_page(self, body, doc, answers="", search="", hash=""):
+    def run_page(self, body, doc, answers="", search="", hash="", store=None):
         """`answers` are cases before the document's: `if (path === …) return [status, answer];`."""
-        script = (STAND_IN + "\nvar STORE = {}, localStorage = { getItem: k => STORE[k] ?? null, setItem(k, v) { STORE[k] = v; } }, CSS = { escape: s => s },"
+        script = (STAND_IN + f"\nvar STORE = {json.dumps(store or {})}, " + "localStorage = { getItem: k => STORE[k] ?? null, setItem(k, v) { STORE[k] = v; } }, CSS = { escape: s => s },"
                   + " history = { state: null, replaceState(_, __, url) { location.hash = url; (OUT.hash = OUT.hash || []).push(url); } };\n" + MARKUP_JS + "\nconst mk = window.markup.html;\n" + SHELL + "window.shell.row = () => null;\n" + READ_SHELL
                   + f"\nlocation.search = {json.dumps(search)}; location.hash = {json.dumps(hash)}; location.assign = u => {{ OUT.went = u; }}; var DOC = {json.dumps(doc)};"
                   + f"\nANSWER = (path, body) => {{ {answers} return [200, DOC]; }};\n"

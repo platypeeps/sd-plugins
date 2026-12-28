@@ -6,7 +6,7 @@ answers. Every other one shows as work: "a teammate" wrote it, "a reviewer" has 
 from __future__ import annotations
 
 import re
-from itertools import zip_longest
+from itertools import chain, zip_longest
 
 from . import forge_read, optin
 from .messages import capped, day, line, name, page_entry, parts, scope, slug
@@ -140,11 +140,13 @@ def meetings(joined: dict[str, list[dict]], slugs, drafts) -> list[dict]:
         # One repository says little, so it comes last, and with a name alone: the read does not tell a bot from a person.
         ranked += [meeting("repository", first(by[url]), pull, slug(pull)) for url, pull in sorted(others.items())
                    if by.get(url) and slug(pull).lower() in {slug(own).lower() for own in mine.values()}]
-    kept, used, taken = [], set(), {}
+    # A change is in the most pressing kind that holds it, wherever the turns above put it.
+    best = {each["url"]: each["kind"] for each in reversed([*chain(*kinds), *ranked])}
+    kept, used, taken = [], set(), set()
     for each in ranked:
         one = (each["who"], each["about"]) if each["kind"] == "repository" else each["id"]
-        if one not in used and (each["url"] not in taken or taken[each["url"]] == each["kind"] == "waits"):
+        if one not in used and each["kind"] == best[each["url"]] and (each["url"] not in taken or each["kind"] == "waits"):
             used.add(one)
-            taken[each["url"]] = each["kind"]
+            taken.add(each["url"])
             kept.append(each)
     return kept[:MEETINGS]

@@ -36,7 +36,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   const kept = (key, none) => { try { return JSON.parse(localStorage.getItem(key)) || none; } catch (_) { return none; } };
   const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {} };
   const STARS = 'sd.team.stars', ASIDE = 'sd.team.aside', today = () => new Date().toDateString();
-  let STARRED = new Set(kept(STARS, []));
+  let STARRED = new Set([].concat(kept(STARS, [])));  // a kept value of another shape is no star, and stops nothing
   const aside = () => Object.fromEntries(Object.entries(kept(ASIDE, {})).filter(([, on]) => on === today()));
 
   // ---------- The message a press takes ----------
@@ -46,7 +46,6 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   const turn = () => { const t = DOC && DOC.thanks, all = t ? t.entries.length + t.nameless.length : 0, at = all ? NTH % all : 0; return { all, at, nameless: t && t.nameless[at - t.entries.length] }; };
   // Open while STALE too: it is the way to the sentence that did not preview.
   const another = () => html`<button class="btn bare" type="button" data-next${busy ? html` disabled` : ''}>Show another</button>`;
-  const single = () => !!SHEET || VIEW === 'cheers';
   // A decision page that holds its text already is still pressed, for the comments on it.
   const open = e => e.state === 'open' || e.state === 'unknown' || (feature() === 'decisions' && e.state === 'published');
   function entries() {
@@ -55,11 +54,12 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
     if (VIEW !== 'cheers' || !all.length) return all;
     return turn().nameless ? [] : [[...all.filter(open), ...all.filter(e => !open(e))][turn().at]];
   }
-  // A tick belongs to the message as it was shown: another text, state or attempt (the mark's `at`) starts from its default.
-  const tick = e => `${VIEW}|${item()}|${e.id}|${e.state}|${e.was && e.was.at}|${e.to}|${e.text}`;
+  // A tick belongs to the message as it was shown: another text, number of points, state or attempt (the mark's `at`) starts from its default.
+  const tick = e => `${VIEW}|${item()}|${e.id}|${e.state}|${e.was && e.was.at}|${e.to}|${e.points}|${e.text}`;
   // A handoff goes to its ticket and one person at most, whom the operator picks.
   const one = e => VIEW === 'handoff' && e.id !== 'ticket';
-  const ticked = e => open(e) && (single() || (TICKED.has(tick(e)) ? TICKED.get(tick(e)) : e.state === 'open' && !one(e)));
+  // One that may have gone already is never chosen by itself, in a view that shows one alone too.
+  const ticked = e => open(e) && (TICKED.has(tick(e)) ? TICKED.get(tick(e)) : e.state === 'open' && !one(e));
   const person = e => e.id.split(':')[0];
   const who = e => (feature() === 'wall' ? 'The page Team wall' : VIEW === 'decisions' ? `The page Decisions: ${e.id}` : e.id === 'channel' ? 'The team\'s channel' : e.id === 'ticket' ? `The ticket ${e.to.replace('github:', '')}` : `${person(e)}${e.tag ? `: ${e.value} (#${e.tag})${e.give ? `, ${e.points} points` : ''}` : ''}`);
   // The id a press goes to, as the settings hold it: a wrong one is seen before the press.
@@ -67,7 +67,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   const chosen = mode => entries().filter(e => ticked(e) && !(mode === 'draft' && e.id === 'ticket')).map(e => e.id);
 
   function drawOut() {
-    const d = outDoc(), list = entries(), handoff = VIEW === 'handoff', pages = PAGES.includes(feature()), alone = single();
+    const d = outDoc(), list = entries(), handoff = VIEW === 'handoff', pages = PAGES.includes(feature()), alone = !!SHEET || VIEW === 'cheers';
     const text = handoff && d && d.item ? (TYPED[d.item] ?? d.text) : '', off = html` disabled`, hold = busy || STALE;
     $('pick').hidden = !handoff || !(d ? d.state !== 'off' : FAILED);
     $('out').hidden = !list.length && !(handoff && d && d.item);
@@ -78,8 +78,8 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
     $('edit').hidden = !(handoff && d && d.item);
     if ($('text').value !== text) $('text').value = text;
     put($('msgs'), html`${list.map((e, n) => html`<li>${open(e)
-      ? alone ? html`<p>${who(e)}${goes(e)}</p>` : html`<label><input type="checkbox" data-n="${String(n)}"${ticked(e) ? html` checked` : ''}${busy ? off : ''}> ${who(e)}${goes(e)}</label>` : html`<p><b>${who(e)}</b></p>`}
-      ${e.state === 'held' ? html`<p class="why">It may have been given already${e.why ? `: ${e.why}` : ''}. Look in the recognition service: this page does not give it again.</p>` : e.state === 'unknown' ? html`<p class="why">It may have gone already${e.why ? `: ${e.why}` : ''}. Look ${e.id === 'ticket' ? 'on the ticket' : pages ? 'in Notion' : 'in Slack'} before you ${alone ? 'press' : 'tick it'} again.</p>`
+      ? alone && e.state === 'open' ? html`<p>${who(e)}${goes(e)}</p>` : html`<label><input type="checkbox" data-n="${String(n)}"${ticked(e) ? html` checked` : ''}${busy ? off : ''}> ${who(e)}${goes(e)}</label>` : html`<p><b>${who(e)}</b></p>`}
+      ${e.state === 'held' ? html`<p class="why">It may have been given already${e.why ? `: ${e.why}` : ''}. Look in the recognition service: this page does not give it again.</p>` : e.state === 'unknown' ? html`<p class="why">It may have gone already${e.why ? `: ${e.why}` : ''}. Look ${e.id === 'ticket' ? 'on the ticket' : pages ? 'in Notion' : 'in Slack'} before you tick it.</p>`
         : e.state === 'none' ? html`<p class="why">Not offered: ${e.why}.</p>` : SAID[e.state] ? html`<p class="why">${SAID[e.state]}${((e.was && e.was.url) || '').startsWith('https://') ? html`: <a class="ext" href="${e.was.url}" target="_blank" rel="noopener noreferrer">open the page</a>` : ''}.${VIEW === 'decisions' ? ' Tick it to read its comments again.' : ''}</p>` : ''}
       ${VIEW === 'cheers' && open(e) ? html`<label for="own">Your words, one line. You see them again before they go out. Empty the box to get the first text back.</label><textarea class="cap-in" id="own" data-own="${e.id}" rows="4" maxlength="500"${busy || DOC.refreshing ? off : ''}>${(STALE && SENTENCES[e.id]) || e.text}</textarea>` : e.text ? html`<pre tabindex="0">${e.text}</pre>` : ''}</li>`)}`);
     const some = list.some(open), button = (mode, label, quiet) => html`<button class="btn${quiet ? ' quiet' : ''}" type="button" data-mode="${mode}"${hold || !chosen(mode).length ? off : ''}>${label}</button>`;
@@ -116,7 +116,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
     if (!q.parts || !q.parts.length) return { band: '', said: html`<p class="quiet-text">${q.parts ? 'No part of the quest is in a team area.' : q.reason}</p>` };
     const of = state => q.parts.filter(p => p.state === state), done = of('done').length, unknown = of('unknown').length, next = of('open')[0];
     return { band: html`<div class="binding" role="img" aria-label="Quest, ${String(done)} of ${String(q.parts.length)} parts done${unknown ? `, ${unknown} not known` : ''}">${['done', 'unknown', 'open'].map(state => of(state).map(() => html`<span class="${state}"></span>`))}</div>`,
-      said: html`<p>${done === q.parts.length ? 'Quest done: every part of the band is in.' : html`The band is our quest.${next ? html` Next: ${link(next.url, next.what)}.` : ''}${unknown ? ` The state of ${unknown === 1 ? 'one part' : `${unknown} parts`} is not known.` : ''}`}</p>` };
+      said: html`<p>${done === q.parts.length ? 'Quest done: every part of the band is in.' : html`The band is our quest.${next ? html` Next: ${link(next.url, next.what)}.` : ''}${unknown ? ` Not known: ${of('unknown').map(p => p.what).join(', ')}.` : ''}`}</p>` };
   }
 
   const publish = () => (DOC.publish ? html`<button type="button" class="btn bare" data-sheet="wall" data-of="wall"${busy ? html` disabled` : ''}>Publish the team wall to Notion</button>` : '');

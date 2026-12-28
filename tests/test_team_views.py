@@ -121,6 +121,12 @@ class WorthAWord(ViewCase):
         self.assertEqual(self.cards(), [("review", BO, "Look at this"), ("answer", "a teammate", "A question"), ("ticket", ANA, "Her half of APP-7"), ("waits", ANA, "Waits on Ana")])
         self.assertEqual(self.view("word")["cards"][2]["about"], "APP-7")
 
+    def test_a_shared_ticket_never_takes_the_place_of_a_request_for_the_same_change(self):
+        self.team()
+        one, two, asks, says = pull(1, "First"), pull(2, "APP-7 hers"), pull(5, "A question"), pull(6, "APP-7 too")
+        self.forge(on_me=[one, two], by_me=[pull(3, "APP-7 mine")], by_ana=[one, two], asked=[asks, says], rest=[asks, says])
+        self.assertEqual(self.cards(), [("review", ANA, "First"), ("answer", "a teammate", "A question"), ("review", ANA, "APP-7 hers"), ("answer", "a teammate", "APP-7 too")])
+
     def test_two_people_in_one_repository_are_the_last_card_and_a_standards_name_is_no_ticket(self):
         self.team()
         self.forge(by_me=[pull(1, "Read UTF-8")], by_ana=[pull(2, "Write UTF-8")])
@@ -386,6 +392,7 @@ class TheViews(ScriptCase):
         page = self.run_page("await view('week'); R.page = ELS.page.html;", week(quest={"parts": parts, "reason": ""}))["R"]["page"]
         self.assertIn('aria-label="Quest, 1 of 3 parts done, 1 not known"', page)
         self.assertIn('Next: <a href="/items/2">Two &lt;b&gt;</a>.', page)
+        self.assertIn("Not known: Three.", page)
         page = self.run_page("await view('week'); R.page = ELS.page.html;", week(quest={"parts": None, "reason": "Set team.quest."}))["R"]["page"]
         self.assertIn("Set team.quest.", page)
 
@@ -428,6 +435,60 @@ class TheViews(ScriptCase):
         self.assertEqual((out["R"]["msgs"].count("<li>"), "to the Slack member U00000001" in out["R"]["msgs"]), (1, True))
         self.assertNotIn('data-mode="send"', out["R"]["acts"])
         self.assertEqual([post[1] for post in out["posts"]], [{"feature": "digest", "mode": "draft", "key": "k" * 64, "ids": [ANA]}])
+
+    #: Where a press can start: the view, the feature it presses, the message, the press, and where to look for a lost one.
+    PLACES = (("word", "digest", ANA, "draft", "in Slack"), ("cheers", "kudos", ANA, "draft", "in Slack"), ("week", "wall", "wall", "publish", "in Notion"),
+              ("recap", "recap", "channel", "draft", "in Slack"), ("decisions", "decisions", "app", "publish", "in Notion"), ("handoff", "handoff", "ticket", "send", "on the ticket"))
+
+    def press_twice(self, view, feature, ident, first, then, body, answer="[202, { run: 'r' }]"):
+        """`body` in `view`, whose message is `first` until a press was posted and `then` after it; `answer` is the first press's."""
+        shown = [document([each], feature=feature, key=key * 64, gives=False, send=feature == "handoff", nameless=[], item=5, text="Built", ticket=None) for key, each in (("o", first), ("n", then))]
+        page = {"word": word(card(1, "waits", draft=True)), "cheers": {**word(), "stickers": None}, "week": week(publish=True)}.get(view, {})
+        reopen = f"await hit('page', {{ sheet: '{feature}', of: '{ident}' }});" if view in ("word", "week") else ""
+        return self.run_page(f"const reopen = async () => {{ {reopen} }}; await view('{view}'); await reopen(); {body}", page,
+                             f"const now = {json.dumps(shown)}[Math.min(OUT.posts.length, 1)]; if (path === '/api/team/press') return OUT.posts.length === 1 ? {answer} : [202, {{ run: 'r' }}];"
+                             " if (path === '/api/team/run') return [200, { state: 'done', lines: ['the run ended'] }]; if (path === '/api/team/cheers') return [200, { ...DOC, thanks: now }];"
+                             f" if (path.startsWith('/api/team/{feature}')) return [200, now];", search="?item=5" if view == "handoff" else "")
+
+    def test_a_message_with_no_known_end_waits_for_a_tick_in_every_place(self):
+        """The first press may have delivered it. A tick holds for that attempt alone."""
+        for view, feature, ident, mode, look in self.PLACES:
+            with self.subTest(view=view):
+                out = self.press_twice(view, feature, ident, *(entry(ident, "unknown", was={"state": "unknown", "at": at}) for at in "12"),
+                                       f"const at = () => [ELS.msgs.html.includes('checkbox'), ELS.msgs.html.includes(' checked'), ELS.acts.html.includes('data-mode=\"{mode}\" disabled'), OUT.posts.length];"
+                                       f" R.said = ELS.msgs.html; R.first = at(); await press('{mode}'); R.pressed = at(); if (R.pressed[0]) tick(0, true); R.ticked = at();"
+                                       f" await press('{mode}'); await reopen(); R.again = at(); await press('{mode}'); R.last = at();")
+                self.assertEqual({**out["R"], "said": ""}, {"said": "", "first": [True, False, True, 0], "pressed": [True, False, True, 0], "ticked": [True, True, False, 0],
+                                                            "again": [True, False, True, 1], "last": [True, False, True, 1]})
+                self.assertIn(f"Look {look} before you tick it.", out["R"]["said"])
+
+    def test_every_place_recovers_from_a_press_that_delivered_nothing(self):
+        """The steps of one press in the design: refused, never started, not delivered, or no answer. The next press takes what is there now."""
+        for view, feature, ident, mode, _ in self.PLACES:
+            for end, answer, said in (("changed", "[409, { error: 'The messages changed' }]", "The messages changed"), ("not started", "[500, { error: 'No thread' }]", "No thread"),
+                                      ("not delivered", "[202, { run: 'r' }]", "the run ended"), ("no answer", "[202, new Error('cut')]", "the run ended")):
+                with self.subTest(view=view, end=end):
+                    # A changed message is read again and shown where the press was: nobody opens it a second time.
+                    out = self.press_twice(view, feature, ident, entry(ident), entry(ident, text="Now"), f"await press('{mode}'); R.said = ELS.said.textContent; {'' if end == 'changed' else 'await reopen();'}"
+                                           f" R.free = ELS.acts.html.includes('data-mode=\"{mode}\">'); await press('{mode}');", answer)
+                    kept = end == "not started" and view not in ("word", "week")  # no mark is held, so the same batch goes
+                    self.assertIn(said, out["R"]["said"])
+                    self.assertEqual((out["R"]["free"], [(post[1]["key"][0], post[1]["ids"]) for post in out["posts"]]), (True, [("o", [ident]), ("o" if kept else "n", [ident])]))
+
+    def test_a_tick_on_a_thanks_does_not_hold_for_other_points(self):
+        shown = [entry(ANA, "unknown", was={"state": "unknown", "at": "1"}, points=points) for points in (10, 50)]
+        out = self.run_page("await view('cheers'); tick(0, true); R.ten = ELS.msgs.html.includes(' checked'); DOC = " + json.dumps({**word(), "stickers": None, "thanks": document(shown[1:], gives=False, nameless=[])})
+                            + "; window.PAGE_AGAIN.run(); await flush(); await flush(); R.fifty = ELS.msgs.html.includes(' checked');",
+                            {**word(), "stickers": None, "thanks": document(shown[:1], gives=False, nameless=[])})
+        self.assertEqual(out["R"], {"ten": True, "fifty": False})
+
+    def test_what_this_browser_kept_in_another_shape_stops_no_view(self):
+        for kept in ("5", "true", '"x"', "{}", "[1]", "null", "{"):
+            with self.subTest(kept=kept):
+                script = "await view('week'); await hit('page', { patch: '1' }); await hit('page', { star: '' }); R.stars = STORE['sd.team.stars']; await view('word'); await hit('page', { later: 'review:1' }); R.page = ELS.page.html;"
+                out = self.run_page(script, week(), f"if (path === '/api/team/word') return [200, {json.dumps(word(card(1)))}];", store={"sd.team.stars": kept, "sd.team.aside": kept})
+                self.assertEqual(json.loads(out["R"]["stars"]), ["https://github.com/example/app/pull/1"])
+                self.assertIn("put aside until tomorrow", out["R"]["page"])
 
     def test_a_sticker_says_who_on_a_press(self):
         doc = {**word(), "thanks": None, "stickers": {"state": "read", "reason": "", "kinds": [{"kind": "first-pass green", "who": ["me", ANA, BO]}, {"kind": "net lines deleted", "who": [BO]}]}}
