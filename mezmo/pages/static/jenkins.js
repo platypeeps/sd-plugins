@@ -28,7 +28,7 @@ function load() {
   // The view has no Details and no command, so it puts no object and never owns the selection.
   reader = reader || window.shell.read({ source: '/api/mezmo/jenkins', what: 'the Jenkins results', slot: 'state-jenkins',
     adopt: d => { ROWS = d.rows; WHOLE = d.state === 'read'; }, clear: () => { ROWS = []; WHOLE = false; }, draw,
-    active: () => false, current: () => null, first: () => null, select() {}, unselect() {} });
+    active: () => false });
   return reader.load();
 }
 // The shell counts a table nobody counted: the one not read yet would show as 0.

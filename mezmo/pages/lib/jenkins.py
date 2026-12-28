@@ -123,14 +123,13 @@ def run(opened, command: str, say) -> int:
     with closing(opened()) as connection, transaction(connection):
         # Read again: one that closed while Jenkins answered gets no row.
         pulls, held = _pulls(connection), _held(connection)
+        listed = held if pulls is None else pulls
         for spec in held:
-            if pulls is not None and spec not in pulls:
+            if spec not in listed:
                 drop_plugin_rows(connection, "mezmo", f"{ROWS}{spec}:")
         for spec, got in found.items():
-            if pulls is None or spec in pulls:
-                names = held.get(spec) or (pulls or {}).get(spec)
-                if names:
-                    writes.record_state(connection, "watermark", key=f"mezmo:{ROWS}{spec}:", body={**BLANK, **names, **got})
+            if spec in listed:
+                writes.record_state(connection, "watermark", key=f"mezmo:{ROWS}{spec}:", body={**BLANK, **listed[spec], **held.get(spec, {}), **got})
         writes.record_state(connection, "watermark", key=f"mezmo:{RUN}", body={"at": writes.now(), "reason": reason})
     say(reason or f"{count} read")
     return int(bool(reason))
