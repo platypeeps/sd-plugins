@@ -210,7 +210,8 @@ from `sd_dashboard`.
     "Not today" hides a card until tomorrow, in your browser. Where
     your change waits on a person, `digest` adds a Slack draft, on a
     card for each of them: the reviews and mentions that ask for them,
-    with no age and nothing of their own work.
+    with no age and nothing of their own work. A required review with
+    no joined reviewer is a card that names nobody.
   - Cheers (`kudos`, `badges`): one thanks at a time, in your own words,
     and last week's badges as stickers: green at the first try, a fix
     with its failing test, net lines deleted, and with a team, a review

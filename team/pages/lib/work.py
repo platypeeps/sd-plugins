@@ -137,6 +137,10 @@ def meetings(joined: dict[str, list[dict]], slugs, drafts) -> list[dict]:
         kinds.append([meeting("waits", who, pull, key=f"{pull['url']} {who['login']}") for pull in order(mine.values())
                       if not pull["isDraft"] and pull["reviewDecision"] != "CHANGES_REQUESTED" for who in on.get(pull["url"], ())])
     ranked = [each for some in zip_longest(*kinds) for each in some if each]
+    if joined["digest"] or joined["load"]:
+        # After every named card: a required review that waits on nobody who joined is still a wait (sd:16194).
+        ranked += [meeting("reviewer", None, pull) for pull in order(mine.values())
+                   if not pull["isDraft"] and pull["reviewDecision"] == "REVIEW_REQUIRED" and not on.get(pull["url"])]
     if joined["wall"]:
         # One repository says little, so it comes last, and with a name alone: the read does not tell a bot from a person.
         ranked += [meeting("repository", first(by[url]), pull, slug(pull)) for url, pull in sorted(others.items())

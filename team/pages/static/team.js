@@ -143,7 +143,8 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   const first = who => (who === 'a teammate' ? 'A teammate' : who);
   const MEET = { review: ['look', c => `${first(c.who)} could use your eyes`, 'This change waits for your review: '], answer: ['know', c => `${first(c.who)} asks for you`, 'You are named there, so a short answer helps: '],
     changes: ['know', () => 'A reviewer waits for your answer', 'The review of your change asks for something: '], ticket: ['both', c => `You and ${c.who} both work on ${c.about}`, 'Five minutes now saves a merge later. Their open change: '],
-    waits: ['look', c => `${first(c.who)} has your change to review`, 'A short word may be all it takes: '], repository: ['both', c => `You and ${c.who} both change ${c.about}`, 'A look now saves a merge later. Their open change: '] };
+    waits: ['look', c => `${first(c.who)} has your change to review`, 'A short word may be all it takes: '],
+    reviewer: ['look', () => 'Your change waits on a reviewer', 'It needs a review before it can land: '], repository: ['both', c => `You and ${c.who} both change ${c.about}`, 'A look now saves a merge later. Their open change: '] };
   // At most three. What was put aside in this look stays as a line with its Undo; the next look shows the next card in its place.
   const cards = () => { const gone = aside(); return DOC.cards.filter(c => MEET[c.kind] && (LATER.has(c.id) || !gone[c.id])).slice(0, 3); };
   function word() {

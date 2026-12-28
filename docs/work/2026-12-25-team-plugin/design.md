@@ -118,6 +118,7 @@ The page shows what the team made and where a short word helps. It is not there 
   or two open changes name the same ticket, else the same repository. `load` and `digest` feed the first kind, `wall` the second.
   The same files would need one more query for each pull, so they are not read. The digest's message to one person is on the card of a change that waits on them.
   A change that waits on two people is a card for each. One whose review asks for something is the operator's turn, and waits on nobody.
+  A required review with no joined reviewer is a card too, after the named ones: it names nobody and offers no message (sd-plugins sd:16194).
   Every other card opens the change: the message does not speak of a shared ticket.
 - *Cheers* shows one thanks at a time from `kudos`, the named ones and then the reviews with no name, and last week's `badges` as stickers that say who at a press.
 - *Decisions*, *Weekly recap*, *Write a handoff* and *Skills and plugins* are small links under each view.
