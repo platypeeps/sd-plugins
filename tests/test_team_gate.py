@@ -208,7 +208,7 @@ class TheForgeRead(TeamCase):
         for at, searches in enumerate(questions):
             threads.append(threading.Thread(target=read, args=(at, searches), daemon=True))
             threads[-1].start()
-            deadline = time.monotonic() + patience(5)
+            deadline = time.monotonic() + patience(1)
             while threads[-1].is_alive() and not reads(threads[-1]) and time.monotonic() < deadline:
                 time.sleep(0.01)
         return end
