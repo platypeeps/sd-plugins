@@ -2,11 +2,13 @@
 """sd-team digest | recap: build the team page's messages and tell the operator, once a day or week, that they wait.
 
 For a job (sd:15871). It drafts nothing, sends nothing to anyone else and starts no model: the operator presses on /team.
-What it tells holds counts and no title. Exit 1 when a read or the notice failed: nothing said is not nothing waits."""
+What it tells holds counts and no title, and only what the page shows: a digest counts the people whose card on Worth a word
+offers a message. Exit 1 when a read or the notice failed: nothing said is not nothing waits."""
 
 import json
 import subprocess
 import sys
+from datetime import date
 
 
 def read(feature):
@@ -28,23 +30,22 @@ def main(argv):
     if argv not in (["digest"], ["recap"]):
         print("usage: sd-team digest | recap", file=sys.stderr)
         return 2
-    verb = argv[0]
-    found = [read(feature) for feature in (("digest", "kudos") if verb == "digest" else ("recap",))]
-    held = [document for document in found if document and document["state"] != "off"]
-    rows, waits = (sum(numbers) for numbers in (
-        [len(document["rows"]) for document in held],
-        [sum(entry["state"] == "open" for entry in document["entries"]) for document in held]))
-    failed = None in found or any(document["state"] == "partial" for document in held)
-    if not rows and not waits:
+    verb, digest = argv[0], argv == ["digest"]
+    found = read("word" if digest else verb)
+    failed = found is None or found["state"] == "partial"
+    held = found if found and found["state"] != "off" else {"cards": [], "rows": [], "entries": []}
+    # The page shows three cards at most.
+    waits = len({card["who"] for card in held["cards"][:3] if card["draft"]}) if digest else sum(entry["state"] == "open" for entry in held["entries"])
+    merged = 0 if digest else len(held["rows"])
+    if not merged and not waits:
         print(f"sd-team: {verb}: " + ("not all was read" if failed else "nothing waits"))
         return int(failed)
-    period = next(document["period"] for document in held)
+    period, messages = date.today().isoformat() if digest else held["period"], count(waits, "message")
     if failed:
-        body = f"Not all was read: look on /team. {count(waits, 'message')} {'waits' if waits == 1 else 'wait'} for your press there."
+        body = f"Not all was read: look on /team. {messages} {'waits' if waits == 1 else 'wait'} for your press there."
     else:
-        mine = f"{count(rows, 'thing')} {'waits' if rows == 1 else 'wait'} on you" if verb == "digest" else f"{count(rows, 'pull request')} merged"
-        body = f"{mine}, {count(waits, 'message')} for your press on /team."
-    told = subprocess.run(["sd", "notify", "Team: what waits" if verb == "digest" else f"Team: week {period}", body, "--key", f"team:{verb}:{period}"],
+        body = f"{'' if digest else count(merged, 'pull request') + ' merged, '}{messages} for your press on /team."
+    told = subprocess.run(["sd", "notify", "Team: what waits" if digest else f"Team: week {period}", body, "--key", f"team:{verb}:{period}"],
                           stdin=subprocess.DEVNULL, timeout=300)
     return told.returncode or int(failed)
 

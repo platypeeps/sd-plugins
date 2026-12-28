@@ -1,4 +1,4 @@
-"""Wins, badges and the quest of the Team plugin (sd:15873), on a stand-in forge and invented people."""
+"""What landed, the badges and the quest of the Team plugin (sd:15873), on a stand-in forge and invented people."""
 
 from __future__ import annotations
 
@@ -47,38 +47,33 @@ class EngageCase(TeamCase):
             return self.merged if "is:merged" in query else []
         self.gh.rows = self.gh.deeds = rows
 
-    def kinds(self, view="badges"):
-        found = self.view(view)
+    def kinds(self):
+        """`{kind: who}` of the stickers."""
+        found = self.view("cheers")["stickers"]
         self.assertEqual(found["state"], "read", found["reason"])
-        return {row["what"]: row["why"] for row in found["rows"]}
+        return {each["kind"]: each["who"] for each in found["kinds"]}
+
+    def quest(self):
+        return self.view("week")["quest"]
 
 
 class TheWins(EngageCase):
-    def test_what_landed_is_listed_by_person_in_login_order_with_no_number_of_theirs(self):
-        self.team(roster="\n".join(reversed(ROSTER.splitlines()[:2])))
-        self.own = {"@me": [own(1)], ANA: [own(2), own(3)], BO: [own(4)]}
-        self.merged = [*self.own[BO], *self.own[ANA], *self.own["@me"], {**own(5), "author": {"login": EVE}}]
-        found = self.view("wins")
-        self.assertEqual([row["why"] for row in found["rows"]], ["by me", f"by {ANA}", f"by {ANA}", f"by {BO}", "by a teammate"])
-        self.assertEqual(set(found["rows"][0]), {"what", "url", "since", "why"})
-        self.assertEqual((found["period"], found["entries"]), ("since 2026-09-02", []))
-        self.assertNotIn(EVE, json.dumps(found) + self.everything())
-
     def test_no_view_shows_a_remainder_for_people_off_the_roster(self):
         self.team(roster=ROSTER.splitlines()[0])
         self.own, self.merged = {ANA: [own(2)]}, [own(2), own(5), own(6)]
-        for view in ("wins", "recap"):
+        for view in ("week", "recap"):
             found = json.dumps(self.view(view))
             self.assertNotRegex(found, r"(?i)\bother|remain|not on the roster|\b2 (?:more|pull)|\b1 (?:more|pull)")
 
-    def test_one_contributor_has_four_views_and_nobody_else_is_asked_for(self):
+    def test_one_contributor_has_every_view_and_nobody_else_is_asked_for(self):
         item = create_item(self.connection, kind="task", title="My goal", repo="/repos/own/site")
         self.set("team.features", SOLO)
         self.set("team.quest", f"sd:{item}")
-        self.own = {"@me": [own(1, "example/site", commits=checks("SUCCESS"))]}
-        for view in SOLO.split(","):
-            found = self.view(view)
-            self.assertEqual((found["state"], len(found["rows"]), found["entries"]), ("unset", 1, []), view)
+        self.own = {"@me": [{**own(1, "example/site", commits=checks("SUCCESS")), "mergedAt": "2026-09-08T18:00:00Z"}]}
+        week = self.view("week")
+        self.assertEqual((week["alone"], len(week["patches"]), len(week["quest"]["parts"])), (True, 1, 1))
+        self.assertEqual(self.view("cheers")["stickers"]["kinds"], [{"kind": "first-pass green", "who": ["me"]}])
+        self.assertEqual(len(self.view("recap")["rows"]), 1)
         self.assertFalse([query for query in self.gh.searches if "@me" not in query or "reviewed-by" in query])
 
     def test_the_manifest_starts_with_the_use_of_one_contributor(self):
@@ -92,12 +87,8 @@ class TheBadges(EngageCase):
         self.team()
         self.own = {"@me": [own(1, commits=checks(None, "PENDING", "SUCCESS"))], ANA: [own(2, title="fix(app): a crash", body=PLAN)], BO: [own(3, added=2, gone=10)]}
         self.reviews = {CY: [reviewed(4, [("10:00", EVE), ("11:00", CY)], ["11:59"], CY)]}
-        found = self.view("badges")
-        self.assertEqual([(row["what"], row["why"], row["url"], row["since"]) for row in found["rows"]], [
-            ("me", "first-pass green", "", ""), (ANA, "a fix with its failing test", "", ""), (BO, "net lines deleted", "", ""),
-            (CY, "a review answered within the hour", "", "")])
-        self.assertEqual(found["period"], "2026-W36")
-        self.assertNotIn(EVE, json.dumps(found) + self.everything())
+        self.assertEqual(self.kinds(), {"first-pass green": ["me"], "a fix with its failing test": [ANA], "net lines deleted": [BO], "a review answered within the hour": [CY]})
+        self.assertNotIn(EVE, json.dumps(self.view("cheers")) + self.everything())
 
     def test_a_deed_that_is_not_whole_earns_nothing(self):
         self.team()
@@ -112,14 +103,12 @@ class TheBadges(EngageCase):
     def test_a_second_request_answered_in_time_counts_and_the_operator_is_known_by_login(self):
         self.team()
         self.reviews = {"@me": [reviewed(1, [("08:00", ME), ("11:00", ME.upper())], ["11:30"], ME)]}
-        self.assertEqual(self.kinds(), {"me": "a review answered within the hour"})
+        self.assertEqual(self.kinds(), {"a review answered within the hour": ["me"]})
 
     def test_no_view_ranks_or_counts_a_person(self):
         self.team()
         self.own = {ANA: [own(1, commits=checks("SUCCESS"))], BO: [own(n, commits=checks("SUCCESS")) for n in range(2, 9)]}
-        found = self.view("badges")
-        self.assertEqual([(row["what"], row["why"]) for row in found["rows"]], [(ANA, "first-pass green"), (BO, "first-pass green")])
-        self.assertNotRegex(json.dumps(found["rows"]), r"\d")
+        self.assertEqual(self.kinds(), {"first-pass green": [ANA, BO]})
 
     def test_a_pull_request_outside_the_team_repositories_earns_nothing(self):
         self.team()
@@ -132,7 +121,7 @@ class TheBadges(EngageCase):
         self.team(roster="\n".join([f"{first} hide=badges", *others]))
         self.own = {who: [own(n, commits=checks("SUCCESS"))] for n, who in enumerate((ANA, BO), 1)}
         self.merged = [own(1), own(2)]
-        self.assertEqual(self.kinds(), {BO: "first-pass green"})
+        self.assertEqual(self.kinds(), {"first-pass green": [BO]})
         text = self.view("recap")["entries"][0]["text"]
         self.assertIn(f"Badges: {BO}: first-pass green.", text)
         self.assertNotIn(f"{ANA}: first-pass", text)
@@ -142,30 +131,34 @@ class TheBadges(EngageCase):
     def test_a_person_without_the_recap_has_no_badge_in_it(self):
         self.team(roster=ROSTER.splitlines()[0].replace("recap,", ""))
         self.own, self.merged = {ANA: [own(1, commits=checks("SUCCESS"))]}, [own(1)]
-        self.assertEqual(self.kinds(), {ANA: "first-pass green"})
+        self.assertEqual(self.kinds(), {"first-pass green": [ANA]})
         self.assertNotIn(ANA, json.dumps(self.view("recap")))
 
     def test_a_badge_read_that_failed_builds_no_recap(self):
         self.team()
-        self.merged = [own(1)]
+        self.gh.rows = lambda query: [own(1)] if "is:merged" in query and " author:" not in query else []  # the badges' own read alone fails
         whole = own(1)
         for name, node in (("no body", {**whole, "body": None}), ("no lines", {**whole, "deletions": "3"}), ("no commits", {**whole, "commits": None}),
                            ("a commit gone", {**whole, "commits": {"totalCount": 1, "nodes": [None]}}), ("no node", None)):
             with self.subTest(name=name):
                 forge_read._KEPT.clear()
                 self.own = {ANA: [node]}
-                self.assertEqual([self.view(view)["state"] for view in ("badges", "recap")], ["down", "down"])
+                recap = self.view("recap")
+                self.assertEqual([self.view("cheers")["stickers"]["state"], recap["state"]], ["down", "partial"])
+                # What merged was read, so it stands. The text for the channel is not built from a part.
+                self.assertEqual((len(recap["rows"]), recap["entries"][0]["state"], recap["entries"][0]["text"]), (1, "none", ""))
+                self.assertIn("badges were not read", recap["reason"])
         self.own = {}
         for name, node in (("no reviews", {**reviewed(1, [], [], ANA), "reviews": None}), ("no moment", reviewed(1, [("11:00", ANA)], ["x"], ANA))):
             with self.subTest(name=name):
                 forge_read._KEPT.clear()
                 self.reviews = {ANA: [node]}
-                self.assertEqual(self.view("badges")["state"], "down")
+                self.assertEqual(self.view("cheers")["stickers"]["state"], "down")
         self.reviews = {}
         for answer in ({}, {"viewer": None}, SimpleNamespace(returncode=1, stdout="", stderr="gh: HTTP 502")):
             forge_read._KEPT.clear()
             self.gh.graph = lambda query, answer=answer: answer
-            self.assertEqual(self.view("badges")["state"], "down")
+            self.assertEqual(self.view("cheers")["stickers"]["state"], "down")
 
 
 class TheQuest(EngageCase):
@@ -177,9 +170,7 @@ class TheQuest(EngageCase):
         self.team()
         self.ticket(1, "closed")
         self.set("team.quest", "github:Example/app#1, github:example/app#2,github:example/app#1")
-        found = self.view("quest")
-        self.assertEqual((found["period"], found["bar"]), ("1 of 2 done, 1 not known", {"done": 1, "total": 2}))
-        self.assertEqual([(row["what"], row["why"]) for row in found["rows"]], [("example/app#1", "done"), ("example/app#2", "not known: no row of it was read here")])
+        self.assertEqual([(part["what"], part["state"]) for part in self.quest()["parts"]], [("example/app#1", "done"), ("example/app#2", "unknown")])
 
     def test_a_pull_request_a_shared_ref_or_an_odd_state_is_not_known(self):
         self.team()
@@ -190,9 +181,7 @@ class TheQuest(EngageCase):
         self.ticket(4)
         upsert_shadow(self.connection, tracker="jira", url="https://jira.example.test/browse/APP-7", repo="APP", number=7, state="Closed", title="t")
         self.set("team.quest", "github:example/app#1,github:example/app#2,github:example/app#3,github:example/app#4,jira:APP-7,jira:APP-77,sd:99999")
-        found = self.view("quest")
-        self.assertEqual(found["period"], "1 of 7 done, 5 not known")
-        self.assertEqual([row["why"].split(":")[0] for row in found["rows"]], ["not known"] * 3 + ["open", "done"] + ["not known"] * 2)
+        self.assertEqual([part["state"] for part in self.quest()["parts"]], ["unknown"] * 3 + ["open", "done"] + ["unknown"] * 2)
 
     def test_an_item_counts_when_it_is_done_and_a_private_one_is_neither_named_nor_counted(self):
         self.team()
@@ -200,11 +189,8 @@ class TheQuest(EngageCase):
         private = create_item(self.connection, kind="task", title="Private goal", repo="/repos/own/site")
         writes.transition(self.connection, done, "done", who="test", reason="shipped")
         self.set("team.quest", f"sd:{done}, {blocked},sd:{private}")
-        found = self.view("quest")
-        self.assertEqual((found["period"], len(found["rows"])), ("1 of 2 done", 3))
-        self.assertEqual((found["rows"][0]["what"], found["rows"][0]["url"], found["rows"][0]["why"]), (f"Ship it (sd:{done})", f"/items/{done}", "done"))
-        self.assertEqual(found["rows"][2]["what"], f"sd:{private}")
-        self.assertNotIn("Private goal", json.dumps(found))
+        self.assertEqual(self.quest()["parts"], [{"what": "Ship it", "url": f"/items/{done}", "state": "done"}, {"what": "Then this", "url": f"/items/{blocked}", "state": "open"}])
+        self.assertNotIn(str(private), json.dumps(self.quest()))
 
     def test_the_recap_holds_the_bar_and_no_name(self):
         self.team()
@@ -213,7 +199,7 @@ class TheQuest(EngageCase):
         self.merged = [own(1)]
         found = json.dumps(self.view("recap"))
         self.assertIn("Quest: 1 of 2 done, 1 not known.", found)
-        self.assertNotIn(EVE, found + json.dumps(self.view("quest")))
+        self.assertNotIn(EVE, found + json.dumps(self.quest()))
         self.set("team.features", "recap")
         self.assertNotIn("Quest", json.dumps(self.view("recap")))
 
@@ -221,9 +207,8 @@ class TheQuest(EngageCase):
         self.team()
         for value in (None, "soon"):
             self.set("team.quest", value)
-            found = self.view("quest")
-            self.assertEqual((found["state"], found["rows"]), ("unset", []))
-            self.assertIn("team.quest", found["reason"])
+            self.assertIsNone(self.quest()["parts"])
+            self.assertIn("team.quest", self.quest()["reason"])
 
     def test_the_key_takes_items_and_tickets_alone(self):
         pattern = json.loads((ROOT / "team" / "sd-plugin.json").read_text(encoding="utf-8"))["config"]["quest"]["pattern"]

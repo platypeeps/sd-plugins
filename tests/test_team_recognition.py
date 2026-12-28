@@ -495,15 +495,14 @@ class TheToken(RecognitionCase):
         self.thanks(values=VALUES.replace(" points=10", ""))
         os.environ.pop(recognition.VARIABLE)
         self.set("team.recognition_secret", "synthetic")
-        found = self.view("kudos?job=1")
-        self.assertEqual([entry["state"] for entry in found["entries"]], ["open", "open"], found)
+        self.assertEqual(self.view("word?job=1")["state"], "read")
         self.assertEqual((self.server.calls, config.secret.call_count), ([], 0))
         command = Path(messages._module().__file__).parents[2] / "bin" / "sd-team"
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "sd").write_text(f"#!{sys.executable}\nimport sys\nopen({tmp + '/asked'!r}, 'a').write(sys.argv[-1] + chr(10))\nprint('{{\"state\": \"off\"}}')\n", encoding="utf-8")
             (Path(tmp) / "sd").chmod(0o755)
             subprocess.run([sys.executable, str(command), "digest"], env={"PATH": f"{tmp}:/usr/bin:/bin"}, capture_output=True, timeout=60, check=True)
-            self.assertEqual((Path(tmp) / "asked").read_text(encoding="utf-8").split(), ["/api/team/digest?job=1", "/api/team/kudos?job=1"])
+            self.assertEqual((Path(tmp) / "asked").read_text(encoding="utf-8").split(), ["/api/team/word?job=1"])
 
     def test_no_command_gives_and_no_job_reads_the_token(self):
         command = Path(messages._module().__file__).parents[2] / "bin" / "sd-team"
@@ -566,5 +565,5 @@ class MyGiving(RecognitionCase):
         self.connection.commit()
         self.allowed(75.0)
         giving = self.view("kudos")["giving"]
-        self.assertEqual(giving, {"month": "2026-09", "by": [{"value": "Quality first", "gives": 2, "points": 20}, {"value": "Together", "gives": 1, "points": 5}],
-                                  "left": 75, "days": 21})
+        self.assertEqual(giving, {"by": [{"value": "Quality first", "gives": 2, "points": 20}, {"value": "Together", "gives": 1, "points": 5}],
+                                  "left": 75})

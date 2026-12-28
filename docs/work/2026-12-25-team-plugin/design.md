@@ -48,7 +48,8 @@ So the wall, the recap and a handoff reached nobody, though the forge, the track
 
 ## Approach
 
-One plugin, `team/`, prefix `team`, with one page at `/team` and one view per feature.
+One plugin, `team/`, prefix `team`, with one page at `/team`.
+The page has three views and four small pages under them (sd-plugins sd:16162); **The views**, below, says which feature feeds which.
 It is made as the other plugins are:
 
 - a manifest, `sd-plugin.json`, with its `config` keys (`demo/sd-plugin.json:7`);
@@ -97,16 +98,34 @@ With it set and no roster line, the team's repositories are read, and the operat
 
 | Feature | Id | With the operator alone | Reads | Missing today | Goes out, at a press |
 | --- | --- | --- | --- | --- | --- |
-| Waiting on you | `digest` | what waits on me | the forge read, below; the operator's open questions (pack `dashboard/sd_dashboard/v2/pages/decide.py:24`) | a question for another person: only a forge mention names one | a Slack message per person with a line |
+| Waiting on you | `digest` | nothing: Decide and Tasks hold what waits on me (sd-plugins sd:16162) | the forge read, below | a question for another person: only a forge mention names one | a Slack message per person with a line |
 | Team wall | `wall` | my own work | items of the team areas, the lane's rows (pack `lib/sd_db/lane_rows.py:15`), `blocked_by`, the forge read, by person and by repository | nothing | a Notion copy, which any teammate reads |
 | Decision log | `decisions` | my rulings, kept past 7 days | the rulings and each one's area (pack `decide.py:24`) | rulings older than 7 days; a read of Notion comments | a Notion page per project, which any teammate reads and comments |
-| Review load | `load` | my own review queue | the forge read | who knows the code: a roster person's commits on the changed paths | nothing of a person; the oldest waiting review of the team's repositories, in the recap |
+| Review load | `load` | my own review queue | the forge read | nothing | nothing of a person; the oldest waiting review of the team's repositories, in the recap |
 | Wins and recap | `wins`, `recap` | what I landed | the forge read, by person and by repository: what merged in the team's repositories | a search for merged pulls, with lines added and deleted | a Slack message a week, to the channel |
 | Quality badges | `badges` | my own badges | the merged pulls above | each head's checks; the first review time; the review request time | nothing |
 | Team quest | `quest` | my progress on it | the items and the tickets `team.quest` names: an item's status, and a ticket's state from its `shadow` row (pack `lib/sd_db/tickets.py`, `issue_rows`) | nothing | its bar, in the recap |
 | Catalogue | `catalogue` | my skills and plugins, with scores | Available plugins (pack `docs/plugins.md:168`); a skill's score (pack `lib/sd_pack/sd_skill_eval.py:114`) | an install count: no store holds one | a Notion copy |
 | Handoffs, kudos | `handoff`, `kudos` | a note for my next session; reviews of my pulls that have no thanks yet | an item's notes | the handoff's text, from one model run | a comment on the item's ticket; a Slack draft to a person with a line; a `comment` note |
 | Recognition, in `kudos` | `kudos` | the set goals tag my own wins; a give needs a second person | the deeds below; `team.values` | a row that says who helped on an incident | one recognition in the service; without one, the Slack draft |
+
+**The views** (sd-plugins sd:16162, in place of one view per feature). Eleven tables were too many figures to help anyone.
+The page shows what the team made and where a short word helps. It is not there to check on a person.
+
+- *This week* is a quilt: one patch for each change that landed since Monday, 72 to a picture, and the next change starts a new picture.
+  `wins` feeds the patches and `quest` the band under them. `wall` keeps its Notion copy, at a quiet button that needs neither of them.
+- *Worth a word* holds three cards at most, only where the operator's open work meets another person's: a review or an answer waits,
+  or two open changes name the same ticket, else the same repository. `load` and `digest` feed the first kind, `wall` the second.
+  The same files would need one more query for each pull, so they are not read. The digest's message to one person is on the card of a change that waits on them.
+  A change that waits on two people is a card for each. One whose review asks for something is the operator's turn, and waits on nobody.
+  Every other card opens the change: the message does not speak of a shared ticket.
+- *Cheers* shows one thanks at a time from `kudos`, the named ones and then the reviews with no name, and last week's `badges` as stickers that say who at a press.
+- *Decisions*, *Weekly recap*, *Write a handoff* and *Skills and plugins* are small links under each view.
+
+A view that was not read whole says so and why. It never says that every thanks is said, that the road is clear, or that a new picture starts.
+No answer of the three views holds an age, a count or a rank of a person. A star and "Not today" stay in the browser, and the page says so.
+Each view reads through the gate of its features: one that is off leaves its part out, and with all of them off the view is off.
+An old link opens the view that covers it. The suggestion of a reviewer went with the Reviews view: no card has a place for it.
 
 **The one new read.** No existing read asks about a teammate. `pages/lib/forge_read.py` adds one, in two forms, and no collector.
 
@@ -121,7 +140,7 @@ The forge shows those pulls to every member of the team, so this is the read tha
 Its query asks for each pull's author and requested reviewers: the read must tell a roster person's row from another's.
 A login with no roster line stays in the dashboard's memory, with the read.
 No row, text, figure, press key, journal row, watermark or mirror request holds it.
-Such a pull shows as work: its title, its link and its age, with "a teammate" or "a reviewer" where a name would stand.
+Such a pull shows as work: its title and its link, and on the Notion copy its age, with "a teammate" or "a reviewer" where a name would stand.
 Nothing is computed per person with no line: no count, no age and no badge.
 A search that the forge cut short is "not read" for its repositories, and no shared text is built from a part.
 
@@ -129,7 +148,7 @@ Both forms keep these rules.
 Each search is narrowed to the owners of the team areas' repositories.
 Each runs under the operator's forge login, so it returns what the forge already shows the operator.
 The last answer stays in the dashboard's memory, and never on disk. After ten minutes the page still shows it at once, with its time, and one refresh runs; a press and a job wait for the new answer (sd:16136).
-The operator's own rows are not taken from `shadow`: its `reason` folds a review request into `watched` (pack `shadow_sync.py:129`).
+The operator's own reviews on Worth a word are not taken from `shadow`: its `reason` folds a review request into `watched` (pack `shadow_sync.py:129`).
 
 **Sends are ask-class.** Nothing leaves the machine for another person without the operator's own press.
 That covers a message, a draft to a person, a channel post, a shared page and a comment on a ticket.
@@ -139,8 +158,10 @@ The operator ruled so (ruling 4): a schedule builds texts, and sends none.
 What holds the rule:
 
 - `team/bin/sd-team` has two verbs, `digest` and `recap` (manifest `bin`, as `research/sd-plugin.json:7`).
-  Each builds the texts and tells the operator that they wait. Neither drafts, sends or queues.
-- That one message goes to the operator alone, by `notify_operator` (pack `lib/sd_pack/sd_notify.py:77`). It holds counts and ages, and no title.
+  Each tells the operator that a message waits. Neither drafts, sends or queues.
+  `digest` reads Worth a word alone. It counts the people on its three cards that offer a message, and nothing else (sd-plugins sd:16162).
+  Tasks and Decide hold the operator's own waiting items and open decisions, and Cheers the thanks: the job announces none of them.
+- That one message goes to the operator alone, by `notify_operator` (pack `lib/sd_pack/sd_notify.py:77`). It holds counts, and no title.
 - The page has three writes: Draft, Send and Publish. Each is a journal command, so each press leaves a row with its principal
   (pack `dashboard/sd_dashboard/command_journal.py:67`).
 - Send refuses a feature that is not in `team.send`, and the page then shows no Send.
@@ -261,12 +282,12 @@ The query asks for each review's author, to leave out a review that a suggestion
 That login stays in the dashboard's memory with the read. No answer, row, watermark or text holds it.
 The line holds no person, no points, no box and no press. It names the set value that claims `review`, when one does, as a hint.
 The operator opens the link, and gives in the service's own page by hand. The page gives nothing for it, and the service gets no call.
-The line drops when its pull's merge is 7 days old. `sd-team digest` counts these lines among what waits.
+The line drops when its pull's merge is 7 days old. Cheers shows these lines, and no job announces them.
 Code builds the default sentence from the deed's kind, its day and its link, and the value's name.
 That default holds no title and no text of the item: the link's own access rule holds.
 The points are the line's `points`, else the smallest amount the service allows.
 The operator may also start a kudos on any item by hand, as before, and picks the value from the set lines.
-`sd-team digest` counts the suggestions among what waits, and tells the operator. It gives none.
+Cheers shows the suggestions. No job announces or gives one (sd-plugins sd:16162).
 
 *The sentence is the operator's.* A thanks is the one text here that should be a person's own words.
 The Kudos view shows each suggestion's sentence in an edit box, with the built sentence as its default. An empty box keeps the built one.
@@ -278,7 +299,7 @@ For the key it refuses three marks, since the service reads the recipients, the 
 and the first hashtag is the recognition's value (the create page says both): `@`, `+` before a digit, and `#`.
 With one of them, the preview refuses and names the mark. The sentence is one line.
 
-*The press.* The Kudos view lists each suggestion: the person, the value, the points and the sentence, with a box to skip.
+*The press.* Cheers shows one suggestion at a time: the person, the value, the points and the sentence. Another shows at a press.
 Give is one press per batch, with the batch's key. The key also holds the service, as the provider's name and its address.
 For each person it holds the `recognition` name, the value's tag and the points.
 So a press confirms where the points go, to whom, for which value and how many. With no service, the key holds `team.channel`, as the recap's does.
@@ -293,8 +314,8 @@ A deed whose watermark exists, complete or not, is never suggested or given agai
 One still `giving` when no run holds it is an unknown outcome, as a give with no answer is: a run that stops between a give and its record gives nothing twice.
 With `kudos` out of `team.send`, or with no token, the page shows no Give. Draft then saves the Slack draft.
 
-*My giving.* A read-only view for the giver alone. It shows the operator's own gives of this month by value, from the watermarks,
-and the allowance left from `left()`, with the days to the month's end. It holds no login and no figure about another person.
+*My giving.* One line on Cheers, for the giver alone. It shows the operator's own gives of this month by value, from the watermarks,
+and the allowance left from `left()`. It holds no login and no figure about another person.
 
 **One contributor.** Each gamified element, as this page stood before the amendment, and what makes it work alone:
 
@@ -355,8 +376,8 @@ A second person who runs this framework is the operator of their own hub. Two hu
 | Feature | Tier | The team tool that carries it | A teammate with no line sees, and where | Only a person with a line gets | Read about a person with no line | Amendment |
 | --- | --- | --- | --- | --- | --- | --- |
 | Team wall | 1 | The wiki: the wall's copy under `team.notion_page`, at a Publish press | The open work of the team's repositories on that page: each pull's title, link and age, and what waits for a review. Their own pulls are there with no name | Their name on their rows: who works on what, and on whom a pull waits | Their open pulls in the team areas' repositories. Allowed: pull requests | A1, A2 |
-| Review load | 2 | The forge: it holds each review request, and the operator requests there by hand | No new thing in a tool. The oldest waiting review of the team's repositories is one line of the recap | To be suggested as a reviewer, with their own queue beside their name | The review requests on the team's repositories, as one figure for the team. Allowed. Nothing per person, and no commit of theirs | A6 |
-| Daily digest | 3 | None: a direct message needs a line | Nothing in a tool. A pull of theirs that waits on the operator is on the operator's own list | Their own list, as a Slack message at a press | A pull of theirs that a search for the operator, or for a person with a line, finds. Allowed. It shows as "a teammate's pull" | One line: the digest serves people with a line alone. Ruling 8 |
+| Review load | 2 | The forge: it holds each review request, and the operator requests there by hand | No new thing in a tool. The oldest waiting review of the team's repositories is one line of the recap | Their name on a card of Worth a word | The review requests on the team's repositories, as one figure for the team. Allowed. Nothing per person, and no commit of theirs | A6 |
+| Daily digest | 3 | None: a direct message needs a line | Nothing in a tool. A pull of theirs that waits on the operator is on the operator's own list | What asks for them, the reviews and the mentions, as a Slack message at a press: title and link, with no age, no late label and nothing of their own work (sd-plugins sd:16162) | A pull of theirs that a search for the operator, or for a person with a line, finds. Allowed. It shows as "a teammate's pull" | One line: the digest serves people with a line alone. Ruling 8 |
 | Weekly recap | 1 | The chat: one post to `team.channel`, at a Send press | The post in the channel: what merged in the team's repositories, by title and link; the oldest waiting review; the quest's bar | Their name on their wins, and their badge kinds | The pulls merged in the team areas' repositories in the week. Allowed | A3 |
 | Handoff notes | 1 with a ticket, 3 without | The tracker or the forge: one comment on the item's ticket, at a Send press. The press's key holds the ticket's ref | The handoff on the ticket, where the next person looks, whoever that is | A Slack draft that points to it, and the `handoff` deed that a recognition may follow | Nothing: the text is built from the operator's own item | A4. Ruling 9 |
 | Kudos | 1 for where it lands; 2 for a person with no line; 3 for a give through the page | The recognition service; without one, the chat, at `team.channel` | Each thanks, in the service's feed or in the channel. One from the operator, given by hand in the service, after the page's line with no name | To be suggested, named and thanked through the page | That a review of the operator's merged pull exists. Allowed: pull requests. The line names nobody | A10. One line: a thanks through the page needs a line |
@@ -435,7 +456,7 @@ Off again: `sd config unset team.features`, one feature less in the list, or `sd
 - A row names roster persons only. A pull that waits on someone off the roster says "a reviewer".
   A pull that someone off the roster wrote says "a teammate".
 - No figure is about one person with no line, and no view shows what is left of a total after the named rows.
-- What leaves at a press, and to whom: a person's own list, to that person on Slack; the recap, to the channel `team.channel` names;
+- What leaves at a press, and to whom: what asks for a person, to that person on Slack; the recap, to the channel `team.channel` names;
   rulings, the wall and the catalogue, to the Notion page; a handoff, to the item's ticket, where each person with access to it reads it;
   a message's text, and for a handoff the item's notes, to the model.
 - A shared place may have more readers than the forge has. `team.channel` and `team.notion_page` are the operator's choice,
@@ -456,7 +477,7 @@ Off again: `sd config unset team.features`, one feature less in the list, or `sd
 - A badge marks the quality of one pull: first-pass green, a failing test first, net lines deleted, a review answered within the hour.
 - No view holds a count per person or an order by count. People list by login, each with the kinds of badge earned this week.
 - `hide=badges` on a person's line hides their badges in each view and in the recap.
-- What landed is one list and one number for the team's repositories, whoever wrote each pull. No view splits it by person.
+- What landed is one picture, and in the recap one list and one number, for the team's repositories, whoever wrote each pull. No view splits it by person.
 - A badge, a named win and each figure about one person need that person's line. Nothing compares a person who did not opt in.
 - With the operator alone, badges and the quest count the operator's pulls only.
 - Kudos is one thanks per item and giver. No view counts a person's kudos.
@@ -470,7 +491,7 @@ Off again: `sd config unset team.features`, one feature less in the list, or `sd
 - No send, draft, post or publish without a press. A schedule builds texts; it sends none.
 - No recognition without a press, no points through this page to a person off the roster, and no read of what other people gave or got.
 - No second recognition feature, no model that picks a value or writes a sentence, and no admin use of the service: the token gives as its own user.
-- No reviewer is requested, assigned or pinged. Review load suggests, and the operator acts.
+- No reviewer is requested, assigned or pinged.
 - No leaderboard, and no score of a person.
 - No teammate reaches the dashboard. The wall and the catalogue are shared as their Notion copies.
 - No list of the people who have no line, and no read of the forge's own group: reads go by repository.
@@ -591,7 +612,7 @@ Each slice needs the core as the large merge leaves it. Each has its own switch 
    With a team area set and no roster line, the wall holds the open pulls of the team's repositories, and names the operator alone.
 2. **Messages (sd-plugins sd:15871).** The Waiting view, `sd-team digest` and its daily job, and `slack_message.py`.
    It adds Draft and Send, `team.send`, the handoff and kudos.
-   Each morning the operator is told what waits. One press drafts the list of each person with a line.
+   Each morning the operator is told how many people a message waits for. One press drafts the message to one person with a line.
    The digest serves people with a line alone: a direct message needs one.
    The handoff's Send comments on the item's ticket for a `github:` ref, and offers the text for a `jira:` ref.
 3. **Decision log (sd-plugins sd:15872).** The Decisions view, with a watermark that carries the log past 7 days.
@@ -619,7 +640,6 @@ Where the code differs from this page, the code is right:
 - **A page goes out one drain at a time.** Each Notion page is one request in the pack's queue, from this repository's checkout, and its drain ends before the next page is queued.
 - **Comments are read before the write.** The press reads a page's comments first, so a page it cannot read stays as it is.
   An unchanged page stays pressable, because its comments may be new.
-- **The suggestion is bounded.** It takes the first 10 pulls of the view and 10 paths of each. Past that a row names nobody.
 - **The review badge needs a team area.** With the operator alone, no pull of another person is read.
 - **The badges are those of the last whole week**, Monday to Sunday, as in the recap.
 - **The measurement's figure is not stored.** The recap's text holds the oldest waiting review. Its watermark does not.
@@ -643,7 +663,7 @@ Where the code differs from this page, the code is right:
 - [ ] `sd-team digest` and `sd-team recap` start no `claude` run and write no file in the fake queue.
 - [ ] With `digest` on and `team.send` unset, a Draft press runs with the draft tool and without the send tool. A Send request answers 400.
 - [ ] A fixture item of area `personal` appears in no route's answer, no message and no mirror request. Nor does one of unknown area.
-- [ ] The Wins document holds no number per person, and its people are in login order.
+- [ ] No answer of `week`, `word` or `cheers` holds an age, a count or a rank of a person.
 - [ ] A Draft press on a batch of three fixture lines, one skipped, writes one journal row and two watermarks.
       The row's label holds the two logins. A second press that day starts no run for those two.
 - [ ] A press whose key does not match the rebuilt batch answers 409, and the fake `claude` records 0 calls.
@@ -668,7 +688,7 @@ Where the code differs from this page, the code is right:
       the Kudos document holds one line with the pull's link, and not that login. The fake service records 0 calls.
 - [ ] `sd-team digest` and `sd-team recap` send 0 requests to the fake service, with and without a token in their environment.
 - [ ] The My giving document holds no login, and its figures sum the fixture's own watermarks.
-- [ ] With no roster line and `team.areas` unset, `team.features` set to `wins,recap,badges,quest` gives four views with the operator's rows.
+- [ ] With no roster line and `team.areas` unset, `team.features` set to `wins,recap,badges,quest` fills This week, Cheers and the recap with the operator's own.
       `kudos` added, its view names the second person it needs, and the fake `gh` records no search for it.
 
 ## Risks
@@ -703,8 +723,6 @@ Where the code differs from this page, the code is right:
 - A personal token that gives by a program may be against the workplace's or the service's rules. Ruling 1 covers it; the roster stays empty until the workplace answers.
 - Not verified: what the service answers for a hashtag that is not a company value, or for a name it does not know. Its create page says neither.
   So the plugin checks the value before a give, and treats a 3xx or a 4xx as a refusal. Any other answer that is no readable success is unknown, and is not given again.
-- Not verified: the day the allowance ends. The user page names a balance and no date. The view takes the calendar month's end.
-  Cost: a wrong count of days left, if the service resets on another day.
 - Not verified: the service's request limit. Its page says that one exists and names no number. A batch is a few requests, one after another.
 - The operator may write anything in a recognition's sentence, and the whole workplace reads it. The page filters nothing.
   Cost: a line that names what should stay inside a team. The operator reads each sentence before the press; that is the one check.
@@ -724,10 +742,10 @@ Where the code differs from this page, the code is right:
 
 **Oldest waiting review:** the age in hours of the oldest requested review in the team areas' repositories. It is one figure for the team.
 With `team.areas` unset, it is the operator's own. `sd-team recap` records it each week in its watermark.
-The operator reads it on the Reviews view on 2027-01-29, against the first week's value. If it did not fall, the digest did not work.
+The operator reads it in the recap on 2027-01-29, against the first week's value. If it did not fall, the digest did not work.
 
 **Recognitions given with a set value:** the operator's own gives through the page per month, from the watermarks. Today it is 0.
-The operator reads it on My giving at the end of the first full month after slice 6. If it is 0, the suggestions did not help.
+The operator reads it on Cheers at the end of the first full month after slice 6. If it is 0, the suggestions did not help.
 
 ## Open questions
 

@@ -7,7 +7,7 @@ whose are read at all: the operator's, and those of a joined person who does not
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from . import forge_read, optin
 from .messages import day, landed, line, scope, slug, week
@@ -19,10 +19,11 @@ FAILED = re.compile(r"\bFAIL(?:ED|URE)?\b|\bAssertionError\b|\b[Ff]ail(?:s|ed)?[
 
 
 def wins(connection, now, people, slugs, alone) -> dict:
-    since = (now - timedelta(days=7)).date().isoformat()
-    rows, _ = landed("wins", f"is:pr is:merged merged:>={since}", people, slugs, alone)
-    names = [f"by {name}" for name in ("me", *(who["login"] for who in people[1:]), "a teammate")]
-    return {"period": f"since {since}", "rows": sorted(rows, key=lambda row: names.index(row["why"]))}
+    """What landed since this week's Monday, one patch for each pull request, in the order it landed."""
+    monday = week(now)[2]
+    pulls, by, _ = landed("wins", f"is:pr is:merged merged:>={monday.isoformat()}", people, slugs, alone)
+    return {"patches": [{"title": line(pull["title"]), "url": pull["url"], "day": date.fromisoformat(day(pull["mergedAt"])).strftime("%A"),
+                         "who": by.get(pull["url"], "a teammate")} for pull in pulls]}
 
 
 def _green(pull: dict) -> bool:
@@ -69,30 +70,31 @@ def kinds(connection, now) -> tuple[str, dict[str, list[str]]]:
 
 
 def badges(connection, now, people, slugs, alone) -> dict:
-    period, found = kinds(connection, now)
-    return {"period": period, "rows": [{"what": "me" if login == optin.ME else login, "url": "", "since": "", "why": ", ".join(earned)}
-                                       for login, earned in found.items()]}
+    """Last week's kinds of badge, and who earned each one, in login order."""
+    found, who = kinds(connection, now)[1], {}
+    for login, earned in found.items():
+        for kind in earned:
+            who.setdefault(kind, []).append("me" if login == optin.ME else login)
+    return {"stickers": [{"kind": kind, "who": who[kind]} for kind in (*(kind for kind, _ in KINDS), ANSWERED) if kind in who]}
 
 
-def _part(connection, tracker: str, name: str, ours) -> tuple[dict, str]:
-    """One part of the quest as a row, and `done`, `open`, `unknown`, or "" for one that does not count."""
+def _part(connection, tracker: str, name: str, ours) -> dict | None:
+    """One part of the quest, `state` done, open or unknown; None for one that does not count."""
     from sd_db import reads, tickets
 
-    row = {"what": name, "url": "", "since": ""}
     if tracker != "sd":
         held = tickets.issue_rows(connection, (tracker, name)).get((tracker, name))
         state = str(held["state"]).lower() if held is not None and held != tickets.PULL else None
         if state in ("open", "closed"):
             url = str(held["url"])
-            return {**row, "url": url if url.startswith("https://") else "", "why": "done" if state == "closed" else "open"}, "done" if state == "closed" else "open"
-        return {**row, "why": "not known: " + ("no row of it was read here" if state is None else "its row has no open or closed state")}, "unknown"
-    item, row["what"] = reads.item_by_id(connection, int(name)), f"sd:{name}"
+            return {"what": name, "url": url if url.startswith("https://") else "", "state": "done" if state == "closed" else "open"}
+        return {"what": name, "url": "", "state": "unknown"}
+    item = reads.item_by_id(connection, int(name))
     if item is None:
-        return {**row, "why": "not known: no such item"}, "unknown"
+        return {"what": f"sd:{name}", "url": "", "state": "unknown"}
     if not ours(item=item):
-        return {**row, "why": "in no team area, so not counted"}, ""
-    return {"what": f"{line(item['title'])} (sd:{name})", "url": f"/items/{name}", "since": day(item["status_since"] or item["created"]),
-            "why": item["status"].replace("_", " ")}, "done" if item["status"] == "done" else "open"
+        return None
+    return {"what": line(item["title"]), "url": f"/items/{name}", "state": "done" if item["status"] == "done" else "open"}
 
 
 def quest(connection, now, people, slugs, alone) -> dict:
@@ -100,10 +102,12 @@ def quest(connection, now, people, slugs, alone) -> dict:
     if not parts:
         return {"state": "unset", "reason": "Set team.quest to the items and tickets of the goal, as sd:12, github:owner/name#3 or jira:KEY-4."}
     found = [_part(connection, tracker, name, (lambda item: True) if alone else optin.placed(connection)) for tracker, name in parts]
-    said = [state for _, state in found if state]
-    done, unknown = said.count("done"), said.count("unknown")
-    return {"period": f"{done} of {len(said)} done" + (f", {unknown} not known" if unknown else ""), "bar": {"done": done, "total": len(said)},
-            "rows": [row for row, _ in found]}
+    return {"parts": [part for part in found if part]}
+
+
+def bar(parts: list[dict]) -> str:
+    said = [part["state"] for part in parts]
+    return f"{said.count('done')} of {len(said)} done" + (f", {said.count('unknown')} not known" if "unknown" in said else "")
 
 
 def recap(connection, now, people) -> list[str]:
@@ -114,5 +118,5 @@ def recap(connection, now, people) -> list[str]:
         if earned := [f"{named[login]}: {', '.join(each)}" for login, each in kinds(connection, now)[1].items() if login in named]:
             said.append(f"Badges: {'; '.join(earned)}.")
     if optin.on(connection, "quest") and optin.quest(connection):
-        said.append(f"Quest: {quest(connection, now, people, (), False)['period']}.")
+        said.append(f"Quest: {bar(quest(connection, now, people, (), False)['parts'])}.")
     return said
