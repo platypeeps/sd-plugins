@@ -200,7 +200,12 @@ class TheStudio(unittest.TestCase):
         out, asked = self.pick("far")
         self.assertEqual((out["studio"], out["studios"], out["base"], asked), ("far", ["far"], self.FAR, {self.FAR}))
         self.assertEqual([job["id"] for job in out["jobs"]], ["new", "old"])
-        self.assertEqual(out["tile"], "", "the tile's Start and Stop run on this machine: they are never a far studio's")
+        self.assertEqual(out["tile"], "work/simulator-far", "this machine's own tile is never a far studio's (sd:16129)")
+
+    def test_a_picked_studio_has_a_tile_of_its_own_name(self):
+        """sd:16129: `<mws.tile>-<name>`, from the tile the settings name; a studio they do not name has none."""
+        held = {"mws.studio": self.base, "mws.tile": "lab/sim", "mws.remotes": f"far-2={self.FAR}"}
+        self.assertEqual([self.pick(name, held)[0]["tile"] for name in ("", "far-2", "far")], ["lab/sim", "lab/sim-far-2", ""])
 
     def test_a_far_studio_that_is_down_offers_no_start_here(self):
         out, _ = self.pick("far", fail=ANSWERS)
@@ -288,6 +293,8 @@ class TheScript(unittest.TestCase):
                   + "\nconst COUNTS = {}; window.shell.view = { ...(window.shell.view || {}), count: (id, n) => { COUNTS[id] = n; } };\n"
                   + f"location.search = {json.dumps(search)}; window.shell.url = p => {{ OUT.url = String(p); location.search = OUT.url && '?' + OUT.url; }};\n"
                   + "function clearTimeout() {}\n"  # the stand-in has none; the page clears its follow-up timer on each draw
+                  # The stand-in's own timer fires at once: a run that is followed would be read again without end.
+                  + "function setTimeout(f, ms) { (OUT.waits = OUT.waits || []).push(ms); return 0; }\n"
                   + f"\nANSWER = path => [200, {json.dumps(answers)}[path.split('?')[0]]];\n" + MWS_JS
                   + "\nvar R = {};\n(async () => { try {\n(DOC_LISTENERS.DOMContentLoaded || []).forEach(f => f());\nawait flush();\n"
                   + body + "\n} catch (e) { OUT.error = String(e) + ' ' + e.stack; } })();\n"
@@ -350,7 +357,7 @@ class TheScript(unittest.TestCase):
     #: Presses a studio in the picker, as calendar's tests press a range.
     PRESS = """const press = async v => { ELS.studios.listeners.click.forEach(f => f({ target: { closest: s => s === '[data-f="studio"]' ? { dataset: { f: 'studio', v } } : null } })); await flush(); };
 """
-    FAR = {**DOC, "studio": "far", "studios": ["far"], "base": "https://far.example-tailnet.ts.net:8740", "tile": ""}
+    FAR = {**DOC, "studio": "far", "studios": ["far"], "base": "https://far.example-tailnet.ts.net:8740", "tile": "work/simulator-far"}
 
     def test_one_studio_draws_no_picker(self):
         self.assertEqual(self.run_page(DOC, "R.pick = ELS.studios.html;")["pick"], "")
@@ -393,15 +400,145 @@ class TheScript(unittest.TestCase):
         self.assertIn("No such studio", out)
         self.assertNotIn("not running", out)
 
-    def test_a_far_studio_shows_no_command_of_this_machine(self):
-        """The tile's Stop stops the studio here: beside a far studio it would act on the wrong machine."""
-        tile = {"rows": [{"id": "simulator", "actions": [{"label": "Start"}, {"label": "Stop"}]}], "reason": ""}
-        answer = f"const was = ANSWER; ANSWER = path => path === '/api/place/work/overview' ? [200, {json.dumps(tile)}] : was(path); await window.PAGE_AGAIN.run(); await flush();"
-        self.assertIn('data-act="Stop"', self.run_page(DOC, answer + "R.studio = ELS.studio.html;")["studio"])
+    #: The Overview's rows: this machine's tile, and the far studio's own, hosted on that machine.
+    HERE = {"id": "simulator", "host": "", "actions": [{"label": "Start"}, {"label": "Stop"}]}
+
+    @staticmethod
+    def hosted(**lasts):
+        """The far studio's tile, with each action's last run; one with none did not run yet."""
+        return {"id": "simulator-far", "host": "far-mac", "actions": [
+            {"label": name, "last": {"host": "far-mac", **lasts.get(name, {"state": "none"})}} for name in ("Start", "Stop", "Restart", "Status")]}
+
+    def far(self, *rows, doc=None, body="", **overview):
+        """The far studio's card, with the Overview answering `rows`."""
+        answer = (f"const was = ANSWER; ANSWER = path => path === '/api/place/work/overview' ? [200, {json.dumps({'state': 'read', 'rows': rows, 'problems': [], 'reason': '', **overview})}] : was(path);"
+                  " await window.PAGE_AGAIN.run(); await flush();")
+        return self.run_page(doc or self.FAR, answer + body + "R.studio = ELS.studio.html; R.waits = OUT.waits || []; R.posts = OUT.posts;", search="?studio=far")
+
+    #: Presses one of the card's buttons, and reads what the page says of it.
+    ACT = """const b = { dataset: { act: 'Stop' } }; const click = async () => { ELS.studio.listeners.click.forEach(f => f({ target: { closest: () => b } })); await flush(); R.out = document.getElementById('studio-out').textContent; };
+"""
+
+    def test_a_far_studio_s_buttons_are_its_hosted_tile_s(self):
+        """sd:16129: a picked studio showed no Start, Stop or Status at all."""
         for doc in (self.FAR, {**self.FAR, "state": "down", "reason": "The studio on far does not answer.", "runs": []}):
-            out = self.run_page(doc, answer + "R.studio = ELS.studio.html;", search="?studio=far")["studio"]
-            self.assertNotIn("data-act", out)
-            self.assertIn("on far is started there", out); self.assertIn(doc["base"], out)
+            out = self.far(self.HERE, self.hosted(), doc=doc)["studio"]
+            self.assertEqual(re.findall(r'data-act="([^"]*)"', out), ["Start", "Stop", "Status"])
+            self.assertIn("Runs on far-mac; a press takes up to five minutes to start.", out)
+
+    def test_a_press_asks_the_far_tile_alone(self):
+        out = self.far(self.HERE, self.hosted(), body=self.ACT + "const read = ANSWER; ANSWER = path => path === '/api/place/tiles' ? [202, { requested: 'r1', host: 'far-mac' }] : read(path); await click();")
+        self.assertEqual([post[:2] for post in out["posts"]], [["/api/place/tiles", {"realm": "work", "tile": "simulator-far", "action": "Stop"}]])
+        self.assertEqual(out["out"], "Stop asked of far-mac; it starts within about five minutes.")
+
+    def test_a_press_with_no_answer_is_not_called_refused(self):
+        for answer, said in (("[400, { error: 'Nothing ran: no such line.' }]", "Stop did not start: Nothing ran: no such line."),
+                             ("Promise.reject(new Error('gone'))", "Stop got no answer, so whether it started is not known: gone")):
+            out = self.far(self.hosted(), body=self.ACT + f"const read = ANSWER; ANSWER = path => path === '/api/place/tiles' ? {answer} : read(path); await click();")
+            self.assertEqual(out["out"], said)
+
+    def test_a_far_studio_with_no_hosted_tile_names_the_line_that_is_missing(self):
+        """This machine's tile is no fallback, and a tile that names no other machine would act on this one."""
+        local, bare = {**self.hosted(), "host": ""}, {**self.hosted(), "actions": [{"label": "Update"}]}
+        for rows in ((self.HERE,), (self.HERE, local), (bare,), ()):
+            with self.subTest(rows=rows):
+                out = self.far(*rows, problems=["line 7: expected tile"])["studio"]
+                self.assertNotIn("data-act", out)
+                self.assertIn("tile|work|simulator-far|&lt;label&gt;|&lt;folder&gt;|-|&lt;host&gt;", out)
+                self.assertIn("line 7: expected tile", out)
+        unread = self.far(state="unknown", reason="place-tiles.conf was not read: PermissionError")["studio"]
+        self.assertIn("place-tiles.conf was not read: PermissionError", unread)
+        self.assertNotIn("simulator-far", unread, "a file that was not read is no missing line")
+
+    def test_a_hosted_run_s_states_are_shown(self):
+        old, new = "2026-01-01T00:00:00+00:00", "2026-01-01T00:09:00Z"
+        done = {"state": "done", "exit": 0, "started": old, "written": old, "output": "studio: up"}
+        when = lambda at: f'<time class="rel" datetime="{at}"></time>'
+        for last, said, follows in (
+                ({"state": "pending", "requested": new}, f"Stop: asked of far-mac {when(new)}; it starts within five minutes of that", True),
+                ({"state": "starting", "started": new, "written": new}, f"Stop: starting on far-mac · {when(new)}", True),
+                ({"state": "running", "started": new, "written": new}, f"Stop: running on far-mac · {when(new)}", True),
+                ({"state": "done", "exit": 3, "started": new, "written": new, "output": 7}, f"Stop: done on far-mac, exit 3 · {when(new)}", False),
+                ({"state": "refused", "reason": "Nothing ran: <no> line", "written": new}, f"Stop: refused on far-mac: Nothing ran: &lt;no&gt; line · {when(new)}", False)):
+            with self.subTest(state=last["state"]):
+                out = self.far(self.hosted(Stop=last, Status=done))
+                self.assertIn(said, out["studio"])
+                self.assertEqual((out["studio"].count(" disabled"), bool(out["waits"])), (3, True) if follows else (0, False))
+        self.assertIn("<pre>studio: up</pre>", self.far(self.hosted(Status=done))["studio"])
+        torn = {"state": "unknown", "reason": "its row holds no object"}
+        self.assertIn("Start: unknown on far-mac: its row holds no object", self.far(self.hosted(Start=torn))["studio"])
+
+    #: The Overview's answers that read no state of the far studio's commands: no answer, no file, no rows of its host.
+    UNREAD = {"state": "unknown", "reason": "the host's rows were not read"}
+
+    def unread(self):
+        rows = [self.hosted(**dict.fromkeys(("Start", "Stop", "Restart", "Status"), self.UNREAD))]
+        return ([500, {"error": "Stub: down"}], [200, {"state": "unknown", "reason": "the file was not read", "rows": []}],
+                [200, {"state": "read", "reason": "", "rows": rows}])
+
+    def test_an_accepted_request_outlives_a_refresh_that_fails(self):
+        """Review of sd:16129: Stop was accepted, the next read failed, and the card offered Start, Stop and Status again."""
+        press = self.ACT + "const read = ANSWER; ANSWER = path => path === '/api/place/tiles' ? [202, { requested: 'r1', host: 'far-mac' }] : read(path); await click();"
+        reload = " await window.PAGE_AGAIN.run(); await flush(); R.said = document.getElementById('studio-out').textContent; OUT.waits = OUT.waits.slice(-1);"
+        fails = [("/api/mws/studio", [500, {}]), *(("/api/place/work/overview", answer) for answer in self.unread())]
+        for path, answer in fails:
+            with self.subTest(path=path, answer=answer):
+                fail = f" ANSWER = path => path.startsWith({json.dumps(path)}) ? {json.dumps(answer)} : read(path);"
+                out = self.far(self.hosted(), body=press + fail + reload + " await click();")
+                self.assertEqual(out["studio"].count(" disabled"), 3)
+                self.assertEqual(out["said"], "Stop asked of far-mac; it starts within about five minutes.")
+                self.assertEqual((len(out["posts"]), out["waits"]), (1, [15000]), "no second press, and the page keeps reading")
+        # The first read that answers says what holds: the request's own row, or none.
+        out = self.far(self.hosted(), body=press + " ANSWER = read;" + reload)
+        self.assertEqual((out["studio"].count(" disabled"), out["said"]), (0, ""))
+
+    def test_a_press_with_no_answer_holds_the_buttons_until_a_read_answers(self):
+        body = self.ACT + "const read = ANSWER; ANSWER = path => path === '/api/place/tiles' ? Promise.reject(new Error('gone')) : [500, {}]; await click(); await window.PAGE_AGAIN.run(); await flush();"
+        self.assertEqual(self.far(self.hosted(), body=body)["studio"].count(" disabled"), 3)
+
+    def test_a_request_the_page_has_read_outlives_an_overview_that_fails(self):
+        pending = self.hosted(Stop={"state": "pending", "requested": "2026-01-01T00:09:00Z"})
+        for answer in self.unread():
+            with self.subTest(answer=answer):
+                body = f"const read = ANSWER; ANSWER = path => path === '/api/place/work/overview' ? {json.dumps(answer)} : read(path); await window.PAGE_AGAIN.run(); await flush(); OUT.waits = OUT.waits.slice(-1);"
+                out = self.far(pending, body=body)
+                self.assertIn("Stop: asked of far-mac", out["studio"])
+                self.assertIn("commands were not read", out["studio"])
+                self.assertEqual((out["studio"].count(" disabled"), out["waits"]), (3, [15000]))
+
+    def test_a_failed_read_does_not_swap_this_machine_s_tile_for_the_default_one(self):
+        """With no document the page asked for work/simulator, so a press on a tile of another name was forgotten."""
+        rows = json.dumps({"rows": [{"id": "sim", "host": "", "actions": [{"label": "Start"}, {"label": "Stop"}]}, self.HERE]})
+        body = (self.ACT + f"const was = ANSWER; ANSWER = path => path.startsWith('/api/place/') && path.endsWith('/overview') ? [200, {rows}] : path === '/api/place/tiles' ? [202, {{ started: 'now' }}] : was(path);"
+                " await window.PAGE_AGAIN.run(); await flush(); await click(); const read = ANSWER; ANSWER = path => path === '/api/mws/studio' ? [500, {}] : read(path);"
+                " await window.PAGE_AGAIN.run(); await flush(); R.studio = ELS.studio.html; R.gets = OUT.gets;")
+        out = self.run_page({**DOC, "tile": "lab/sim"}, body)
+        self.assertEqual(out["studio"].count(" disabled"), 2)
+        self.assertNotIn("/api/place/work/overview", out["gets"])
+
+    def test_a_read_that_began_before_the_press_does_not_free_the_buttons(self):
+        body = (self.ACT + "let land; const read = ANSWER, row = read('/api/place/work/overview'); ANSWER = path => path === '/api/place/work/overview' ? new Promise(f => { land = f; })"
+                " : path === '/api/place/tiles' ? [202, { requested: 'r1', host: 'far-mac' }] : read(path); await window.PAGE_AGAIN.run(); await flush(); await click(); land(row); await flush(); await click();")
+        out = self.far(self.hosted(), body=body)
+        self.assertEqual((out["studio"].count(" disabled"), len(out["posts"])), (3, 1))
+
+    def test_this_machine_s_tile_that_answers_late_is_not_the_far_studio_s(self):
+        """The pick moved while the tile was read, and the page's own read failed on both sides of it."""
+        rows = json.dumps({"rows": [{**self.HERE, "host": "other-mac"}]})
+        body = (self.PRESS + "let land; ANSWER = path => path === '/api/place/work/overview' ? new Promise(f => { land = f; }) : [500, {}];"
+                f"await window.PAGE_AGAIN.run(); await flush(); await press('far'); land([200, {rows}]); await flush(); R.studio = ELS.studio.html;")
+        self.assertNotIn("data-act", self.run_page({**DOC, "studios": ["far"]}, body)["studio"])
+
+    def test_a_studio_the_settings_drop_keeps_no_button(self):
+        gone = {**self.FAR, "base": "", "tile": "", "state": "down", "reason": "No studio named far is in this plugin's settings (mws.remotes).", "runs": []}
+        body = f"R.before = ELS.studio.html; const held = ANSWER; ANSWER = path => path.startsWith('/api/mws/') ? [200, {json.dumps(gone)}] : held(path); await window.PAGE_AGAIN.run(); await flush();"
+        out = self.far(self.hosted(), body=body)
+        self.assertIn("data-act", out["before"])
+        self.assertNotIn("data-act", out["studio"])
+        late = ("let land; const row = await ANSWER('/api/place/work/overview'), first = ANSWER;"
+                " ANSWER = path => path === '/api/place/work/overview' ? new Promise(f => { land = f; }) : first(path); await window.PAGE_AGAIN.run(); await flush();"
+                f" ANSWER = path => [200, {json.dumps(gone)}]; await window.PAGE_AGAIN.run(); await flush(); land(row); await flush();")
+        self.assertNotIn("data-act", self.far(self.hosted(), body=late)["studio"], "a tile read before the drop landed after it")
 
 
 if __name__ == "__main__":
