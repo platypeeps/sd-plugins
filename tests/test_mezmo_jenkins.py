@@ -408,6 +408,27 @@ class TheScript(unittest.TestCase):
         self.assertEqual(out["again"], 2)
 
 
+    def test_status_narrows_the_rows_and_counts_each_status(self):
+        rows = [row(1), row(2), row(3, tone="warning", result="FAILURE"), row(4, tone="unknown", problem="Down.")]
+        pick = "ELS['jenkins-filters'].listeners.change[0]({ target: { value: '%s', dataset: { pick: 'tone' } } });"
+        out = self.show(*rows, body="await view('jenkins'); R.all = ELS['jenkins-rows'].html; R.bar = ELS['jenkins-filters'].html; "
+                        + pick % "ok" + " await window.PAGE_AGAIN.run(); await flush(); R.picked = ELS['jenkins-filters'].html;")
+        for word in ("All", "Failed · 1", "Passed · 2", "Not known now · 1"):
+            self.assertIn(word, out["R"]["bar"])
+        self.assertNotIn("Not finished", out["R"]["bar"])
+        numbers = lambda text: re.findall(r"example-org/tool#(\d)", text)
+        self.assertEqual(numbers(out["R"]["all"]), ["1", "2", "3", "4"])
+        # A pass read too long ago is no pass, and a new read keeps the pick.
+        self.assertEqual(numbers(out["R"]["rows"]), ["1", "2"])
+        self.assertIn('value="ok" selected', out["R"]["picked"])
+        self.assertEqual(out["counts"], {"jenkins": 4})
+
+    def test_a_picked_status_that_no_build_has_any_more_says_so(self):
+        out = self.show(row(), body="await view('jenkins'); ELS['jenkins-filters'].listeners.change[0]({ target: { value: 'warning', dataset: { pick: 'tone' } } });"
+                                    " R.bar = ELS['jenkins-filters'].html;")
+        self.assertIn("No build has this status.", out["R"]["rows"])
+        self.assertIn("Failed · 0", out["R"]["bar"])
+
     def test_the_rail_shows_no_count_until_the_rows_are_read_whole(self):
         """The shell counts a table nobody counted, so the empty one read as 0 builds before its first read."""
         body = "document.dispatchEvent(new CustomEvent('DOMContentLoaded')); R.before = { ...OUT.counts }; await view('jenkins');"
