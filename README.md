@@ -351,3 +351,8 @@ The tests load the plugins through the core dashboard: they find it
 through `SD_PACK`, or the installed `sd` when that is unset. `make`
 runs them on that core's `.venv` interpreter when it has one: the
 research deck tests read decks with its python-pptx.
+
+The core must hold sd-workflow sd:15783. The Home, HOA and Mezmo pages
+link its Decide and Briefs with an area picked, and an older core opens
+those links on every area, or on 7 days of briefs. `test_cutover` fails
+on such a core.
