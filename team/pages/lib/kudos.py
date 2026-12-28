@@ -7,8 +7,6 @@ and no service set, the view is the plain thanks it was. A review by a person wi
 
 from __future__ import annotations
 
-import calendar
-import json
 from datetime import datetime, timedelta
 
 from . import forge_read, messages, optin, recognition
@@ -103,22 +101,6 @@ def _nameless(now, people, slugs) -> list[dict]:
     return sorted(found.values(), key=lambda row: (row["since"], row["url"]))
 
 
-def _giving(connection, now, known: list[dict], left: int | None) -> dict:
-    """The operator's own gives of this month by value, from the marks: no login, and nothing about another person."""
-    names, by = {value["tag"]: value["name"] for value in known}, {}
-    for row in connection.execute("SELECT body FROM state WHERE kind='watermark' AND substr(key, 1, 11) = 'team:kudos:'"):
-        try:
-            was = json.loads(row["body"])
-        except (TypeError, ValueError):
-            continue
-        at = _moment(was.get("at")) if isinstance(was, dict) and was.get("state") == "given" else None
-        if at and (at.astimezone().year, at.astimezone().month) == (now.year, now.month):
-            each = by.setdefault(was["tag"], {"value": names.get(was["tag"], was["tag"]), "gives": 0, "points": 0})
-            each["gives"], each["points"] = each["gives"] + 1, each["points"] + was["points"]
-    return {"month": f"{now.year}-{now.month:02d}", "by": sorted(by.values(), key=lambda each: each["value"]), "left": left,
-            "days": calendar.monthrange(now.year, now.month)[1] - now.day}
-
-
 def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict:
     """The view's part of the document. `texts` holds the operator's own sentences by entry id; an empty one is the built one.
     A `job` counts what waits alone: it reads no token and asks no service."""
@@ -138,6 +120,9 @@ def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict
     for row in out["rows"]:
         row["why"] = f"fits {hint}" if hint else ""
     if not known and not service:
+        for entry in out["entries"]:
+            if entry["state"] in messages.OPEN:
+                entry["text"] = recognition.sentence(texts.get(entry["id"]) or "", False) or entry["text"]
         return out
     if not known:
         return {**out, "entries": [], "state": "unset", "reason": "No value is set, so nothing is suggested: write your company's values in team.values on Settings."}
@@ -159,7 +144,7 @@ def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict
                 left = recognition.left(service)
             except (recognition.Refused, recognition.Silent) as problem:
                 return {**out, "entries": [], "state": "partial", "reason": f"The recognition service was not read: {problem}. What there is to give is not known.",
-                        "giving": _giving(connection, now, known, None)}
+                        "giving": {"left": None}}
             strange = sorted({claims[deed["kind"]]["tag"] for deed in deeds if claims[deed["kind"]]["tag"].casefold() not in tags})
             deeds = [deed for deed in deeds if claims[deed["kind"]]["tag"] not in strange]
             if strange:
@@ -167,5 +152,5 @@ def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict
     channel = optin.channel(connection)
     entries = [_entry(connection, deed, claims[deed["kind"]], persons[deed["login"]], texts, way, amounts, channel) for deed in deeds]
     out["entries"] = [entry for entry in entries if entry["state"] in (*messages.OPEN, "none", messages.HELD)]
-    out.update(gives=way == "give", send=way == "give", giving=_giving(connection, now, known, left))
+    out.update(gives=way == "give", send=way == "give", giving={"left": left})
     return {**out, **({"state": "unset", "reason": f"{'. '.join(notes)}."} if notes else {})}

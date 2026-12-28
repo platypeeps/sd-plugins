@@ -16,7 +16,8 @@ from tests.test_pages import ROOT
 from sd_db import create_item, upsert_repo
 from sd_db.testing import patience
 
-VIEWS = tuple(ALL.split(","))
+#: The features with a document of their own: the others feed a view (tests/test_team_views.py).
+VIEWS = ("digest", "recap", "handoff", "kudos", "decisions", "wall", "catalogue")
 
 
 class TheGate(TeamCase):
@@ -32,7 +33,7 @@ class TheGate(TeamCase):
         self.team()
         self.set("team.areas", None)
         self.gh.rows = lambda query: [pull(1, "Mine", "someone/else")]
-        for view in ("digest", "recap", "kudos", "wall", "load", "wins", "badges"):
+        for view in ("digest", "recap", "kudos", "wall"):
             found = self.view(view)
             self.assertEqual((found["state"], found["entries"]), ("unset", []))
             self.assertIn("team.areas", found["reason"])
@@ -121,7 +122,7 @@ class TheForgeRead(TeamCase):
                              ("cut", answer(issueCount=1001)), ("short", answer(issueCount=2)),
                              ("no cursor", answer(pageInfo={"hasNextPage": True, "endCursor": None})),
                              ("errors", SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"errors": [{}], "data": {"search": whole}})))):
-            for view in ("digest", "recap", "kudos", "wall", "load", "wins", "badges"):
+            for view in ("digest", "recap", "kudos", "wall"):
                 with self.subTest(name=name, view=view):
                     self.gh.broken = broken
                     found = self.view(view)
@@ -167,7 +168,7 @@ class TheForgeRead(TeamCase):
     def test_an_old_answer_shows_at_once_and_one_refresh_replaces_it(self):
         self.team()
         self.gh.rows = lambda query: [pull(1, "Old")]
-        for view in ("wall", "digest", "badges"):
+        for view in ("wall", "digest", "recap"):
             with self.subTest(view=view):
                 first = self.view(view)
                 self.assertFalse(first["refreshing"])
