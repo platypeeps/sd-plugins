@@ -40,7 +40,7 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall',
   function draw() {
     const d = DOC, rows = d ? d.rows : [], entries = d ? d.entries : [], handoff = VIEW === 'handoff';
     const text = handoff && d && d.item ? (TYPED[d.item] ?? d.text) : '';
-    $('sub').textContent = SUB[VIEW];
+    $('sub').textContent = SUB[VIEW] + (d && d.refreshing ? ` As of ${d.read.slice(0, 16).replace('T', ' ')} UTC, refreshing.` : '');
     $('pick').hidden = !handoff || !d || d.state === 'off';
     $('mine').hidden = !d || !MINE[VIEW] || d.state === 'off' || d.state === 'down' || (VIEW === 'kudos' && !rows.length);
     $('mine-h').textContent = MINE[VIEW] || '';
@@ -58,7 +58,7 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall',
       ? html`<label><input type="checkbox" data-n="${String(n)}"${ticked(e) ? html` checked` : ''}${busy ? html` disabled` : ''}> ${who(e)}${goes(e)}</label>` : html`<p><b>${who(e)}</b></p>`}
       ${e.state === 'held' ? html`<p class="why">It may have been given already${e.why ? `: ${e.why}` : ''}. Look in the recognition service: this page does not give it again.</p>` : e.state === 'unknown' ? html`<p class="why">It may have gone already${e.why ? `: ${e.why}` : ''}. Look ${e.id === 'ticket' ? 'on the ticket' : PAGES.includes(VIEW) ? 'in Notion' : 'in Slack'} before you tick it again.</p>`
         : e.state === 'none' ? html`<p class="why">Not offered: ${e.why}.</p>` : SAID[e.state] ? html`<p class="why">${SAID[e.state]}${((e.was && e.was.url) || '').startsWith('https://') ? html`: <a class="ext" href="${e.was.url}" target="_blank" rel="noopener noreferrer">open the page</a>` : ''}.${VIEW === 'decisions' ? ' Tick it to read its comments again.' : ''}</p>` : ''}
-      ${e.tag && open(e) ? html`<label for="own-${String(n)}">Your sentence, one line. Empty it to get the built one back.</label><textarea class="cap-in" id="own-${String(n)}" data-own="${String(n)}" rows="3" maxlength="500"${busy ? html` disabled` : ''}>${(STALE && SENTENCES[e.id]) || e.text}</textarea>` : e.text ? html`<pre tabindex="0">${e.text}</pre>` : ''}</li>`)}`);
+      ${e.tag && open(e) ? html`<label for="own-${String(n)}">Your sentence, one line. Empty it to get the built one back.</label><textarea class="cap-in" id="own-${String(n)}" data-own="${String(n)}" rows="3" maxlength="500"${busy || d.refreshing ? html` disabled` : ''}>${(STALE && SENTENCES[e.id]) || e.text}</textarea>` : e.text ? html`<pre tabindex="0">${e.text}</pre>` : ''}</li>`)}`);
     const g = d && d.giving;
     put($('giving'), g ? html`<p>Given from this page in ${g.month}: ${g.by.length ? g.by.map(b => `${b.value}, ${b.points} points in ${b.gives}`).join('; ') : 'nothing'}. ${g.left === null ? 'What you have left was not read' : `${g.left} points left`}, ${g.days} days to the month's end.</p>` : html``);
     const some = entries.some(open), pages = PAGES.includes(VIEW);
@@ -124,7 +124,7 @@ window.PAGE_VIEWS = [{ id: 'digest', label: 'Waiting', key: 'w' }, { id: 'wall',
         if (STALE && whole(doc) && !busy) preview();
         document.body.dataset.observed = doc.read;
         if (doc.running && !busy) follow();
-        return doc.state === 'off' ? { state: { kind: 'empty', title: 'Off', text: doc.reason } } : {}; },
+        return doc.state === 'off' ? { state: { kind: 'empty', title: 'Off', text: doc.reason } } : { again: !!doc.refreshing }; },
       clear: () => { DOC = null; }, draw, current: () => null, first: () => null, select() {}, unselect() {} });
     $('item').value = item();
     window.PAGE_AGAIN = { title: 'Read the messages again', run: () => reader.load() };

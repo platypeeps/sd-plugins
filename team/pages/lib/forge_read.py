@@ -2,17 +2,24 @@
 
 The query of a list asks for no login, so none can reach a page, a log or the database: whose a pull request is comes from the
 search that found it. A search that failed, that the forge cut short, or whose answer lacks a field raises `Unread`:
-the caller says "not read", never "nothing waits". The answer stays ten minutes in this process and never on disk; `read_at` says how old it is."""
+the caller says "not read", never "nothing waits". The last answer stays in this process and never on disk. After ten minutes
+it is old: a page shows it at once while one thread asks again, and a press or a job waits for the new one (sd:16136)."""
 
 from __future__ import annotations
 
 import json
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import datetime
 
 KEEP_SECONDS = 600
+#: After a refresh that failed, a page starts no other for this long: it reads often, and the forge is asked once.
+RETRY_SECONDS = 60
 TIMEOUT = 30
 #: The forge works out each pull request's merge state as it answers, and gives up with a 502 after 10 seconds: a page of
 #: 100 failed, 50 took 6 seconds, 25 under 4 (sd:16135).
@@ -38,9 +45,27 @@ OWN = _DEED % ("", "title body additions deletions commits(last: 100) { totalCou
 REVIEWED = _DEED % (", $who: String!", """reviews(first: 100, author: $who) { nodes { submittedAt } }
     timelineItems(last: 100, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent {
       createdAt requestedReviewer { ... on User { login } } } } }""")
-#: One entry per feature, `(searches, at, rows, moment)`: another set of searches drops what the last one held, so a person who
-#: left the roster is gone from memory at the next read.
-_KEPT: dict[str, tuple] = {}
+
+
+@dataclass(eq=False)
+class _Answer:
+    """What the forge said to `asked`, and the refresh that is to replace it: its thread, or its failure and when."""
+
+    asked: tuple
+    rows: object
+    moment: str
+    at: float
+    refresh: threading.Thread | None = None
+    failure: Exception | None = None
+    failed: float = 0.0
+
+
+#: One answer per feature: another set of searches drops what the last one held, so a person who left the roster is gone
+#: from memory at the next read.
+_KEPT: dict[str, _Answer] = {}
+_LOCK = threading.Lock()
+#: Whether the caller takes an old answer, and `(moment, refreshing, failure)` of each it was given. Unset, it takes none.
+_READER: ContextVar[tuple[bool, list] | None] = ContextVar("reader", default=None)
 
 
 class Unread(Exception):
@@ -106,18 +131,77 @@ def search(query: str, shape: str = QUERY, make=_pull, size: int = PAGE, who: st
             raise Unread("the forge's answer has no next page where it names one")
 
 
-def _kept(feature: str, asked: tuple, make):
-    """`make()`, or its answer to the same question of less than ten minutes ago."""
+def _answer(asked: tuple, make) -> _Answer:
     from sd_db import writes
 
-    held = _KEPT.get(feature)
-    if held and held[0] == asked and time.monotonic() - held[1] < KEEP_SECONDS:
-        return held[2]
-    _KEPT.pop(feature, None)
     moment = writes.now()
-    found = make()
-    _KEPT[feature] = (asked, time.monotonic(), found, moment)
-    return found
+    return _Answer(asked, make(), moment, time.monotonic())
+
+
+def _refresh(feature: str, held: _Answer, make) -> None:
+    """Ask again for an old answer. One that was dropped meanwhile, or replaced, stays so."""
+    try:
+        new = _answer(held.asked, make)
+    except Exception as error:  # noqa: BLE001 - the page shows it with the old answer, and a press or a job raises it
+        held.failure, held.failed = error, time.monotonic()
+        return
+    with _LOCK:
+        if _KEPT.get(feature) is held:
+            _KEPT[feature] = new
+
+
+def _renewed(feature: str, held: _Answer, make, last: bool) -> tuple[_Answer, bool]:
+    """The answer in place of an old one, and whether a refresh of it runs. A caller that takes the last answer gets it at
+    once when its call starts the refresh. Any other call waits for the refresh that runs, so the page's second read has the new one."""
+    with _LOCK:
+        now = _KEPT.get(feature)
+        if now is held and not (held.refresh and held.refresh.is_alive()) \
+                and not (last and held.failure and time.monotonic() - held.failed < RETRY_SECONDS):
+            held.failure = None
+            thread = threading.Thread(target=_refresh, args=(feature, held, make), name=f"team forge {feature}", daemon=True)
+            thread.start()
+            held.refresh = thread
+            if last:
+                return held, True
+    if held.refresh:
+        held.refresh.join()
+    now = _KEPT.get(feature)
+    if now and now is not held and now.asked == held.asked:
+        return now, False
+    if not last:
+        raise held.failure or Unread("the question changed while the forge was asked")
+    return held, False
+
+
+def _kept(feature: str, asked: tuple, make):
+    """`make()`, or its kept answer to the same question."""
+    last, given = _READER.get() or (False, [])
+    held, refreshing = _KEPT.get(feature), False
+    if not held or held.asked != asked:
+        _KEPT.pop(feature, None)
+        held = _KEPT[feature] = _answer(asked, make)
+    elif time.monotonic() - held.at >= KEEP_SECONDS:
+        held, refreshing = _renewed(feature, held, make, last)
+    given.append((held.moment, refreshing, held.failure))
+    return held.rows
+
+
+@contextmanager
+def answers(last: bool):
+    """The reads inside take the last answer, however old, when `last` is true. Yields what each one was given, for `said`."""
+    given: list[tuple[str, bool, Exception | None]] = []
+    token = _READER.set((last, given))
+    try:
+        yield given
+    finally:
+        _READER.reset(token)
+
+
+def said(given: list) -> dict:
+    """The oldest answer's moment as `read`, "" for none; whether a refresh runs; and why one failed, as `unread`."""
+    failure = next((each for _, _, each in given if each), None)
+    return {"read": min((moment for moment, _, _ in given), default=""), "refreshing": any(refreshing for _, refreshing, _ in given),
+            "unread": "" if failure is None else str(failure) if isinstance(failure, Unread) else type(failure).__name__}
 
 
 def read(feature: str, searches: dict, shape: str = QUERY, make=_pull) -> dict:
@@ -234,9 +318,3 @@ def _reviewers(node) -> dict:
 
 def reviewed(searches: dict) -> dict:
     return read("reviewed", searches, REVIEWERS, _reviewers)
-
-
-def read_at(feature: str) -> str:
-    """The moment the kept answer was asked for, "" for none."""
-    held = _KEPT.get(feature)
-    return held[3] if held and time.monotonic() - held[1] < KEEP_SECONDS else ""

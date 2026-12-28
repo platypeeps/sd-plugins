@@ -9,6 +9,7 @@ drafts, sends, posts or publishes: `bin/sd-team` tells the operator that somethi
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 from sd_dashboard.command_journal import Command, Settle
 from sd_dashboard.v2.pages import Api, Area, Page, Setting
@@ -19,11 +20,17 @@ from .lib import optin, recognition
 def _document(read):
     from .lib import forge_read, messages, press
 
+    job = "job" in read.parameters
     given = (read.parameters.get("item") or [""])[0]
     if given and not re.fullmatch(r"[1-9][0-9]{0,11}", given):
         return 400, {"error": "item is not an item's number"}
-    found = messages.build(read.connection, read.path.rsplit("/", 1)[1], int(given) if given else None, job="job" in read.parameters)
-    return {**found, "running": press.status()["state"] == "running", "read": forge_read.read_at(found["feature"]) or read.now}
+    with forge_read.answers(last=not job) as answers:
+        found = messages.build(read.connection, read.path.rsplit("/", 1)[1], int(given) if given else None, job=job)
+    said = forge_read.said(answers if found["state"] != "down" else [])
+    if said["unread"]:
+        at = datetime.fromisoformat(said["read"]).astimezone().strftime("%Y-%m-%d %H:%M %Z")
+        found.update(state="partial", reason=f"{found['reason']} The forge was not read again: {said['unread']}. This is its answer of {at}.".strip())
+    return {**found, "running": press.status()["state"] == "running", "read": said["read"] or read.now, "refreshing": said["refreshing"]}
 
 
 def _status(read):
