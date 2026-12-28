@@ -189,31 +189,34 @@ from `sd_dashboard`.
   Decide and Today stay the core's, and find each module in `mail/lib/`
   with `pack_module("sd_mail_*")`.
 
-- `team/`: the Team page, `/team` (sd:15871), one view per feature.
-  Each is off until `team.features` names it, and with that alone it
-  shows your own rows.
-  - `digest`: Waiting, what waits on you.
-  - `wall`: Wall, the items and pull requests worked on now, landing or
-    blocked, and on whom each one waits (sd:15870).
-  - `load`: Reviews, each review queue beside its person, and for your
-    own pull request who of the joined knows the changed paths best. The
-    page asks nobody for a review: you do, on GitHub.
-  - `decisions`: Decisions, every ruling of the areas with the question
-    it answered, past the 7 days of Decide (sd:15872).
-  - `wins`: Wins, what merged in the last 7 days, by whom (sd:15873).
-  - `badges`: Badges, the kinds each person earned last week: green at
-    the first try, a fix with its failing test, net lines deleted, and
-    with a team, a review answered within the hour. A kind is no count,
-    and people stand in login order. `hide=badges` on a roster line
-    leaves that person out.
-  - `quest`: Quest, one goal and its bar. `team.quest` names its items
-    and tickets, as `sd:12`, `github:owner/name#3` or `jira:KEY-4`. A
-    ticket this machine has no row for shows as not known.
-  - `recap`, `kudos`, `handoff`: what merged last week, the reviews of
-    your pull requests with no thanks yet, and a note for whoever takes
-    a work item next.
-  - `catalogue`: Catalogue, the plugins and skills of your registered
-    plugin repositories (sd:15874).
+- `team/`: the Team page, `/team` (sd:15871), three light views and four
+  small pages under them (sd:16162). Each part is off until
+  `team.features` names its feature, and with that alone it shows your
+  own work. No view shows an age, a count or a rank of a person.
+  - This week (`wins`, `quest`): a quilt with one patch for each change
+    that landed since Monday, 72 to a picture. Pick a patch to see the
+    change. A star stays in your browser. The band is the quest, one
+    goal: `team.quest` names its items and tickets, as `sd:12`,
+    `github:owner/name#3` or `jira:KEY-4`. A ticket this machine has no
+    row for shows as not known. `wall` adds the button that publishes
+    the team wall to Notion.
+  - Worth a word (`digest`, `load`, `wall`): three cards at most, only
+    where your open work meets another person's: a review or an answer
+    waits, or two open changes name one ticket or change one repository.
+    "Not today" hides a card until tomorrow, in your browser. Where
+    your change waits on a person, `digest` adds a Slack draft, on a
+    card for each of them: the reviews and mentions that ask for them,
+    with no age and nothing of their own work.
+  - Cheers (`kudos`, `badges`): one thanks at a time, in your own words,
+    and last week's badges as stickers: green at the first try, a fix
+    with its failing test, net lines deleted, and with a team, a review
+    answered within the hour. A press on one says who. `hide=badges` on
+    a roster line leaves that person out.
+  - Small links lead to Decisions (`decisions`), every ruling of the
+    areas past the 7 days of Decide (sd:15872); the Weekly recap
+    (`recap`); Write a handoff (`handoff`), for whoever takes a work
+    item next; and Skills and plugins (`catalogue`), those of your
+    registered plugin repositories (sd:15874).
   - A view shows the forge's last answer at once. Past ten minutes it
     says the answer's time and refreshes it in the background. A press
     and a job wait for the new answer. A restart forgets it.
@@ -228,7 +231,7 @@ from `sd_dashboard`.
     run each. `team.send` names the features whose press may send, and
     a handoff's comment on its GitHub ticket needs it. `team.channel`
     is the recap's Slack channel id.
-  - Kudos can give through the company's recognition service, Bonusly
+  - Cheers can give through the company's recognition service, Bonusly
     first (sd:15886). `team.values`, in Settings, holds one company
     value or goal a line: `tag=<hashtag> name=<words> means=<one line>
     for=<review, handoff> points=<number>`. A review or a finished
@@ -256,8 +259,10 @@ from `sd_dashboard`.
     first reads the comments on its page. Each becomes one question on
     Decide, with no author.
   - `sd-team digest` and `sd-team recap` are for a daily and a Monday
-    job: each tells you once that messages wait. No command and no job
-    drafts or sends.
+    job: each tells you once that messages wait. `digest` counts the
+    people whose card on Worth a word offers a message, and nothing
+    else: your own waiting items and open decisions are on Tasks and
+    Decide, a thanks on Cheers. No command and no job drafts or sends.
   - For one contributor, `sd config set team.features
     wins,recap,badges,quest` is the whole setup. The recap also holds
     the badges and the quest's bar when those two are on.

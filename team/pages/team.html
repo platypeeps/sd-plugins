@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- Team (sd:15871), at /team: a view per feature over one surface, each one document of /api/team/<view>. team.js draws them, and
-     its Draft and Send are the page's one write. -->
+<!-- Team (sd:15871), at /team: three views, This week, Worth a word and Cheers (sd:16162), and four small pages under them, each one
+     document of /api/team/<view>. team.js draws them, and its Draft, Send, Publish and Give are the page's one write. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -20,9 +20,11 @@
     <h1>Team</h1>
     <p id="sub">Reading…</p>
   </div></header>
-  <div class="toolbar" id="toolbar" data-shift><div id="viewswitch"></div></div>
+  <nav class="views" id="tabs" aria-label="Team views"><a href="#view=week">This week</a><a href="#view=word">Worth a word</a><a href="#view=cheers">Cheers</a></nav>
   <div id="state" hidden></div>
+  <div id="page"></div>
 
+  <div class="toolbar" id="toolbar" data-shift data-views="decisions recap handoff catalogue" hidden><div id="viewswitch"></div></div>
   <form class="pick" id="pick" hidden>
     <label for="item">Item number</label>
     <input class="cap-in" id="item" inputmode="numeric" autocomplete="off" pattern="[1-9][0-9]*" required>
@@ -30,21 +32,21 @@
   </form>
   <section id="mine" aria-labelledby="mine-h" hidden>
     <div class="sec-head"><h2 id="mine-h"></h2><p class="tally" id="mine-tally"></p></div>
-    <progress id="bar" aria-labelledby="mine-tally" hidden></progress>
     <table class="ledger" aria-labelledby="mine-h" data-toolbar="toolbar">
       <thead><tr id="cols"></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </section>
   <section id="out" aria-labelledby="out-h" hidden>
-    <div class="sec-head"><h2 id="out-h">Messages</h2><p class="tally" id="out-tally"></p></div>
+    <div class="sec-head"><h2 id="out-h" tabindex="-1">Messages</h2><p class="tally" id="out-tally"></p></div>
     <div id="ticket"></div>
     <div id="edit" hidden><label for="text">Handoff text</label><textarea class="cap-in" id="text" rows="12" maxlength="4000"></textarea></div>
-    <div id="giving"></div>
     <ul class="msgs" id="msgs"></ul>
     <div class="acts" id="acts"></div>
   </section>
   <p class="status" id="said" role="status"></p>
+  <div id="stickers"></div>
+  <nav class="more" aria-label="More for the team"><a href="#view=decisions">Decisions</a><a href="#view=recap">Weekly recap</a><a href="#view=handoff">Write a handoff</a><a href="#view=catalogue">Skills and plugins</a></nav>
 </main></div>
 <script src="/ui/sections.js"></script>
 <script src="/ui/read.js"></script>

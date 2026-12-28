@@ -16,18 +16,31 @@ DAY = "2026-09-09"
 
 
 class TheTexts(TeamCase):
-    def test_the_digest_says_what_waits_on_each_person_and_since_when(self):
+    def test_the_digest_asks_each_person_for_a_look(self):
         self.team()
         self.gh.rows = lambda query: ([pull(7, "Fix <it>", createdAt="2026-09-03T18:00:00Z")] if f"user-review-requested:{ANA}" in query
-                                      else [pull(8, "Mine", reviewDecision="CHANGES_REQUESTED")] if "author:@me" in query and "mentions" not in query else [])
+                                      else [pull(8, "Mine")] if "@me" in query else [])
         found = self.view("digest")
-        self.assertEqual([(row["what"], row["why"].split(",")[0]) for row in found["rows"]], [("Mine (example/app#8)", "changes requested")])
+        # What waits on the operator is on Tasks and Decide: it is not read here.
+        self.assertEqual((found["rows"], [query for query in self.gh.searches if "@me" in query]), ([], []))
         ana, bo, _ = found["entries"]
-        self.assertEqual(ana["text"], f"Waiting on you, {DAY}:\n- Fix ‹it› (example/app#7): review requested of you, open since 2026-09-03\n"
+        self.assertEqual(ana["text"], "When you have a moment, these could use your eyes:\n- Fix ‹it› (example/app#7)\n"
                                       "  https://github.com/example/app/pull/7")
         self.assertEqual((ana["state"], ana["to"], ana["mark"]), ("open", "U00000001", f"team:digest:{ANA}:{DAY}"))
         self.assertEqual((bo["state"], bo["text"], bo["why"]), ("none", "", "nothing waits on them"))
         self.assertTrue(all(" user:example" in query for query in self.gh.searches))
+
+    def test_a_text_for_another_person_checks_on_nothing(self):
+        """sd:16162: no age, no late label, and nothing of their own work that waits on others."""
+        self.team()
+        old = {"createdAt": "2026-08-02T12:00:00Z", "reviewDecision": "CHANGES_REQUESTED", "mergeable": "CONFLICTING"}
+        self.gh.rows = lambda query: ([pull(1, "Asked", **old)] if f"user-review-requested:{ANA}" in query else [pull(2, "Named", **old)] if f"mentions:{ANA}" in query
+                                      else [pull(3, "Their own", **old)] if f" author:{ANA}" in query or f" author:{BO}" in query else [])
+        ana, bo, _ = self.view("digest")["entries"]
+        self.assertEqual(re.findall(r"^- (.+)$", ana["text"], re.M), ["Asked (example/app#1)", "Named (example/app#2)"])
+        self.assertNotRegex(ana["text"], r"\d{4}-\d\d|since|24 h|wait|requested|conflict|checks")
+        self.assertEqual((bo["state"], bo["text"], bo["why"]), ("none", "", "nothing waits on them"))
+        self.assertEqual([query for query in self.gh.searches if f" author:{ANA}" in query or f" author:{BO}" in query], [])
 
     def test_the_recap_lists_the_last_whole_week_once_and_names_the_joined_alone(self):
         self.team(roster=ROSTER.splitlines()[0])

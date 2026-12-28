@@ -13,10 +13,11 @@ from unittest import mock
 from tests.team_support import ALL, ANA, BO, CY, ROSTER, SLUG, TeamCase, forge_read, login_of, messages, optin, pull
 from tests.test_pages import ROOT
 
-from sd_db import create_item, upsert_repo
+from sd_db import upsert_repo
 from sd_db.testing import patience
 
-VIEWS = tuple(ALL.split(","))
+#: The features with a document of their own: the others feed a view (tests/test_team_views.py).
+VIEWS = ("digest", "recap", "handoff", "kudos", "decisions", "wall", "catalogue")
 
 
 class TheGate(TeamCase):
@@ -32,13 +33,13 @@ class TheGate(TeamCase):
         self.team()
         self.set("team.areas", None)
         self.gh.rows = lambda query: [pull(1, "Mine", "someone/else")]
-        for view in ("digest", "recap", "kudos", "wall", "load", "wins", "badges"):
+        for view in ("digest", "recap", "kudos", "wall"):
             found = self.view(view)
             self.assertEqual((found["state"], found["entries"]), ("unset", []))
             self.assertIn("team.areas", found["reason"])
         self.assertEqual({login_of(query) for query in self.gh.searches}, {"@me"})
         self.assertFalse([query for query in self.gh.searches if "user:" in query or "repo:" in query])
-        self.assertEqual(self.view("digest")["rows"][0]["what"], "Mine (someone/else#1)")
+        self.assertEqual(self.view("wall")["rows"][0]["what"], "Mine (someone/else#1)")
 
     def test_a_person_without_the_feature_is_absent_from_its_view(self):
         self.team(roster=f"login={ANA} features=recap agreed=2026-09-01 how=yes slack=U00000001")
@@ -54,11 +55,30 @@ class TheGate(TeamCase):
         self.assertNotIn(ANA, json.dumps(self.view("digest")))
         self.assertNotIn(ANA, repr(forge_read._KEPT))
 
+    def test_the_last_person_who_leaves_is_gone_from_memory_in_every_view(self):
+        hers = pull(1, "Hers", mergedAt="2026-09-08T12:00:00Z")
+        hers["reviews"] = {"totalCount": 1, "nodes": [{"author": {"__typename": "User", "login": ANA}}]}
+        for left, key, value in (("no line", "team.roster", ""), ("no roster that reads", "team.roster", "login=nobody"), ("no area", "team.areas", "")):
+            for view in ("digest", "kudos", "recap", "wall", "week", "cheers", "word"):
+                with self.subTest(left=left, view=view):
+                    self.team(roster=ROSTER.splitlines()[0])
+                    forge_read._KEPT.clear()
+                    self.gh.rows = lambda query: [hers]
+                    self.view(view)
+                    self.assertIn(ANA, repr(forge_read._KEPT))
+                    self.set(key, value)
+                    self.gh.rows = lambda query: []
+                    self.assertNotIn(ANA, json.dumps(self.view(view)))
+                    # Left out: who reviewed the operator's own changes, on the roster or not, and the badges a recap read, which Cheers reads again.
+                    out = {"kudos": "reviewed", "cheers": "reviewed", "recap": "badges"}.get(view) if left == "no line" or view == "recap" else None
+                    self.assertNotIn(ANA, repr({name: held for name, held in forge_read._KEPT.items() if name != out}))
+
     def test_an_unreadable_roster_is_everybody_else_out(self):
         self.team(roster=ROSTER + "\nlogin=dee-example features=digest")
         found = self.view("digest")
         self.assertEqual((found["state"], found["entries"]), ("partial", []))
         self.assertIn("line 4", found["reason"])
+        self.view("wall")
         self.assertEqual({login_of(query) for query in self.gh.searches}, {"@me"})
         self.assertEqual(optin.repositories(self.connection, "digest"), frozenset())
 
@@ -90,14 +110,11 @@ class TheGate(TeamCase):
     def test_a_row_of_an_area_off_the_list_or_unknown_never_leaves(self):
         self.team()
         self.gh.rows = lambda query: [pull(1, "Team work", "Example/app"), pull(2, "Private work", "example/site"), pull(3, "Unknown work", "example/other")]
-        for item, repo in ((create_item(self.connection, kind="task", title="Private item", repo="/repos/own/site"), "private"),
-                           (create_item(self.connection, kind="task", title="Team item", repo="/repos/team/app"), "team")):
-            self.ask(item, f"A {repo} question?")
-        found = json.dumps(self.view("digest"))
-        self.assertIn("Team work", found)
-        self.assertIn("A team question?", found)
-        for private in ("Private", "private", "Unknown"):
-            self.assertNotIn(private, found)
+        for view in ("digest", "wall"):  # an item of another area: tests/test_team_work.py
+            found = json.dumps(self.view(view))
+            self.assertIn("Team work", found)
+            for private in ("Private", "private", "Unknown"):
+                self.assertNotIn(private, found)
 
     def test_a_repository_with_one_checkout_outside_the_areas_is_not_the_teams(self):
         self.team()
@@ -121,7 +138,7 @@ class TheForgeRead(TeamCase):
                              ("cut", answer(issueCount=1001)), ("short", answer(issueCount=2)),
                              ("no cursor", answer(pageInfo={"hasNextPage": True, "endCursor": None})),
                              ("errors", SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"errors": [{}], "data": {"search": whole}})))):
-            for view in ("digest", "recap", "kudos", "wall", "load", "wins", "badges"):
+            for view in ("digest", "recap", "kudos", "wall"):
                 with self.subTest(name=name, view=view):
                     self.gh.broken = broken
                     found = self.view(view)
@@ -167,7 +184,7 @@ class TheForgeRead(TeamCase):
     def test_an_old_answer_shows_at_once_and_one_refresh_replaces_it(self):
         self.team()
         self.gh.rows = lambda query: [pull(1, "Old")]
-        for view in ("wall", "digest", "badges"):
+        for view in ("wall", "digest", "recap"):
             with self.subTest(view=view):
                 first = self.view(view)
                 self.assertFalse(first["refreshing"])
@@ -215,7 +232,7 @@ class TheForgeRead(TeamCase):
         self.assertIn("HTTP 502", json.dumps(answer))
         self.assertEqual(self.view("digest?job=1")["state"], "down")
         self.gh.broken, self.gh.rows = None, lambda query: [pull(1, "New")]
-        self.assertIn("New", json.dumps(self.view("digest?job=1")["rows"]))
+        self.assertIn("New", json.dumps(self.view("digest?job=1")["entries"]))
         self.assertEqual(self.push(shown, [ANA])[0], 409)
         self.assertEqual((self.claude.runs, self.marks()), ([], {}))
 

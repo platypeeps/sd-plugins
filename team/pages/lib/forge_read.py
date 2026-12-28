@@ -26,8 +26,6 @@ TIMEOUT = 30
 PAGE = 25
 #: The forge gives at most this many results of one search: more is a cut read.
 MOST = 1000
-#: The most pull requests one suggestion read takes, and the paths of each.
-PULLS, PATHS = 10, 10
 QUERY = """query($q: String!, $n: Int!, $after: String) { search(query: $q, type: ISSUE, first: $n, after: $after) {
   issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { url number title
     repository { nameWithOwner } reviewDecision mergeable mergeStateStatus isDraft createdAt mergedAt
@@ -205,7 +203,12 @@ def said(given: list) -> dict:
 
 
 def read(feature: str, searches: dict, shape: str = QUERY, make=_pull) -> dict:
-    """`{name: rows}` for `searches`, `{name: query}`; `Unread` when any one has no whole answer."""
+    """`{name: rows}` for `searches`, `{name: query}`; `Unread` when any one has no whole answer. With no search the forge is
+    not asked, and the last answer is dropped: the last person of it may have left the roster."""
+    if not searches:
+        _KEPT.pop(feature, None)
+        return {}
+
     def found():
         with ThreadPoolExecutor(max_workers=4) as pool:
             return dict(zip(searches, pool.map(lambda query: search(query, shape, make), searches.values())))
@@ -257,48 +260,6 @@ def deeds(own: dict, reviewed: dict) -> tuple[dict, dict]:
             return (dict(zip(own, pool.map(lambda login: search(own[login], OWN, _own), own))), dict(zip(reviewed, pool.map(reviews, reviewed))))
 
     return _kept("badges", (tuple(own.items()), tuple(reviewed.items())), make)
-
-
-def knows(pulls: list[dict], logins: list[str]) -> dict[str, str]:
-    """`{url: login}`: which of `logins` wrote the most commits on the paths each pull request changes, "" for none of
-    them. The counts stay here: no view shows a figure about a person."""
-    # shortcut: the first PULLS pull requests and PATHS paths of each, page through them when a suggestion misleads.
-    pulls = pulls[:PULLS]
-    return _kept("knows", (tuple(pull["url"] for pull in pulls), tuple(logins)), lambda: _knows(pulls, logins))
-
-
-def _knows(pulls: list[dict], logins: list[str]) -> dict[str, str]:
-    def text(value: str) -> str:
-        return json.dumps(value, ensure_ascii=False)
-
-    def repository(at: int, inside: str) -> str:
-        owner, _, title = pulls[at]["repository"]["nameWithOwner"].partition("/")
-        return f"p{at}: repository(owner: {text(owner)}, name: {text(title)}) {{ {inside} }}"
-
-    data = _ask("-f", "query=query { " + " ".join(
-        [f"u{n}: user(login: {text(login)}) {{ id }}" for n, login in enumerate(logins)]
-        + [repository(at, f"pullRequest(number: {pull['number']}) {{ files(first: {PATHS}) {{ nodes {{ path }} }} }}")
-           for at, pull in enumerate(pulls)]) + " }")
-    try:
-        ids = [data[f"u{n}"]["id"] for n in range(len(logins))]
-        paths = [[node["path"] for node in data[f"p{at}"]["pullRequest"]["files"]["nodes"]] for at in range(len(pulls))]
-        if not all(isinstance(each, str) for each in [*ids, *(path for some in paths for path in some)]):
-            raise TypeError("a path or an id is no text")
-        if not any(paths):
-            return {}
-        data = _ask("-f", "query=query { " + " ".join(
-            repository(at, "defaultBranchRef { target { ... on Commit { " + " ".join(
-                f"u{n}_{each}: history(path: {text(path)}, author: {{id: {text(ids[n])}}}) {{ totalCount }}"
-                for n in range(len(ids)) for each, path in enumerate(some)) + " } } }")
-            for at, some in enumerate(paths) if some) + " }")
-        found = {}
-        for at, some in enumerate(paths):
-            tip = data[f"p{at}"]["defaultBranchRef"]["target"] if some else {}
-            counts = [sum(tip[f"u{n}_{each}"]["totalCount"] for each in range(len(some))) for n in range(len(ids))]
-            found[pulls[at]["url"]] = logins[counts.index(max(counts))] if max(counts) else ""
-        return found
-    except (KeyError, TypeError):
-        raise Unread("the forge's answer lacks a field") from None
 
 
 def _reviewers(node) -> dict:

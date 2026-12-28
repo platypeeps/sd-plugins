@@ -7,7 +7,6 @@ and no service set, the view is the plain thanks it was. A review by a person wi
 
 from __future__ import annotations
 
-import calendar
 import json
 from datetime import datetime, timedelta
 
@@ -74,13 +73,13 @@ def destination(connection, ident: str) -> str:
     return (value and optin.channel(connection) or who["slack"]) if who else ""
 
 
-def _entry(connection, deed, value, who, texts, way: str, amounts: list[int] | None, channel: str) -> dict:
-    """One suggestion. `way` is `give`, or `draft` for a Slack draft to the channel, else to the person. `amounts` is None unasked."""
+def _entry(connection, deed, value, who, texts, way: str, amounts: list[int], channel: str) -> dict:
+    """One suggestion. `way` is `give`, or `draft` for a Slack draft to the channel, else to the person."""
     give, points, missing, to = None, 0, "", channel or who["slack"]
     if way == "give":
-        give, points = terms(connection, deed["id"]), value["points"] or min(amounts or (), default=0)
+        give, points = terms(connection, deed["id"]), value["points"] or min(amounts, default=0)
         to = f"{give['service']}:{who['recognition']}"
-        missing = ("their roster line has no recognition name" if not who["recognition"] else "" if amounts is None else "no amount is set and the service names none" if not points
+        missing = ("their roster line has no recognition name" if not who["recognition"] else "no amount is set and the service names none" if not points
                    else f"the service does not allow {points} points" if amounts and points not in amounts else "")
     elif not to:
         missing = "team.channel is not set and their roster line has no slack id"
@@ -96,7 +95,7 @@ def _nameless(now, people, slugs) -> list[dict]:
     asked = {str(at): f"is:pr is:merged author:@me -review:none merged:>={since.date().isoformat()}"
              + "".join(f" repo:{each}" for each in sorted(slugs)[at:at + 20]) for at in range(0, len(slugs), 20)}
     joined, found = {who["login"] for who in people[1:]}, {}
-    for pull in (pull for rows in forge_read.reviewed(asked).values() for pull in rows) if asked else ():
+    for pull in (pull for rows in forge_read.reviewed(asked).values() for pull in rows):
         if messages.slug(pull).lower() in slugs and _moment(pull["mergedAt"]) > since and pull["reviewers"] - joined:
             found[pull["url"]] = {"what": f"A review of your pull {messages.slug(pull)}#{pull['number']} has no thanks yet", "url": pull["url"],
                                   "since": messages.day(pull["mergedAt"]), "why": ""}
@@ -115,13 +114,11 @@ def _giving(connection, now, known: list[dict], left: int | None) -> dict:
         if at and (at.astimezone().year, at.astimezone().month) == (now.year, now.month):
             each = by.setdefault(was["tag"], {"value": names.get(was["tag"], was["tag"]), "gives": 0, "points": 0})
             each["gives"], each["points"] = each["gives"] + 1, each["points"] + was["points"]
-    return {"month": f"{now.year}-{now.month:02d}", "by": sorted(by.values(), key=lambda each: each["value"]), "left": left,
-            "days": calendar.monthrange(now.year, now.month)[1] - now.day}
+    return {"by": sorted(by.values(), key=lambda each: each["value"]), "left": left}
 
 
-def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict:
-    """The view's part of the document. `texts` holds the operator's own sentences by entry id; an empty one is the built one.
-    A `job` counts what waits alone: it reads no token and asks no service."""
+def build(connection, now, people, slugs, alone, texts: dict) -> dict:
+    """The view's part of the document. `texts` holds the operator's own sentences by entry id; an empty one is the built one."""
     known, wrong = recognition.values_set(connection)
     try:
         service, bad = recognition.service(connection), ""
@@ -131,13 +128,16 @@ def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict
         return {"state": "partial", "reason": f"Nothing is suggested: {wrong or bad}."}
     # Without a service a thanks is a draft, whatever team.send holds: the operator reads it in Slack before it goes.
     out = {**messages._kudos(connection, now, people, slugs, alone), "send": False}
+    out["rows"] = _nameless(now, people, slugs)
     if alone or not slugs:
         return out
-    out["rows"] = _nameless(now, people, slugs)
     hint = next((value["name"] for value in known if "review" in value["for"]), "")
     for row in out["rows"]:
         row["why"] = f"fits {hint}" if hint else ""
     if not known and not service:
+        for entry in out["entries"]:
+            if entry["state"] in messages.OPEN:
+                entry["text"] = recognition.sentence(texts.get(entry["id"]) or "", False) or entry["text"]
         return out
     if not known:
         return {**out, "entries": [], "state": "unset", "reason": "No value is set, so nothing is suggested: write your company's values in team.values on Settings."}
@@ -148,8 +148,6 @@ def build(connection, now, people, slugs, alone, texts: dict, job: bool) -> dict
     if service and people[1:]:
         if not optin.sends(connection, "kudos"):
             notes.append("team.send does not hold kudos, so a press saves a Slack draft and gives nothing")
-        elif job:
-            way, amounts = "give", None
         elif why := recognition.token(service)[1]:
             notes.append(f"{why}. A press saves a Slack draft and gives nothing")
         else:

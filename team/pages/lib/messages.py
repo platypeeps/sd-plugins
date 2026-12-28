@@ -121,6 +121,15 @@ def _whose(connection, feature: str) -> tuple[list[dict], frozenset, bool]:
     return optin.people(connection, feature), slugs, alone
 
 
+def reach(connection, slugs, alone) -> dict:
+    """The `state` and `reason` of a read of `slugs`, before anything is read: whose work it can hold."""
+    if unread := optin.roster(connection)[1] if optin.areas(connection) else "":
+        return {"state": "partial", "reason": f"You see your own rows alone: {unread}."}
+    if alone:
+        return {"state": "unset", "reason": NEEDS_AREAS}
+    return {"state": "read", "reason": ""} if slugs else {"state": "unset", "reason": "No registered repository is in the areas team.areas names, so none is read."}
+
+
 def scope(slugs) -> str:
     return "".join(f" user:{owner}" for owner in sorted({each.split("/")[0] for each in slugs}))
 
@@ -131,37 +140,29 @@ def parts(slugs) -> list[str]:
 
 
 def _digest(connection, now, people, slugs, alone) -> dict:
-    from sd_dashboard import decisions
-    from sd_db import pr_attention, reads
+    from sd_db import pr_attention
 
+    # A text asks for a look and checks on nothing: what they wrote themselves is not read (sd:16162).
     asked = {(who["login"], why): query.replace("@me", who["login"]) + scope(slugs)
-             for who in people for why, query in pr_attention.SEARCHES}
+             for who in people[1:] for why, query in pr_attention.SEARCHES if why != "author"}
     # With a team area set and no repository in one, a search would be narrowed to nothing: it is not made.
-    found = forge_read.read("digest", asked) if alone or slugs else {}
-    lists: dict[str, list] = {who["login"]: [] for who in people}
-    for who in people:
-        seen = set()
-        for why, _ in pr_attention.SEARCHES:
-            for pull in found.get((who["login"], why), ()):
-                # shortcut: a red optional check counts as failing, read `_optional_red` too when that misleads.
-                states = pr_attention.states(pull, why, now=now)
-                if states and pull["url"] not in seen and (alone or slug(pull).lower() in slugs):
-                    seen.add(pull["url"])
-                    lists[who["login"]].append({"what": name(pull), "url": pull["url"], "since": day(pull["createdAt"]),
-                                                "why": ", ".join(pr_attention.LABELS[state] for state in states)})
-        lists[who["login"]].sort(key=lambda row: (row["since"], row["url"]))
-    owns = optin.placed(connection)
-    questions = [{"what": line(row["question"]), "url": "/decide#view=decisions", "since": day(row["asked"]), "why": "your ruling"}
-                 for row in decisions.document(connection)["decisions"]
-                 if alone or owns(item=reads.item_by_id(connection, row["item"]))]
+    found = forge_read.read("digest", asked if slugs else {})
     period = now.date().isoformat()
     entries = []
     for who in people[1:]:
-        rows = [f"- {row['what']}: {row['why']}, open since {row['since']}\n  {row['url']}" for row in lists[who["login"]]]
+        pulls = {pull["url"]: pull for why, _ in pr_attention.SEARCHES for pull in found.get((who["login"], why), ())
+                 # shortcut: a red optional check counts as failing, read `_optional_red` too when that misleads.
+                 if pr_attention.states(pull, why, now=now) and slug(pull).lower() in slugs}
+        rows = [f"- {name(pull)}\n  {pull['url']}" for pull in sorted(pulls.values(), key=lambda pull: (day(pull["createdAt"]), pull["url"]))]
         entries.append(_entry(connection, who["login"], f"team:digest:{who['login']}:{period}", who["slack"],
-                              capped(f"Waiting on you, {period}:", rows) if rows else "",
+                              capped("When you have a moment, these could use your eyes:", rows) if rows else "",
                               "nothing waits on them" if not rows else "" if who["slack"] else "their roster line has no slack id"))
-    return {"period": period, "rows": lists.get(optin.ME, []) + questions, "entries": entries}
+    return {"period": period, "entries": entries}
+
+
+def digest_open(connection, who: dict, now: datetime) -> bool:
+    """Whether today's digest to this person may still be drafted."""
+    return _entry(connection, who["login"], f"team:digest:{who['login']}:{now.date().isoformat()}", who["slack"], "")["state"] in OPEN
 
 
 def week(now: datetime) -> tuple[str, datetime, datetime]:
@@ -172,40 +173,45 @@ def week(now: datetime) -> tuple[str, datetime, datetime]:
     return f"{year}-W{number:02d}", start, end
 
 
-def landed(feature: str, merged: str, people, slugs, alone, more: dict | None = None) -> tuple[list[dict], dict]:
-    """What the search `merged` finds in the team's repositories, the oldest first, each once with whose it is; and all that
-    was found, with the searches of `more`."""
+def landed(feature: str, merged: str, people, slugs, alone, more: dict | None = None) -> tuple[list[dict], dict, dict]:
+    """The pull requests the search `merged` finds in the team's repositories, the oldest first and each once; `{url: name}`
+    of those a person here wrote; and all that was found, with the searches of `more`."""
     asked = {who["login"]: f"{merged} author:{who['login']}{scope(slugs)}" for who in people}
     asked.update({f"all {at}": merged + inside for at, inside in enumerate(parts(slugs))}, **(more or {}))
-    found = forge_read.read(feature, asked) if alone or slugs else {}
+    found = forge_read.read(feature, asked if alone or slugs else {})
     # A search by a repository's old name answers with the one that has it now, which may be nobody's on the team.
     found = {key: [pull for pull in each if alone or slug(pull).lower() in slugs] for key, each in found.items()}
     by = {pull["url"]: "me" if who["login"] == optin.ME else who["login"] for who in reversed(people) for pull in found.get(who["login"], ())}
     pulls = {pull["url"]: pull for key, rows in found.items() if key == optin.ME and alone or key.startswith("all ")
              for pull in rows if pull["mergedAt"]}
-    return [{"what": name(pull), "url": pull["url"], "since": day(pull["mergedAt"]), "why": f"by {by.get(pull['url'], 'a teammate')}"}
-            for pull in sorted(pulls.values(), key=lambda pull: (pull["mergedAt"], pull["url"]))], found
+    return sorted(pulls.values(), key=lambda pull: (pull["mergedAt"], pull["url"])), by, found
 
 
 def _recap(connection, now, people, slugs, alone) -> dict:
     from . import engage
 
     period, start, end = week(now)
-    rows, found = landed("recap", f"is:pr is:merged merged:{start.isoformat()}..{(end - timedelta(seconds=1)).isoformat()}", people, slugs, alone,
+    pulls, by, found = landed("recap", f"is:pr is:merged merged:{start.isoformat()}..{(end - timedelta(seconds=1)).isoformat()}", people, slugs, alone,
                          {f"waits {at}": f"is:pr is:open draft:false review:required{inside}" for at, inside in enumerate(parts(slugs))})
+    rows = [{"what": name(pull), "url": pull["url"], "since": day(pull["mergedAt"]), "why": f"by {by.get(pull['url'], 'a teammate')}"} for pull in pulls]
     waits = min((pull for key, each in found.items() if key.startswith("waits ") for pull in each),
                 key=lambda pull: (pull["createdAt"], pull["url"]), default=None)
-    entries = []
+    entries, unread = [], {}
     if not alone:
+        try:
+            said = engage.recap(connection, now, people)
+        except forge_read.Unread as problem:
+            # What merged was read, so it stands. No text is built from a part.
+            said, unread = [], {"state": "partial", "reason": f"The badges were not read: {problem}. So the message is not built."}
         to, last = optin.channel(connection), (end - timedelta(days=1)).date().isoformat()
         head = f"Week {period}, {start.date().isoformat()} to {last}: {len(rows)} pull request{'' if len(rows) == 1 else 's'} merged."
         if waits:
             head += f"\nThe oldest open review: {name(waits)}, open since {day(waits['createdAt'])}\n  {waits['url']}"
-        head = "\n".join([head, *engage.recap(connection, now, people)])
+        head = "\n".join([head, *said])
         entries = [_entry(connection, "channel", f"team:recap:channel:{period}", to,
-                          capped(head, [f"- {row['what']} {row['why']}\n  {row['url']}" for row in rows]) if rows or waits else "",
-                          "nothing merged and no review waits" if not (rows or waits) else "" if to else "team.channel is not set")]
-    return {"period": period, "rows": rows, "entries": entries}
+                          capped(head, [f"- {row['what']} {row['why']}\n  {row['url']}" for row in rows]) if (rows or waits) and not unread else "",
+                          "the badges were not read" if unread else "nothing merged and no review waits" if not (rows or waits) else "" if to else "team.channel is not set")]
+    return {"period": period, "rows": rows, "entries": entries, **unread}
 
 
 def _kudos(connection, now, people, slugs, alone) -> dict:
@@ -213,7 +219,7 @@ def _kudos(connection, now, people, slugs, alone) -> dict:
     since = start.date()  # the forge searches by day, so the first day's early merges are dropped below
     asked = {who["login"]: f"is:pr is:merged author:@me reviewed-by:{who['login']} merged:>={since.isoformat()}{scope(slugs)}"
              for who in people[1:]}
-    found = forge_read.read("kudos", asked) if asked and slugs else {}
+    found = forge_read.read("kudos", asked if slugs else {})
     entries = []
     for who in people[1:]:
         for _, pull in sorted({pull["url"]: pull for pull in found.get(who["login"], ())}.items()):
@@ -274,8 +280,8 @@ def key(document: dict) -> str:
     return hashlib.sha256(json.dumps(held, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def build(connection, feature: str, item: int | None = None, texts: dict | None = None, job: bool = False) -> dict:
-    """One feature's document, with the operator's own `texts` for a kudos by entry id. A `job` asks no recognition service. `state` is `off`, `down` for a read that failed, `unset` and `partial` with `reason`, or `read`."""
+def build(connection, feature: str, item: int | None = None, texts: dict | None = None) -> dict:
+    """One feature's document, with the operator's own `texts` for a kudos by entry id. `state` is `off`, `down` for a read that failed, `unset` and `partial` with `reason`, or `read`."""
     out = {"feature": feature, "state": "off", "reason": f"{feature} is off. Turn it on: add it to team.features.",
            "period": "", "rows": [], "entries": [], "send": False, "key": ""}
     if not optin.on(connection, feature):
@@ -288,24 +294,18 @@ def build(connection, feature: str, item: int | None = None, texts: dict | None 
 
     now = _now()
     people, slugs, alone = _whose(connection, feature)
-    unread = optin.roster(connection)[1] if optin.areas(connection) else ""
-    out.update(state="read", reason="", send=optin.sends(connection, feature))
-    if unread:
-        out.update(state="partial", reason=f"You see your own rows alone: {unread}.")
-    elif alone:
-        out.update(state="unset", reason="A thanks needs a second person. Set team.areas, and give them a roster line with kudos."
-                   if feature == "kudos" else NEEDS_AREAS)
-    elif not slugs:
-        out.update(state="unset", reason="No registered repository is in the areas team.areas names, so none is read.")
+    out.update(send=optin.sends(connection, feature), **reach(connection, slugs, alone))
+    if feature == "kudos" and out["reason"] == NEEDS_AREAS:
+        out["reason"] = "A thanks needs a second person. Set team.areas, and give them a roster line with kudos."
     try:
         if feature == "kudos":
             from . import kudos
 
-            out.update(kudos.build(connection, now, people, slugs, alone, texts or {}, job))
+            out.update(kudos.build(connection, now, people, slugs, alone, texts or {}))
         elif feature == "handoff":
             out.update(_handoff(connection, now, people, slugs, alone, item))
         else:
-            out.update({"digest": _digest, "recap": _recap, "wall": work.wall, "load": work.load,
+            out.update({"digest": _digest, "recap": _recap, "wall": work.wall,
                         "decisions": rulings.decisions, "wins": engage.wins, "badges": engage.badges, "quest": engage.quest}[feature](connection, now, people, slugs, alone))
     except forge_read.Unread as problem:
         return {**out, "state": "down", "reason": f"The forge was not read: {problem}. What waits is not known."}
