@@ -557,6 +557,14 @@ class WithNoService(RecognitionCase):
 
 
 class MyGiving(RecognitionCase):
-    def test_what_is_left_to_give_is_the_one_figure(self):
+    def test_my_giving_holds_no_login_and_no_figure_about_another(self):
+        item = self.handed()
+        with mock.patch.object(press._module(), "_utc", lambda: NOW):
+            self.push(self.view("kudos"), [REVIEW, f"{BO}:{SLUG}#5", f"{ANA}:handoff:{item}"], mode="send")
+        writes.record_state(self.connection, "watermark", key="team:kudos:cy-example:old", body={"state": "given", "at": "2026-08-31T00:00:00+00:00", "tag": "quality", "points": 50})
+        writes.record_state(self.connection, "watermark", key="team:kudos:cy-example:sent", body={"state": "sent", "at": NOW.isoformat()})
+        self.connection.commit()
         self.allowed(75.0)
-        self.assertEqual(self.view("kudos")["giving"], {"left": 75})
+        giving = self.view("kudos")["giving"]
+        self.assertEqual(giving, {"by": [{"value": "Quality first", "gives": 2, "points": 20}, {"value": "Together", "gives": 1, "points": 5}],
+                                  "left": 75})

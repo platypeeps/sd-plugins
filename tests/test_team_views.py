@@ -283,6 +283,13 @@ class TheViews(ScriptCase):
             self.assertIn(said, out["R"]["page"])
         self.assertNotIn("A new picture starts", out["R"]["page"])
 
+    def test_the_quilt_leads_to_a_card_until_it_is_put_aside(self):
+        answers = "if (path === '/api/team/word') return [200, " + json.dumps(word(card(1))) + "];"
+        out = self.run_page("await view('week'); await flush(); R.page = ELS.page.html; STORE['sd.team.aside'] = JSON.stringify({ 'review:1': new Date().toDateString() }); await view('week'); R.later = ELS.page.html;",
+                            week(word=True), answers)
+        self.assertEqual(["#view=word" in out["R"][key] for key in ("page", "later")], [True, False])
+        self.assertEqual(out["gets"].count("/api/team/word"), 1)
+
     def test_the_quest_is_the_band_under_the_quilt(self):
         parts = [{"what": "One", "url": "", "state": "done"}, {"what": "Two <b>", "url": "/items/2", "state": "open"}, {"what": "Three", "url": "", "state": "unknown"}]
         page = self.run_page("await view('week'); R.page = ELS.page.html;", week(quest={"parts": parts, "reason": ""}))["R"]["page"]
@@ -311,7 +318,7 @@ class TheViews(ScriptCase):
         self.assertEqual(out["posts"], [])
 
     def test_no_card_is_a_clear_road_only_when_all_was_read(self):
-        for doc, said in ((word(), "Clear road"), (word(alone=True, state="unset"), "No teammate is on this page yet"), (word(state="partial", reason="line 4"), "line 4"),
+        for doc, said in ((word(), "Clear road"), (word(alone=True, state="unset"), "No teammate is on this page yet"), (word(state="partial", reason="line 4"), "A card may be missing here"),
                           (word(state="down", reason="HTTP 502"), "HTTP 502")):
             page = self.run_page("await view('word'); R.page = ELS.page.html;", doc)["R"]["page"]
             self.assertIn(said, page)

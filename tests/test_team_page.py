@@ -34,7 +34,7 @@ def document(entries=(), **over):
 
 def cheers(*entries, **over):
     """Cheers with these thanks: `over` goes into the thanks, the kudos document a press takes."""
-    return {**document(), "stickers": None, "thanks": document(entries, **{"feature": "kudos", "gives": True, "send": True, "giving": {"left": 75}, "nameless": [], **over})}
+    return {**document(), "stickers": None, "thanks": document(entries, **{"feature": "kudos", "gives": True, "send": True, "giving": {"by": [{"value": "Quality first", "gives": 2, "points": 20}], "left": 75}, "nameless": [], **over})}
 
 
 class ScriptCase(unittest.TestCase):
@@ -110,7 +110,7 @@ class TheScript(ScriptCase):
 
     def test_a_give_names_the_person_value_and_points_and_is_the_one_button(self):
         doc = cheers(entry(ANA, **self.GIVE), entry(BO, "held", why="HTTP 502", **self.GIVE))
-        out = self.run_page("await view('cheers'); R.msgs = ELS.msgs.html; R.acts = ELS.acts.html; await hit('acts', { next: '' }); R.held = ELS.msgs.html; await hit('acts', { next: '' }); await press('send');", doc,
+        out = self.run_page("await view('cheers'); R.msgs = ELS.msgs.html; R.acts = ELS.acts.html; R.giving = ELS.stickers.html; await hit('acts', { next: '' }); R.held = ELS.msgs.html; await hit('acts', { next: '' }); await press('send');", doc,
                             "if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { state: 'done', lines: ['x'] }];")
         rows = [out["R"]["msgs"], out["R"]["held"]]
         self.assertIn(f"{ANA}: Quality &lt;first&gt; (#quality), 10 points, to ana.w in bonusly</p>", rows[0])
@@ -121,6 +121,7 @@ class TheScript(ScriptCase):
         self.assertIn(f">Thank {ANA}</button>", out["R"]["acts"])
         self.assertNotIn("draft", out["R"]["acts"])
         self.assertIn("Gives 10 points. You have 75 left this month.", out["R"]["acts"])
+        self.assertIn("You gave this month: 20 points for Quality first.", out["R"]["giving"])
         self.assertEqual(out["posts"][0][:2], ["/api/team/press", {"feature": "kudos", "mode": "send", "key": "k" * 64, "ids": [ANA], "texts": {}}])
 
     def test_each_open_message_names_where_it_goes(self):
