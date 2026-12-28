@@ -206,7 +206,7 @@ def _recap(connection, now, people, slugs, alone) -> dict:
         to, last = optin.channel(connection), (end - timedelta(days=1)).date().isoformat()
         head = f"Week {period}, {start.date().isoformat()} to {last}: {len(rows)} pull request{'' if len(rows) == 1 else 's'} merged."
         if waits:
-            head += f"\nThe oldest open review: {name(waits)}, open since {day(waits['createdAt'])}\n  {waits['url']}"
+            head += f"\nStill open for a review: {name(waits)}\n  {waits['url']}"
         head = "\n".join([head, *said])
         entries = [_entry(connection, "channel", f"team:recap:channel:{period}", to,
                           capped(head, [f"- {row['what']} {row['why']}\n  {row['url']}" for row in rows]) if (rows or waits) and not unread else "",
