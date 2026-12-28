@@ -465,8 +465,62 @@ class TheScript(unittest.TestCase):
                 self.assertIn(said, out["studio"])
                 self.assertEqual((out["studio"].count(" disabled"), bool(out["waits"])), (3, True) if follows else (0, False))
         self.assertIn("<pre>studio: up</pre>", self.far(self.hosted(Status=done))["studio"])
-        unread = {"state": "unknown", "reason": "the host's rows were not read"}
-        self.assertIn("Start: unknown on far-mac: the host", self.far(self.hosted(Start=unread, Stop=unread, Status=unread))["studio"])
+        torn = {"state": "unknown", "reason": "its row holds no object"}
+        self.assertIn("Start: unknown on far-mac: its row holds no object", self.far(self.hosted(Start=torn))["studio"])
+
+    #: The Overview's answers that read no state of the far studio's commands: no answer, no file, no rows of its host.
+    UNREAD = {"state": "unknown", "reason": "the host's rows were not read"}
+
+    def unread(self):
+        rows = [self.hosted(**dict.fromkeys(("Start", "Stop", "Restart", "Status"), self.UNREAD))]
+        return ([500, {"error": "Stub: down"}], [200, {"state": "unknown", "reason": "the file was not read", "rows": []}],
+                [200, {"state": "read", "reason": "", "rows": rows}])
+
+    def test_an_accepted_request_outlives_a_refresh_that_fails(self):
+        """Review of sd:16129: Stop was accepted, the next read failed, and the card offered Start, Stop and Status again."""
+        press = self.ACT + "const read = ANSWER; ANSWER = path => path === '/api/place/tiles' ? [202, { requested: 'r1', host: 'far-mac' }] : read(path); await click();"
+        reload = " await window.PAGE_AGAIN.run(); await flush(); R.said = document.getElementById('studio-out').textContent; OUT.waits = OUT.waits.slice(-1);"
+        fails = [("/api/mws/studio", [500, {}]), *(("/api/place/work/overview", answer) for answer in self.unread())]
+        for path, answer in fails:
+            with self.subTest(path=path, answer=answer):
+                fail = f" ANSWER = path => path.startsWith({json.dumps(path)}) ? {json.dumps(answer)} : read(path);"
+                out = self.far(self.hosted(), body=press + fail + reload + " await click();")
+                self.assertEqual(out["studio"].count(" disabled"), 3)
+                self.assertEqual(out["said"], "Stop asked of far-mac; it starts within about five minutes.")
+                self.assertEqual((len(out["posts"]), out["waits"]), (1, [15000]), "no second press, and the page keeps reading")
+        # The first read that answers says what holds: the request's own row, or none.
+        out = self.far(self.hosted(), body=press + " ANSWER = read;" + reload)
+        self.assertEqual((out["studio"].count(" disabled"), out["said"]), (0, ""))
+
+    def test_a_press_with_no_answer_holds_the_buttons_until_a_read_answers(self):
+        body = self.ACT + "const read = ANSWER; ANSWER = path => path === '/api/place/tiles' ? Promise.reject(new Error('gone')) : [500, {}]; await click(); await window.PAGE_AGAIN.run(); await flush();"
+        self.assertEqual(self.far(self.hosted(), body=body)["studio"].count(" disabled"), 3)
+
+    def test_a_request_the_page_has_read_outlives_an_overview_that_fails(self):
+        pending = self.hosted(Stop={"state": "pending", "requested": "2026-01-01T00:09:00Z"})
+        for answer in self.unread():
+            with self.subTest(answer=answer):
+                body = f"const read = ANSWER; ANSWER = path => path === '/api/place/work/overview' ? {json.dumps(answer)} : read(path); await window.PAGE_AGAIN.run(); await flush(); OUT.waits = OUT.waits.slice(-1);"
+                out = self.far(pending, body=body)
+                self.assertIn("Stop: asked of far-mac", out["studio"])
+                self.assertIn("commands were not read", out["studio"])
+                self.assertEqual((out["studio"].count(" disabled"), out["waits"]), (3, [15000]))
+
+    def test_a_failed_read_does_not_swap_this_machine_s_tile_for_the_default_one(self):
+        """With no document the page asked for work/simulator, so a press on a tile of another name was forgotten."""
+        rows = json.dumps({"rows": [{"id": "sim", "host": "", "actions": [{"label": "Start"}, {"label": "Stop"}]}, self.HERE]})
+        body = (self.ACT + f"const was = ANSWER; ANSWER = path => path.startsWith('/api/place/') && path.endsWith('/overview') ? [200, {rows}] : path === '/api/place/tiles' ? [202, {{ started: 'now' }}] : was(path);"
+                " await window.PAGE_AGAIN.run(); await flush(); await click(); const read = ANSWER; ANSWER = path => path === '/api/mws/studio' ? [500, {}] : read(path);"
+                " await window.PAGE_AGAIN.run(); await flush(); R.studio = ELS.studio.html; R.gets = OUT.gets;")
+        out = self.run_page({**DOC, "tile": "lab/sim"}, body)
+        self.assertEqual(out["studio"].count(" disabled"), 2)
+        self.assertNotIn("/api/place/work/overview", out["gets"])
+
+    def test_a_read_that_began_before_the_press_does_not_free_the_buttons(self):
+        body = (self.ACT + "let land; const read = ANSWER, row = read('/api/place/work/overview'); ANSWER = path => path === '/api/place/work/overview' ? new Promise(f => { land = f; })"
+                " : path === '/api/place/tiles' ? [202, { requested: 'r1', host: 'far-mac' }] : read(path); await window.PAGE_AGAIN.run(); await flush(); await click(); land(row); await flush(); await click();")
+        out = self.far(self.hosted(), body=body)
+        self.assertEqual((out["studio"].count(" disabled"), len(out["posts"])), (3, 1))
 
     def test_this_machine_s_tile_that_answers_late_is_not_the_far_studio_s(self):
         """The pick moved while the tile was read, and the page's own read failed on both sides of it."""
