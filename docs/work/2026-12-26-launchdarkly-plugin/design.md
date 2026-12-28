@@ -216,7 +216,7 @@ The Area pick of each shared page is the filter: "all areas, your own items or o
 A plugin's rows are in the area of the entry its page sits under (pack `dashboard/sd_dashboard/places.py`, `owner_areas`).
 Every plugin here names that entry in code, as `Area("waves", under="Home")`. This one must not: a public repository names no employer's area.
 So `ld.area` holds the area's id, and the pack reads a plugin's `area` key as it reads `repos` and `watchers` (pack `docs/plugins.md`, Config keys).
-Until the pack does, the page lists under Plugins and its rows are Personal. Ruled so (ruling 7).
+With no value, the page lists under Plugins and its rows are Personal. Ruled so (ruling 7).
 
 **Settings, Plugins.** The table above: the names of the two variables and of the two secrets, the project and environment keys, and the map.
 The view also says of each token whether it resolves, as "set" or "not set". A token's value appears nowhere.
@@ -410,7 +410,7 @@ Slices 2 to 6 and 8 are built as above, and of slice 7 `ld.notify`. What differs
 - The service's refusal answers 502, so the journal records it with exit 1: a 4xx of the dashboard writes no journal row.
 - The audit log is read with no `spec` filter. A wildcard is not verified there, and a silent empty answer would read as "no change". Each entry's `accesses` is filtered here.
 - An answer of the audit log that is not newest first is a failed read, as the pages name no order.
-- `ld.area`, events on Activity and Today, and a flag on an item's page wait for the pack (pack sd:15994). `ld.area` is no key yet.
+- Events on Activity and Today, and a flag on an item's page, wait for the pack (pack sd:15994). `ld.area` is a key since sd:16125: the pack reads it (pack sd:16137).
 - The remaining-calls headers are not read: the job stops at the first 429 until its reset, an hour at most.
 - Settings does not say whether a token resolves. The page does: a read with no token is `unset` and names the variable and the key.
 - `test_the_previous_slice_reads_a_database_with_flip_rows` is not written: all slices land together, so no older slice exists.
