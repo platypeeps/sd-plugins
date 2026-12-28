@@ -51,7 +51,8 @@ class TheTexts(TeamCase):
         text = found["entries"][0]["text"]
         self.assertEqual(found["period"], "2026-W36")
         self.assertTrue(text.startswith("Week 2026-W36, 2026-08-31 to 2026-09-06: 3 pull requests merged.\n"
-                                        "The oldest open review: Old (example/app#9), open since 2026-08-02"), text)
+                                        "Still open for a review: Old (example/app#9)\n  https://github.com/example/app/pull/9\n- Change 1 "), text)
+        self.assertNotRegex(text, r"oldest|since|2026-08-02")
         self.assertEqual(re.findall(r"^- Change (\d) .* by (.+)$", text, re.M), [("1", "me"), ("2", ANA), ("3", "a teammate")])
         self.assertIn("merged:2026-08-31T00:00:00", self.gh.searches[0])
         self.assertEqual(found["entries"][0]["to"], "C00000001")
@@ -65,7 +66,7 @@ class TheTexts(TeamCase):
         found = self.view("recap")
         self.assertNotIn("Private", json.dumps(found))
         self.assertEqual([row["what"] for row in found["rows"]], ["Team merge (Example/App#4)"])
-        self.assertIn("1 pull request merged.\nThe oldest open review: Team wait (example/app#2)", found["entries"][0]["text"])
+        self.assertIn("1 pull request merged.\nStill open for a review: Team wait (example/app#2)", found["entries"][0]["text"])
 
     def test_a_long_list_says_how_many_it_leaves_out(self):
         text = messages.capped("Head:", [f"- row {n} " + "x" * 100 for n in range(100)])

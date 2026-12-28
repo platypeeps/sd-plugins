@@ -202,7 +202,8 @@ from `sd_dashboard`.
     goal: `team.quest` names its items and tickets, as `sd:12`,
     `github:owner/name#3` or `jira:KEY-4`. A ticket this machine has no
     row for shows as not known. `wall` adds the button that publishes
-    the team wall to Notion.
+    the team wall to Notion, with no age and no name of who a change
+    waits on.
   - Worth a word (`digest`, `load`, `wall`): three cards at most, only
     where your open work meets another person's: a review or an answer
     waits, or two open changes name one ticket or change one repository.
@@ -217,7 +218,8 @@ from `sd_dashboard`.
     a roster line leaves that person out.
   - Small links lead to Decisions (`decisions`), every ruling of the
     areas past the 7 days of Decide (sd:15872); the Weekly recap
-    (`recap`); Write a handoff (`handoff`), for whoever takes a work
+    (`recap`), which names one change still open for a review, with no
+    age; Write a handoff (`handoff`), for whoever takes a work
     item next; and Skills and plugins (`catalogue`), those of your
     registered plugin repositories (sd:15874).
   - A view shows the forge's last answer at once. Past ten minutes it
