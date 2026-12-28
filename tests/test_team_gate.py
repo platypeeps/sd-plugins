@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import threading
 import time
 from types import SimpleNamespace
 from unittest import mock
@@ -13,6 +14,7 @@ from tests.team_support import ALL, ANA, BO, CY, ROSTER, SLUG, TeamCase, forge_r
 from tests.test_pages import ROOT
 
 from sd_db import create_item, upsert_repo
+from sd_db.testing import patience
 
 VIEWS = tuple(ALL.split(","))
 
@@ -144,6 +146,91 @@ class TheForgeRead(TeamCase):
         time.sleep(1.1)  # the clock counts whole seconds
         self.assertEqual(self.view("digest")["read"], first)
         self.assertGreater(self.view("handoff")["read"], first)
+
+    def later(self, seconds):
+        """The plugin's clock, `seconds` ahead of the real one."""
+        self.enterContext(mock.patch.object(forge_read._module(), "time", SimpleNamespace(monotonic=lambda: time.monotonic() + seconds)))
+
+    def held(self, rows):
+        """The forge answers `rows` once the event is set. Every refresh ends before the stand-ins go."""
+        go = threading.Event()
+        self.gh.rows = lambda query: go.wait(patience(5)) and rows or rows
+
+        def ended():
+            go.set()
+            for thread in threading.enumerate():
+                if thread.name.startswith("team forge "):
+                    thread.join(patience(20))
+        self.addCleanup(ended)
+        return SimpleNamespace(go=go.set, ended=ended)
+
+    def test_an_old_answer_shows_at_once_and_one_refresh_replaces_it(self):
+        self.team()
+        self.gh.rows = lambda query: [pull(1, "Old")]
+        for view in ("wall", "digest", "badges"):
+            with self.subTest(view=view):
+                first = self.view(view)
+                self.assertFalse(first["refreshing"])
+        self.later(3600)
+        asked, forge = len(self.gh.searches), self.held([pull(1, "New")])
+        old = self.view("wall")
+        self.assertIn("Old", json.dumps(old["rows"]))
+        self.assertEqual((old["state"], old["refreshing"]), ("read", True))
+        forge.go()
+        new = self.view("wall")  # it waits for the refresh that runs
+        self.assertIn("New", json.dumps(new["rows"]))
+        self.assertNotIn("Old", json.dumps(new["rows"]))
+        self.assertEqual((new["state"], new["refreshing"]), ("read", False))
+        self.assertGreaterEqual(new["read"], old["read"])
+        again = self.gh.searches[asked:]
+        self.assertEqual(len(again), len(set(again)))
+
+    def test_a_refresh_that_failed_keeps_the_answer_and_says_why(self):
+        self.team()
+        self.gh.rows = lambda query: [pull(1, "Old")]
+        self.view("wall")
+        self.later(3600)
+        self.gh.broken = SimpleNamespace(returncode=1, stdout="", stderr="gh: HTTP 502")
+        self.view("wall")
+        found, asked = self.view("wall"), len(self.gh.searches)
+        self.assertIn("Old", json.dumps(found["rows"]))
+        self.assertEqual((found["state"], found["refreshing"]), ("partial", False))
+        self.assertIn("not read again: gh: HTTP 502", found["reason"])
+        self.assertFalse(self.view("wall")["refreshing"])
+        self.assertEqual(len(self.gh.searches), asked)  # a forge that fails is not asked at each look
+        self.gh.broken = None
+        self.later(7200)
+        self.assertTrue(self.view("wall")["refreshing"])
+        self.assertEqual(self.view("wall")["state"], "read")
+
+    def test_a_press_and_a_job_never_take_an_old_answer(self):
+        self.team()
+        self.gh.rows = lambda query: [pull(1, "Old")]
+        self.view("digest")
+        self.later(3600)
+        self.gh.broken = SimpleNamespace(returncode=1, stdout="", stderr="gh: HTTP 502")
+        shown = self.view("digest")
+        status, answer = self.push(shown, [ANA])
+        self.assertEqual(status, 409, answer)
+        self.assertIn("HTTP 502", json.dumps(answer))
+        self.assertEqual(self.view("digest?job=1")["state"], "down")
+        self.gh.broken, self.gh.rows = None, lambda query: [pull(1, "New")]
+        self.assertIn("New", json.dumps(self.view("digest?job=1")["rows"]))
+        self.assertEqual(self.push(shown, [ANA])[0], 409)
+        self.assertEqual((self.claude.runs, self.marks()), ([], {}))
+
+    def test_a_refresh_does_not_bring_back_a_person_who_left(self):
+        self.team()
+        self.gh.rows = lambda query: [pull(1)]
+        self.view("digest")
+        self.later(3600)
+        forge = self.held([pull(1)])
+        self.assertTrue(self.view("digest")["refreshing"])
+        self.set("team.roster", "\n".join(ROSTER.splitlines()[1:]))
+        forge.go()
+        self.assertNotIn(ANA, json.dumps(self.view("digest")))
+        forge.ended()
+        self.assertNotIn(ANA, repr(forge_read._KEPT))
 
     def test_a_fault_of_the_code_is_no_state_of_the_settings(self):
         self.team()

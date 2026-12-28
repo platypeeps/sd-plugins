@@ -208,6 +208,9 @@ from `sd_dashboard`.
     a work item next.
   - `catalogue`: Catalogue, the plugins and skills of your registered
     plugin repositories (sd:15874).
+  - A view shows the forge's last answer at once. Past ten minutes it
+    says the answer's time and refreshes it in the background. A press
+    and a job wait for the new answer. A restart forgets it.
   - `team.areas` names the areas whose repositories are the team's.
     Until it is set, nobody else is read and nothing leaves. `home`,
     `hoa` and `personal` are refused.
