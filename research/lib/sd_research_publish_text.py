@@ -14,8 +14,9 @@ from sd_research_publish_targets import FENCE
 #: The review reads it as a repo's own value in a template block; `local_path` reads its `file:` and home
 #: folder halves. A web address is matched whole, so `/home/` inside one is no path.
 #: `file:` inside a longer word or path (`logfile:x`, `src/file:12`) is no address; `file://` is one wherever it stands.
+#: `file:line`, the citation form, is no address; one that goes on after it (`file:line.md`, `file:line/x`) is.
 #: A web address ends at a delimiter (`|`, `)`, `<`, `>`, a quote, a comma), so it hides no path that follows one.
-LOCAL_VALUE = re.compile(r"""https?://[^\s|)<>"',]+|(?i:file)://\S*|(?<![\w.~/-])(?i:file):\S+|/(?:Users|home|opt|srv|var|mnt)/\S+""")
+LOCAL_VALUE = re.compile(r"""https?://[^\s|)<>"',]+|(?i:file)://\S*|(?<![\w.~/-])(?i:file):(?!(?i:line)(?![\w/%#~+=@-]|[.:?\\][\w/]))\S+|/(?:Users|home|opt|srv|var|mnt)/\S+""")
 
 
 def local_path(text: str) -> tuple[int, str] | None:

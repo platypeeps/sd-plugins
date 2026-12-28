@@ -2142,6 +2142,26 @@ class SourceUrlTests(Fixture):
         (self.repo / "10-x" / "a.md").write_text("# A\n\nThe logfile:rotate key, `src/file:12` and a file: three.\n", encoding="utf-8")
         self.assertEqual([line.split(" -> ")[0] for line in self.said(self.TEAM)], ["mirror: queued a"])
 
+    def test_a_team_page_keeps_the_citation_form_file_line(self) -> None:
+        """sd:16118: a page that said to cite `file:line` was held, as the check read the form as an address. The
+        exact word `line` is the form; an address that goes on after it, or follows it, is still refused."""
+        for text in ("Cite `file:line`, or file:line.", "(file:line) and **File:line**: both.", "|file:line|`file:line`\\|x|",
+                     "Is it file:line? See [`file:line`](https://example.test/a)."):
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(f"# A\n\n{text}\n", encoding="utf-8")
+                self.assertEqual([line.split(" -> ")[0] for line in self.said(self.TEAM)], ["mirror: queued a"])
+                (PUBLISH.QUEUE / self.NAME).unlink()
+        for text, what in (("file:line.md", "a `file:` address"), ("file:line/a.md", "a `file:` address"),
+                           ("file:lines", "a `file:` address"), ("file:line-notes.md", "a `file:` address"),
+                           ("file:line%2Fa.md", "a `file:` address"), ("file://line", "a `file://` link"),
+                           ("|file:line|file:/srv/example/a.md|", "a `file:` address"),
+                           ("file:line:/home/example/a.md", "a `file:` address"),
+                           ("`file:line`|/home/example/a.md", "a home-folder path")):
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(f"# A\n\n{text}\n", encoding="utf-8")
+                self.assertEqual(self.said(self.TEAM), [self.REFUSED % (3, what)])
+                self.assertFalse((PUBLISH.QUEUE / self.NAME).exists(), "nothing is queued for the team page")
+
     def test_a_web_address_hides_no_local_path_that_follows_it_with_no_space(self) -> None:
         """Second pass over the fixes: a web address was matched to the next space, so a table cell, a link or a
         diagram label right after one was part of it, and its `file:` address or home-folder path passed."""
