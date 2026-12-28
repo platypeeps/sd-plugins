@@ -273,7 +273,7 @@ function first() {
 document.addEventListener('shell:view', e => { if (e.detail.id === 'experiments') { if (LOADED || UNREAD) first(); } else selected = null; });
 document.addEventListener('shell:open', e => { if (shell.view.current() === 'experiments') select(e.detail, true); });
 window.PAGE_LIST = { rows: () => xpBody.querySelectorAll('tr[data-id]'), current: () => selected, select: id => select(id, false) };
-window.mezmoExperiments = { again: () => load() };
+window.PAGE_AGAIN = { title: 'Read the shown view again', run: () => Promise.all([window.places.again(), load()]) };
 document.addEventListener('DOMContentLoaded', () => {
   shell.commands.put(PAGE);
   shell.commands.register(CREATE, REFRESH, LINK, ...experimentCommands(), deckCommand(), slidesCommand());

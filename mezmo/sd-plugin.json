@@ -1,23 +1,16 @@
 {
   "prefix": "mezmo",
-  "description": "Adds the Mezmo area: the day job's overview, tasks, briefs and reports, its pull requests with no ticket, and its experiments.",
+  "description": "Adds the Mezmo area: the day job's overview, tasks, briefs and reports, and its experiments.",
   "dashboard": {
     "pages": "pages"
   },
   "config": {
-    "github_login": {
-      "description": "The operator's GitHub login: Mezmo lists the pull requests it authored",
-      "pattern": "[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
-    },
-    "jira_account": {
-      "description": "The operator's Jira name, as the shadow rows' assignee holds it: the report's tickets list reads it, and no view draws that list (optional)"
-    },
     "owners": {
-      "description": "The GitHub owners whose repos are the operator's work, comma-separated",
+      "description": "The GitHub owners whose pull requests need a ticket, comma-separated: GitHub's No ticket filter reads it",
       "pattern": "[A-Za-z0-9-]+(?: *, *[A-Za-z0-9-]+)*"
     },
     "exempt_repos": {
-      "description": "The repo names whose pull requests need no ticket, comma-separated (optional)",
+      "description": "The repo names of those owners whose pull requests need no ticket, comma-separated (optional)",
       "pattern": "[A-Za-z0-9._-]+(?: *, *[A-Za-z0-9._-]+)*"
     },
     "repos": {
