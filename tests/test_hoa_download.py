@@ -29,7 +29,9 @@ from unittest import mock
 from tests.test_cutover import Plugged  # first: it puts the core and its test helpers on the path
 from tests.plugin_live import live
 
-from sd_dashboard import command_journal
+from sd_dashboard import command_journal, plugin_budget
+from sd_db import connect, initialise, writes
+from sd_db.database import local_path
 
 hoa_download = live("hoa", "hoa_download")
 
@@ -54,6 +56,9 @@ if (here / "binary").exists():
 if mode == "crash":
     print("boom: no browser extension", flush=True)
     sys.exit(2)
+if mode == "stderr":
+    print("Not logged in", file=sys.stderr)
+    sys.exit(2)
 if mode in ("error-result", "no-result"):
     # A sign-in said along the way is not the session's end: only a successful result event is.
     say("RESULT: signed in")
@@ -67,7 +72,7 @@ if mode in ("login", "login-never"):
 result = {"signed-in": "RESULT: signed in", "login": "RESULT: signed in", "chromeless-signed-in": "RESULT: signed in",
           "unavailable": "RESULT: unavailable, no browser is connected",
           "chromeless": "I would call navigate now.", "chrome-no-result": "I would call navigate now."}[mode]
-print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "Done.\n" + result}), flush=True)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 0.5, "result": "Done.\n" + result}), flush=True)
 '''
 #: The checkout's downloads: each counts itself in downloads.txt, prints a line, exits `code` (default 0).
 MISSION = '''#!/bin/sh
@@ -112,7 +117,11 @@ class Stubs:
         (self.hoa / "tools" / "mission").mkdir(parents=True)
         (self.hoa / "tools" / "mission" / "mission.sh").write_text(MISSION)
         (self.hoa / "tools" / "mission" / "export-prompt.md").write_text(MISSION_PROMPT)
-        (root / "home").mkdir()
+        database = local_path(root / "home")  # the run's budget and cost row, in this test's own HOME
+        database.parent.mkdir(parents=True)
+        initialise(database)
+        self.costed = connect(database)
+        self.addCleanup(self.costed.close)
         patch = mock.patch.dict(os.environ, {"STUB_DIR": str(self.stub), "CLAUDE_BIN": str(claude), "HOME": str(root / "home"),
                                              "XDG_STATE_HOME": str(root / "state")})
         patch.start()
@@ -188,6 +197,35 @@ class TheRun(Stubs, unittest.TestCase):
         self.run_now()
         self.assertEqual((self.stub / "claude-token").read_text(), "none")
 
+    def costs(self):
+        return [tuple(row) for row in self.costed.execute("SELECT plugin, usd FROM cost ORDER BY id")]
+
+    def test_the_login_session_is_charged_to_the_hoa_plugin(self):
+        self.assertEqual(self.run_now(), 0)
+        self.assertEqual(self.costs(), [("hoa", 0.5)])
+        (self.stub / "mode").write_text("login-never")
+        with mock.patch.object(hoa_download, "LOGIN_SECONDS", 1):
+            self.assertEqual(self.run_now(), 3)
+        self.assertEqual(self.costs(), [("hoa", 0.5), ("hoa", None)])
+
+    def test_a_spent_budget_opens_no_page_and_the_record_says_why(self):
+        self.assertEqual(self.run_now(), 0)  # an earlier run's files must not read as this one's
+        (self.stub / "claude-argv.json").unlink()
+        writes.set_setting(self.costed, plugin_budget.KEY, "hoa 0.5")
+        self.assertEqual(self.run_now(), 1)
+        self.assertEqual(self.record()["state"], "failed")
+        self.assertIn("the hoa plugin spent $0.50 of its $0.50 budget", self.record()["reason"])
+        self.assertFalse((self.stub / "claude-argv.json").exists())
+        self.assertEqual((self.downloads(), len(self.costs())), (["mission export"], 1))
+
+    def test_what_the_session_says_on_stderr_is_the_reason_it_failed(self):
+        (self.stub / "mode").write_text("stderr")
+        self.assertEqual(self.run_now(), 1)
+        self.assertEqual(self.record()["reason"], "claude exited 2: Not logged in")
+        # What the session read on the portal stays on no disk.
+        state = hoa_download.state_dir("mission")
+        self.assertEqual([name for name in ("events", "errors", "code") if (state / name).exists()], [])
+
     def test_a_session_that_does_not_sign_in_runs_no_download(self):
         (self.stub / "mode").write_text("unavailable")
         self.assertEqual(self.run_now(), 3)
@@ -227,7 +265,7 @@ class TheRun(Stubs, unittest.TestCase):
         real = subprocess.Popen
 
         def popen(argv, **kwargs):
-            started.append(argv)
+            started.append(argv[argv.index(sys.executable):])  # the login's follows the shell `ask` starts it in
             return real(argv, **kwargs)
 
         with mock.patch.object(hoa_download.subprocess, "Popen", popen):

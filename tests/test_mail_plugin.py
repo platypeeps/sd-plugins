@@ -26,9 +26,11 @@ SWEEP_KEPT = frozenset({"DASHBOARD", "lock_held", "judged", "since", "spawn", "s
 #: Each file that still calls one: sd:13652 keeps that part in the core, or this repository repoints the file first.
 #: sd:15772: the experiments and the Slides import moved to the Mezmo plugin, and the Calendar page reads a realm's
 #: Google account as the Slides import does (`realm_sweep.held`, `account`).
+#: sd:16139: the sweep's runner starts claude with the core's `realm_sweep.ask`, which holds the plugin's budget.
 DEFERRED = frozenset({"hoa/pages/lib/hoa_download.py", "research/lib/sd_research_publish_queue.py",
                       "mezmo/pages/lib/experiments.py", "mezmo/pages/lib/slides.py", "calendar/pages/calendar.py",
-                      "tests/test_mezmo_experiments.py", "tests/test_mezmo_slides.py", "tests/test_calendar_page.py"})
+                      "tests/test_mezmo_experiments.py", "tests/test_mezmo_slides.py", "tests/test_calendar_page.py",
+                      "mail/lib/sd_mail_realm_sweep.py", "tests/test_mail_email_draft.py", "tests/team_support.py"})
 
 
 class TheLookup(unittest.TestCase):

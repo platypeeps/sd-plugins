@@ -132,7 +132,8 @@ class Case(Plugged, ScreenCase):
         `files` in its folder."""
         seen = {}
 
-        def ask(argv, cwd, timeout, out, keep=()):
+        def ask(argv, cwd, timeout, out, keep=(), plugin=None):
+            self.assertEqual(plugin, "mezmo", "the run is in no plugin's budget")
             seen["argv"], seen["keep"] = argv, keep
             for name, value in (files or {}).items():
                 (Path(cwd) / name).write_text(value if isinstance(value, str) else json.dumps(value))

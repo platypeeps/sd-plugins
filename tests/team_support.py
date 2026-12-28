@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -19,7 +20,7 @@ from tests.plugin_live import live
 if str(PACK / "dashboard" / "tests") not in sys.path:
     sys.path.append(str(PACK / "dashboard" / "tests"))
 
-from sd_dashboard import claude_env, issue_filing, places, v2  # noqa: E402
+from sd_dashboard import issue_filing, places, realm_sweep, v2  # noqa: E402
 from sd_dashboard.v2 import plugins  # noqa: E402
 from sd_db import add_note, connect, forge, upsert_repo, writes  # noqa: E402
 from sd_db.testing import patience  # noqa: E402
@@ -70,17 +71,25 @@ class Gh:
 
 
 class Claude:
-    """Each run's (stdin, line). `reply` is its last line, an exception to raise, or a function of the stdin."""
+    """`realm_sweep.ask` for the team plugin: each run's (stdin, line). `reply` is its last lines, an exception that says
+    why there is none (a `FileNotFoundError` for a run that never started), or a function of the stdin."""
 
     def __init__(self):
-        self.runs, self.reply = [], "DONE"
+        self.runs, self.reply = [], "RESULT: ok"
 
-    def __call__(self, text, line=None, **_):
-        self.runs.append((text, line))
+    def __call__(self, argv, cwd, timeout, out, keep=(), plugin=None):
+        assert plugin == "team", "the run is in no plugin's budget"
+        prompt = cwd / "prompt"
+        text = prompt.read_text(encoding="utf-8")
+        self.runs.append((text, shlex.join(argv)))
         reply = self.reply(text) if callable(self.reply) else self.reply
+        if not isinstance(reply, FileNotFoundError):
+            prompt.unlink()  # as claude_stdin.sh does before it becomes claude
         if isinstance(reply, Exception):
-            raise reply
-        return f"Called the tool.\n{reply}\n"
+            return realm_sweep.EXIT_ERROR, str(reply), []
+        print(f"Called the tool.\n{reply}", file=out)
+        last = (reply.splitlines() or [""])[-1]
+        return (realm_sweep.EXIT_OK if last == "RESULT: ok" else realm_sweep.EXIT_ERROR), last, []
 
 
 class Tickets:
@@ -105,7 +114,7 @@ class TeamCase(BrowserSession):
         plugins.install(entries(["team"]))
         self.assertEqual(plugins.SKIPPED, [])
         self.gh, self.claude, self.tickets, self.check = Gh(), Claude(), Tickets(), mock.Mock(return_value=[])
-        for owner, name, stand_in in ((forge_read, "subprocess", self.gh), (claude_env, "model", self.claude), (forge, "_run", self.tickets),
+        for owner, name, stand_in in ((forge_read, "subprocess", self.gh), (realm_sweep, "ask", self.claude), (forge, "_run", self.tickets),
                                       (issue_filing, "comment_findings", self.check), (messages, "_now", lambda: NOW),
                                       (places, "plugin_areas", lambda: {"work": "Work"}),
                                       (places, "_REPOS", {"at": float("inf"), "found": {}})):

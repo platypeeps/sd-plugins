@@ -12,9 +12,9 @@ revision it read; `request` checks the body before the server opens a writer, an
    Personal, HOA or Home item; any other realm's item, and any item a realm sweep filed (`<realm>-sweep:` ref), drafts
    in that realm's `google.accounts.<realm>.email` or is refused.
 2. `claude -p` writes the draft: the fixed `PROMPT` and the item's title, description and notes, all on stdin, never in
-   argv or a shell line. It runs with no tools and no MCP servers, sources `~/.config/shell/env.sh` on the same line for
-   its token, and is bounded by `MODEL_TIMEOUT`: past it the whole process group is killed. The reply must be a
-   `Subject:` line, a blank line and a body; anything else saves nothing.
+   argv or a shell line. It runs with no tools and no MCP servers, through `shared/claude_text.py`, so the mail plugin's
+   budget covers it, and is bounded by `MODEL_TIMEOUT`. The reply must be a `Subject:` line, a blank line, a body and
+   `RESULT: ok`; anything else saves nothing.
 3. workspace-mcp's `draft_gmail_message` saves it, with no recipient, through `local-mail-intake`'s client. No other
    Gmail tool is called; `tests/test_mail_email_draft.py` fails a send. A call refused by the server saved nothing; a call with no
    answer may have saved a draft, and the note says so.
@@ -28,14 +28,13 @@ the first one's note in the revision and is refused.
 
 from __future__ import annotations
 
+import importlib.util
 import json
-import os
 import re
 import shlex
-import signal
 import sqlite3
-import subprocess
 import threading
+from pathlib import Path
 from urllib.parse import quote
 
 from sd_db import workflow
@@ -45,7 +44,11 @@ from sd_db.untrusted import wrap
 
 import sd_mail_realm_sweep as realm_sweep
 from sd_dashboard import notes_screen
-from sd_dashboard.claude_env import SHELL_ENV
+
+_spec = importlib.util.spec_from_file_location("sd_plugins_shared_claude_text",
+                                               Path(__file__).resolve().parents[2] / "shared" / "claude_text.py")
+claude_text = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(claude_text)
 
 __all__ = ["KINDS", "MODEL_TIMEOUT", "GMAIL_TIMEOUT", "TOOL", "prompt", "reply", "request", "start"]
 
@@ -61,15 +64,9 @@ DRAFTING = threading.Lock()
 
 PROMPT = ("Write a short plain-text email about the work item below, in the first person, from the person who owns "
           "it. Name no recipient and invent no fact, name, address or date the item does not state. Reply with "
-          "exactly this and nothing else: one line `Subject: <subject>`, one blank line, then the body.")
-#: After a kill, how long the run's pipes are read before they are closed unread.
-REAP_TIMEOUT = 5
-#: The `sh -c` line of one `claude -p` with no built-in tools. launchd gives the dashboard 256 open files, and claude
-#: aborts below that need (local-cron-jobs raises it too); the LaunchAgent's PATH lacks ~/.local/bin, where the native
-#: installer puts claude. `SHELL_ENV` (claude_env) sources ~/.config/shell/env.sh and maps its CUSTOM_ token (sd:5791).
-CLAUDE = (SHELL_ENV + 'ulimit -S -n 65536 2>/dev/null; '
-          'exec "${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")}" -p --model sonnet '
-          '--restricted --strict-mcp-config --tools "" --no-session-persistence')
+          "exactly this and nothing else: one line `Subject: <subject>`, one blank line, the body, then one last line: "
+          "`RESULT: ok`. When you cannot write it, that last line is `RESULT: failed, <why, in one short sentence>`.")
+ARGUMENTS = ("-p", "--model", "sonnet", "--restricted", "--strict-mcp-config", "--tools", "", "--no-session-persistence")
 NOTE = 'Draft email: saved Gmail draft "{subject}" (draft {draft}); it is not sent. Open it in Drafts: {link}'
 FAILED = "Draft email failed: {why}"
 
@@ -97,41 +94,16 @@ def prompt(state: dict) -> str:
 
 def reply(text: str) -> tuple[str, str]:
     """`(subject, body)` from the model's reply, or `ValueError` saying what was wrong with it."""
-    lines = text.strip().splitlines()
-    found = re.fullmatch(r"Subject:\s*(.+)", lines[0].strip()) if lines else None
+    lines = text.splitlines()
+    # The core's line on a cost it did not record can stand before the reply (`claude_text.run`).
+    at = next((at for at, line in enumerate(lines) if line.strip().startswith("Subject:")), len(lines))
+    found = re.fullmatch(r"Subject:\s*(.+)", "".join(lines[at:at + 1]).strip())
     if not found or len(found[1]) > 200:
-        raise ValueError("the reply did not start with a Subject line")
-    body = "\n".join(lines[1:]).strip()
+        raise ValueError("the reply had no Subject line")
+    body = "\n".join(lines[at + 1:]).strip()
     if not body:
         raise ValueError("the reply had no body")
     return found[1].strip(), body
-
-
-def _model(text: str) -> str:
-    """The reply of one bounded run of `CLAUDE`; `TimeoutError` or `RuntimeError` saying why there is none."""
-    child = subprocess.Popen(["sh", "-c", CLAUDE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, text=True, start_new_session=True)
-    try:
-        out, err = child.communicate(text, timeout=MODEL_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(child.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        except PermissionError:  # EPERM: macOS for an exiting group, or a sandbox (sd:7900)
-            child.kill()
-        try:
-            child.communicate(timeout=REAP_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            # A descendant that left the group still holds the pipes; the run is dead, so stop reading them.
-            child.stdout.close()
-            child.stderr.close()
-            child.wait()
-        raise TimeoutError(f"claude -p gave no answer in {MODEL_TIMEOUT} s") from None
-    if child.returncode != 0:
-        said = (err.strip() or out.strip() or "no output").splitlines()[-1]
-        raise RuntimeError(f"claude -p exited {child.returncode}: {said}")
-    return out
 
 
 def _save(url: str, account: str, subject: str, body: str) -> str:
@@ -188,9 +160,7 @@ def start(connection, item: int, *, expected_revision: str, who: str):
         elif not account:
             return 503, {"error": f"Draft email needs the Gmail account. {why}"}
         try:
-            subject, body = reply(_model(prompt(state)))
-        except TimeoutError as error:
-            return _failed(connection, item, who, 504, f"{error}. No Gmail draft was saved.")
+            subject, body = reply(claude_text.run("mail", prompt(state), ARGUMENTS, MODEL_TIMEOUT))
         except (OSError, RuntimeError, ValueError) as error:
             return _failed(connection, item, who, 503, f"{error}. No Gmail draft was saved.")
         try:

@@ -21,7 +21,9 @@ file's `run` detached (`runner`), its output in `<state>/start.log`, and 202. `s
    `waiting`; it reads the page again every 30 seconds, up to 15 minutes, and never types. `RESULT: signed in`, as the
    last RESULT line of a successful result event, goes on; anything else ends the run there, before any download, as
    `unavailable` or `failed`. No RESULT line from a session whose init named no Chrome tool or server is
-   `unavailable`: the Chrome tools did not load (pack sd:7723).
+   `unavailable`: the Chrome tools did not load (pack sd:7723). It runs through the core's `realm_sweep.ask`, so the
+   hoa plugin's budget covers it (sd:16139): a spent budget ends the run as `failed` with no page opened. Its `events`,
+   `errors` and `code` files beside `last.json` last as long as the wait.
 3. The download: the checkout's command, phase `downloading`. Exit 0 is `done`, 3 `unavailable`, any other `failed`,
    each with the command's last output line. The command keeps its own lock and its own landing.
 4. `last.json` as `done`, `unavailable` or `failed`, with the exit code and the reason. Each record carries
@@ -32,6 +34,7 @@ Exit codes: 0 done, 3 not possible now (signed out, no browser, another run), 1 
 
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import datetime
 import fcntl
@@ -46,12 +49,11 @@ import threading
 import time
 from pathlib import Path
 
-from sd_dashboard.realm_sweep import REAP_SECONDS, WITH_TOKEN, alive, claude_binary, write_record
+from sd_dashboard.realm_sweep import REAP_SECONDS, alive, ask, claude_binary, write_record
 from sd_dashboard.sweep import DASHBOARD, lock_held, since, spawn
 
-#: The login run's shell: env.sh's PATH and the rest, but no CLAUDE_CODE_OAUTH_TOKEN. The setup token's
-#: user:inference scope disables Claude in Chrome, so claude signs in from the keychain (pack sd:7750).
-NO_TOKEN = WITH_TOKEN.replace('exec "$@"', 'unset CLAUDE_CODE_OAUTH_TOKEN; exec "$@"')
+#: What the login run starts: claude, its events in a file, for `ask` gives a reply only at its end.
+LOGIN = Path(__file__).resolve().with_name("hoa_login.sh")
 
 __all__ = ["LOGIN_SECONDS", "SOURCES", "allowed_tools", "portal_url", "request", "run", "start", "state_dir",
            "status"]
@@ -366,53 +368,78 @@ def _chrome_loaded(init: dict) -> bool | None:
             or any(isinstance(server, dict) and "claude-in-chrome" in str(server.get("name", "")) for server in servers or []))
 
 
+def _follow(path: Path, running: concurrent.futures.Future):
+    """The lines `path` gains, until `running` is done and all of them are read."""
+    rest = b""
+    with path.open("rb") as events:
+        while True:
+            done = running.done()  # read first: what the run wrote before its end is then in this read
+            *lines, rest = (rest + events.read()).split(b"\n")
+            if done and rest:
+                lines.append(rest)
+            for line in lines:
+                yield line.decode("utf-8", errors="replace")
+            if done:
+                return
+            time.sleep(0.2)
+
+
 def login(source: str, url: str, cwd: Path, keep: tuple[int, ...], out, on_waiting) -> tuple[int, str]:
     """Step 2: the login wait, judged by its reply's last RESULT line; `on_waiting()` once it prints WAITING."""
-    argv = claude_argv(claude_binary(), source, url)
+    events, errors, code = files = [cwd / name for name in ("events", "errors", "code")]
+    for left in files:  # by a runner that was killed: an old exit code must not read as this run's
+        left.unlink(missing_ok=True)
+    events.touch()
+    argv = [str(LOGIN), *alarmed(LOGIN_SECONDS + GRACE), *claude_argv(claude_binary(), source, url)]
+    texts, waited, final, ended, chrome, began = [], False, None, "", None, time.monotonic()
     try:
-        proc = subprocess.Popen([*alarmed(LOGIN_SECONDS + GRACE), "sh", "-c", NO_TOKEN, "claude-run", *argv], cwd=cwd,
-                                env={**os.environ, "SD_HANDOFF_RESTORE": "0"}, text=True, errors="replace", stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, pass_fds=keep)
-    except OSError as error:
-        return EXIT_ERROR, f"cannot start {argv[0]}: {error}"
-    timer, texts, waited, final, ended, chrome = _bounded(proc, LOGIN_SECONDS), [], False, None, "", None
-    try:
-        for line in _lines(proc, timer):
-            try:
-                event = json.loads(line)
-            except ValueError:
-                event = None
-            if not isinstance(event, dict):
-                print(line.rstrip(), file=out, flush=True)
-                texts.append(line)
-                continue
-            if event.get("type") == "system" and event.get("subtype") == "init":
-                chrome = _chrome_loaded(event)
-                continue
-            if event.get("type") == "assistant":
-                said = "\n".join(block.get("text", "") for block in (event.get("message") or {}).get("content") or []
-                                 if isinstance(block, dict) and block.get("type") == "text")
-            elif event.get("type") == "result":
-                said = str(event.get("result") or "")
-                ended = str(event.get("subtype") or "an unnamed result")
-                final = said if event.get("subtype") == "success" and event.get("is_error") is False else None
-            else:
-                continue
-            if said.strip():
-                print(said.rstrip(), file=out, flush=True)
-                texts.append(said)
-            if not waited and any(row.strip() == WAITING for row in said.splitlines()):
-                waited = True
-                on_waiting()
-    except Unreadable as error:
-        return _unread(proc, timer, argv[0], error)
-    proc.wait()
-    timer.cancel()
-    if timer.fired:
-        return EXIT_NONE, f"no login within {LOGIN_SECONDS // 60} minutes; the session was stopped"
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            asking = pool.submit(lambda: ask(argv, cwd, LOGIN_SECONDS, out, keep=keep, plugin="hoa"))
+            for line in _follow(events, asking):
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    event = None
+                if not isinstance(event, dict):
+                    print(line.rstrip(), file=out, flush=True)
+                    texts.append(line)
+                    continue
+                if event.get("type") == "system" and event.get("subtype") == "init":
+                    chrome = _chrome_loaded(event)
+                    continue
+                if event.get("type") == "assistant":
+                    said = "\n".join(block.get("text", "") for block in (event.get("message") or {}).get("content") or []
+                                     if isinstance(block, dict) and block.get("type") == "text")
+                elif event.get("type") == "result":
+                    said = str(event.get("result") or "")
+                    ended = str(event.get("subtype") or "an unnamed result")
+                    final = said if event.get("subtype") == "success" and event.get("is_error") is False else None
+                else:
+                    continue
+                if said.strip():
+                    print(said.rstrip(), file=out, flush=True)
+                    texts.append(said)
+                if not waited and any(row.strip() == WAITING for row in said.splitlines()):
+                    waited = True
+                    on_waiting()
+        try:
+            _, reason, _ = asking.result()
+        except ValueError as error:
+            return EXIT_ERROR, f"cannot read claude's output: {error}"
+        if not code.exists():  # stopped, refused by the budget, or never started
+            if time.monotonic() - began >= LOGIN_SECONDS:
+                return EXIT_NONE, f"no login within {LOGIN_SECONDS // 60} minutes; the session was stopped"
+            return EXIT_ERROR, reason
+        ended_with, stderr = code.read_text().strip(), errors.read_text(encoding="utf-8", errors="replace")
+    finally:
+        for made in files:
+            made.unlink(missing_ok=True)
+    if stderr.strip():
+        print(stderr.rstrip(), file=out, flush=True)
+        texts.append(stderr)
     lines = [row.strip() for text in texts for row in text.splitlines()]
-    if proc.returncode != 0:
-        return EXIT_ERROR, f"claude exited {proc.returncode}: {next((r for r in reversed(lines) if r), '')[:200]}"
+    if ended_with != "0":
+        return EXIT_ERROR, f"claude exited {ended_with}: {next((r for r in reversed(lines) if r), '')[:200]}"
     # A RESULT line said along the way is not the end: only the successful result event's last one counts.
     results = [row.strip() for row in (final or "").splitlines() if row.strip().startswith("RESULT: ")]
     last = results[-1] if results else ""

@@ -135,7 +135,7 @@ class ThePress(TeamCase):
 
     def test_one_failed_person_does_not_stop_the_batch(self):
         self.team()
-        self.claude.reply = lambda text: "NOT DONE: no such member" if "U00000002" in text else "DONE"
+        self.claude.reply = lambda text: "RESULT: failed, no such member" if "U00000002" in text else "RESULT: ok"
         _, run = self.push(self.view("digest"), [ANA, BO, CY])
         self.assertEqual(run["lines"], [f"{ANA}: drafted", f"{BO}: not sent: no such member", f"{CY}: drafted"])
         self.assertEqual(self.marks(), {f"team:digest:{ANA}:{DAY}": "drafted", f"team:digest:{CY}:{DAY}": "drafted"})
@@ -144,7 +144,7 @@ class ThePress(TeamCase):
 
     def test_an_unknown_outcome_is_not_sent_again(self):
         self.team(send="digest")
-        for reply in ("I think it worked.", TimeoutError("claude -p gave no answer in 120 s"), RuntimeError("claude -p exited 1: x"), "DONE already"):
+        for reply in ("I think it worked.", TimeoutError("the run passed 120s and was stopped"), RuntimeError("claude exited 1: x"), "RESULT: ok already", "RESULT: failed"):
             with self.subTest(reply=reply):
                 self.connection.execute("DELETE FROM state WHERE kind='watermark'")
                 self.claude.reply, self.claude.runs = reply, []
@@ -156,7 +156,7 @@ class ThePress(TeamCase):
                 self.assertEqual(self.push(shown, [ANA], mode="send")[0], 409)
                 self.assertEqual(len(self.claude.runs), 1)
         # A look later: the operator ticks it, and a run that says "not" keeps what was not known before it.
-        self.claude.reply = "NOT DONE: no such member"
+        self.claude.reply = "RESULT: failed, no such member"
         self.push(self.view("digest"), [ANA], mode="send")
         self.assertEqual(self.view("digest")["entries"][0]["state"], "unknown")
 
@@ -189,7 +189,7 @@ class ThePress(TeamCase):
                 self.team(send="digest")
                 self.connection.execute("DELETE FROM state WHERE kind='watermark'")
                 self.claude.runs = []
-                self.claude.reply = lambda text: change() or "DONE"
+                self.claude.reply = lambda text: change() or "RESULT: ok"
                 _, run = self.push(self.view("digest"), [ANA, BO], mode="send")
                 self.assertEqual(run["lines"][0], f"{ANA}: sent")
                 self.assertIn("not sent", run["lines"][1])

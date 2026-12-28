@@ -11,6 +11,7 @@ own checks (the origin, a missing item, the journal) stay in the core's tests.
 from __future__ import annotations
 
 import io
+import json
 import os
 import signal
 import sqlite3
@@ -24,7 +25,9 @@ from unittest.mock import patch
 from tests.mail_support import LIB  # noqa: F401 - puts the plugin's lib/ on the path
 
 import sd_mail_email_draft as email_draft
-from sd_db import workflow
+import sd_db
+from sd_dashboard import plugin_budget, realm_sweep as core
+from sd_db import workflow, writes
 from sd_db.config import system_checkout
 from sd_db.errors import SdDbError
 from sd_db.testing import patience
@@ -46,7 +49,7 @@ exit "$(cat "$DOUBLE_DIR/exit" 2>/dev/null || echo 0)"
 """
 #: The double's hang and escape outlast every bound below at the most `patience` grows it (sd:6158). Each pid file
 #: appears whole, with `escaped` before `pid`; `hung` counts a run's bound from `pid` (sd:6299). `stall` delays the hang.
-REPLY = "Subject: The review plan is ready\n\nHi,\n\nThe plan for the review is written down.\n\nThanks\n"
+REPLY = "Subject: The review plan is ready\n\nHi,\n\nThe plan for the review is written down.\n\nThanks\nRESULT: ok\n"
 DRAFTED = "Draft created! Draft ID: r-4242"
 
 
@@ -87,6 +90,8 @@ class DraftCase(ScreenCase):
                                               "SYSTEM_TOOLS_ROOT": str(system_checkout()),
                                               "SYSTEM_TOOLS_CONFIG": str(root / "config"), "EMAIL_FROM": "operator@example.test",
                                               "WORKSPACE_MCP_URL": f"http://127.0.0.1:{self.gmail.server_address[1]}/mcp"})
+        real = sd_db.connect  # the run's budget and cost row are this test's own
+        self.enterContext(patch.object(sd_db, "connect", lambda **options: real(self.path, **options)))
         environment.start()
         self.addCleanup(environment.stop)
         os.environ.pop("DOUBLE_TOKEN", None)
@@ -121,7 +126,7 @@ class DraftCase(ScreenCase):
     def hung(self):
         """The double hangs, and a run's bound counts from its child's pid file (sd:6299)."""
         (self.double / "hang").write_text("")
-        return bound_from(email_draft, self.double / "pid")
+        return bound_from(core, self.double / "pid")
 
     def written(self, name="pid") -> int:
         """A pid the hung double wrote; a failure that says so when it never reached its hang."""
@@ -163,7 +168,7 @@ class TheDraft(DraftCase):
         item = self.task(title="$(touch pwned) `id`")
         self.assertEqual(self.draft(item)[0], 200)
         argv = (self.double / "argv").read_text().split("\n")[:-1]
-        self.assertEqual(argv, ["-p", "--model", "sonnet", "--restricted", "--strict-mcp-config", "--tools", "",
+        self.assertEqual(argv, ["--output-format", "json", "-p", "--model", "sonnet", "--restricted", "--strict-mcp-config", "--tools", "",
                                 "--no-session-persistence"])
         stdin = (self.double / "stdin").read_text()
         self.assertTrue(stdin.startswith(email_draft.PROMPT), stdin)
@@ -177,6 +182,31 @@ class TheDraft(DraftCase):
         (self.home / ".config" / "shell" / "env.sh").write_text("export DOUBLE_TOKEN=from-env-sh\necho noise\n")
         self.assertEqual(self.draft(self.task())[0], 200)
         self.assertEqual((self.double / "token").read_text(), "from-env-sh")
+
+    def costs(self):
+        return [tuple(row) for row in self.connection.execute("SELECT plugin, usd FROM cost")]
+
+    def test_the_run_is_charged_to_the_mail_plugin(self):
+        (self.double / "reply").write_text(json.dumps({"type": "result", "result": REPLY, "total_cost_usd": 0.25}))
+        self.assertEqual(self.draft(self.task())[0], 200)
+        self.assertEqual(self.costs(), [("mail", 0.25)])
+
+    def test_a_spent_budget_starts_no_run_and_the_item_says_why(self):
+        writes.set_setting(self.connection, plugin_budget.KEY, "mail 0")
+        item = self.task()
+        status, answer = self.draft(item)
+        self.assertEqual(status, 503)
+        self.assertIn("the mail plugin spent $0.00 of its $0.00 budget", answer["error"])
+        self.assertEqual(self.last_note(item)["body"], answer["error"])
+        self.assertFalse((self.double / "argv").exists())
+        self.assertEqual((self.tools(), self.costs()), ([], []))
+
+    def test_a_cost_that_was_not_recorded_stays_out_of_the_draft(self):
+        from sd_db import build_run
+
+        with patch.object(build_run, "record_claude", side_effect=sqlite3.OperationalError("database is locked")):
+            self.assertEqual(self.draft(self.task())[0], 200)
+        self.assertEqual(self.tools()[0][1]["body"], "Hi,\n\nThe plan for the review is written down.\n\nThanks")
 
     def test_the_module_names_no_send_tool(self):
         source = Path(email_draft.__file__).read_text()
@@ -205,8 +235,8 @@ class TheFailures(DraftCase):
         with self.hung(), patch.object(email_draft, "MODEL_TIMEOUT", 1):
             status, answer = self.draft(item)
         self.assertLess(time.monotonic() - began, patience(10))
-        self.assertEqual(status, 504)
-        said = "Draft email failed: claude -p gave no answer in 1 s. No Gmail draft was saved."
+        self.assertEqual(status, 503)  # nothing was saved, so the outcome is known
+        said = "Draft email failed: the run passed 1s and was stopped. No Gmail draft was saved."
         self.assertEqual(answer["error"], said)
         self.assertEqual(self.tools(), [])
         self.assertEqual(self.last_note(item)["body"], said)
@@ -216,18 +246,18 @@ class TheFailures(DraftCase):
         # sd:7900: macOS or a sandbox answers EPERM to killpg; the run's own process is killed instead.
         began = time.monotonic()
         with self.hung(), patch.object(email_draft, "MODEL_TIMEOUT", 1), \
-                patch.object(email_draft.os, "killpg", side_effect=PermissionError(1, "Operation not permitted")):
+                patch.object(core.os, "killpg", side_effect=PermissionError(1, "Operation not permitted")):
             status, answer = self.draft(self.task())
         self.assertLess(time.monotonic() - began, patience(10))
         self.assertEqual((status, answer["error"]),
-                         (504, "Draft email failed: claude -p gave no answer in 1 s. No Gmail draft was saved."))
+                         (503, "Draft email failed: the run passed 1s and was stopped. No Gmail draft was saved."))
 
     def test_a_run_slow_to_reach_its_hang_still_loses_its_child(self):
         # sd:6299: under load the double reached its hang after the 1 s bound; the stall makes that certain.
         (self.double / "stall").write_text("")
         with self.hung(), patch.object(email_draft, "MODEL_TIMEOUT", 1):
             status, _ = self.draft(self.task())
-        self.assertEqual(status, 504)
+        self.assertEqual(status, 503)
         self.assert_gone(self.written())
 
     def test_a_descendant_that_left_the_group_does_not_hold_the_timeout(self):
@@ -235,18 +265,17 @@ class TheFailures(DraftCase):
         (self.double / "escape").write_text("")
         with self.hung():
             began = time.monotonic()
-            with patch.object(email_draft, "MODEL_TIMEOUT", 1), patch.object(email_draft, "REAP_TIMEOUT", 1, create=True):
-                with self.assertRaisesRegex(TimeoutError, "gave no answer in 1 s"):
-                    email_draft._model("a question")
+            with patch.object(email_draft, "MODEL_TIMEOUT", 1), patch.object(core, "REAP_SECONDS", 1):
+                self.assertIn("the run passed 1s and was stopped", self.draft(self.task())[1]["error"])
             self.assertLess(time.monotonic() - began, patience(10))
         os.kill(self.written("escaped"), signal.SIGKILL)
 
     def test_a_reply_without_a_subject_line_saves_nothing(self):
-        (self.double / "reply").write_text("Sure! Here is an email you could send.\n")
+        (self.double / "reply").write_text("Sure! Here is an email you could send.\nRESULT: ok\n")
         item = self.task()
         status, answer = self.draft(item)
         self.assertEqual(status, 503)
-        self.assertEqual(answer["error"], "Draft email failed: the reply did not start with a Subject line. No Gmail draft was saved.")
+        self.assertEqual(answer["error"], "Draft email failed: the reply had no Subject line. No Gmail draft was saved.")
         self.assertEqual(self.tools(), [])
         self.assertEqual(self.last_note(item)["body"], answer["error"])
 
@@ -256,7 +285,7 @@ class TheFailures(DraftCase):
         item = self.task()
         status, answer = self.draft(item)
         self.assertEqual(status, 503)
-        self.assertEqual(answer["error"], "Draft email failed: claude -p exited 1: Not logged in. No Gmail draft was saved.")
+        self.assertEqual(answer["error"], "Draft email failed: claude exited 1: Not logged in. No Gmail draft was saved.")
         self.assertEqual(self.tools(), [])
 
     def test_a_refused_draft_saved_nothing(self):

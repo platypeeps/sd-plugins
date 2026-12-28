@@ -63,7 +63,7 @@ class DecisionCase(TeamCase):
                                    (notion._module(), "WAIT", 0.01)):
             self.enterContext(mock.patch.object(owner, name, value))
         self.item = create_item(self.connection, kind="task", title="Pick a store", repo="/repos/team/app")
-        self.claude.reply = "COMMENTS []"
+        self.claude.reply = "COMMENTS []\nRESULT: ok"
 
     def rule(self, question, answer, item=None, at=None):
         item = item or self.item
@@ -82,7 +82,7 @@ class DecisionCase(TeamCase):
             "SELECT body FROM note WHERE kind='question' AND body LIKE '%outside-text%' ORDER BY id")]
 
     def said(self, *comments):
-        self.claude.reply = "COMMENTS " + json.dumps([{"discussion": TALK, "comment": SAID, "item": None, "text": "Why?", **each} for each in comments])
+        self.claude.reply = "COMMENTS " + json.dumps([{"discussion": TALK, "comment": SAID, "item": None, "text": "Why?", **each} for each in comments]) + "\nRESULT: ok"
 
 
 class TheLog(DecisionCase):
@@ -194,7 +194,7 @@ class ThePublish(DecisionCase):
     def test_a_page_that_changes_during_the_run_stops_it(self):
         self.publish()
         self.rule("Next?", "Yes")
-        self.claude.reply = lambda _: self.set("team.notion_page", OTHER) or "COMMENTS []"
+        self.claude.reply = lambda _: self.set("team.notion_page", OTHER) or "COMMENTS []\nRESULT: ok"
         _, run = self.publish()
         self.assertEqual(run["lines"], ["app: not published: its destination changed after the press"])
         self.assertEqual((self.queue(), len(self.drain.started)), ([], 1))
@@ -202,7 +202,7 @@ class ThePublish(DecisionCase):
     def test_a_project_that_left_the_team_during_the_run_is_not_published(self):
         self.publish()
         self.rule("Next?", "Yes")
-        self.claude.reply = lambda _: self.set("dashboard.realms", "realm|work|Work|/repos/none/*") or "COMMENTS []"
+        self.claude.reply = lambda _: self.set("dashboard.realms", "realm|work|Work|/repos/none/*") or "COMMENTS []\nRESULT: ok"
         self.assertIn("app: not published", self.publish()[1]["lines"][0])
         self.assertEqual(self.queue(), [])
 
@@ -303,7 +303,7 @@ class TheComments(DecisionCase):
         self.assertEqual(len(self.questions()), 2)
 
     def test_a_comment_note_names_no_author(self):
-        self.claude.reply = "COMMENTS " + json.dumps([{"discussion": TALK, "comment": SAID, "item": None, "text": "Why?", "author": "Eve Example"}])
+        self.claude.reply = "COMMENTS " + json.dumps([{"discussion": TALK, "comment": SAID, "item": None, "text": "Why?", "author": "Eve Example"}]) + "\nRESULT: ok"
         self.assertIn("were not read", self.press()[0])
         self.assertNotIn("Eve Example", "\n".join(self.connection.iterdump()))
         self.assertIn("Name no author", self.claude.runs[-1][0])
@@ -321,8 +321,9 @@ class TheComments(DecisionCase):
     def test_comments_that_do_not_read_stop_the_publish(self):
         self.rule("Next?", "Yes")
         good = {"discussion": TALK, "comment": SAID, "item": None, "text": "Why?"}
-        for reply in ("", "DONE", "COMMENTS", "COMMENTS {}", "COMMENTS [1]", "COMMENTS [", "NOT READ: no tool", TimeoutError("120 s"), RuntimeError("exit 1"),
-                      *("COMMENTS " + json.dumps([good, {**good, **bad}]) for bad in ({"comment": "../x"}, {"discussion": None}, {"text": 3}, {"text": " "}, {"item": "7"}, {"item": True}))):
+        for reply in ("", "COMMENTS []", "RESULT: ok", *(f"{said}\nRESULT: ok" for said in ("COMMENTS", "COMMENTS {}", "COMMENTS [1]", "COMMENTS [")),
+                      "RESULT: failed, no tool", TimeoutError("120 s"), RuntimeError("exit 1"),
+                      *("COMMENTS " + json.dumps([good, {**good, **bad}]) + "\nRESULT: ok" for bad in ({"comment": "../x"}, {"discussion": None}, {"text": 3}, {"text": " "}, {"item": "7"}, {"item": True}))):
             with self.subTest(reply=reply):
                 self.claude.reply = reply
                 self.assertIn("app: not published: its comments were not read", self.press()[0])
