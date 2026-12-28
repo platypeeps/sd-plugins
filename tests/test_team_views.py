@@ -190,6 +190,28 @@ class WorthAWord(ViewCase):
         self.forge(by_me=[one, two], on_ana=[two])
         self.assertEqual([(each["kind"], each["title"], each["draft"]) for each in self.view("word")["cards"]], [("changes", "Change 2", False), ("changes", "Change 3", False)])
 
+    def test_a_change_with_a_required_review_and_no_named_reviewer_is_one_card_that_names_nobody(self):
+        """sd:16194: a wait the page hides reads as no wait. EVE, asked for it, is on no roster line, so nothing here tells of her."""
+        needs = {"reviewDecision": "REVIEW_REQUIRED"}
+        mine = [pull(1, "Needs a review", **needs), pull(2, "Draft", isDraft=True, **needs), pull(3, "Approved", reviewDecision="APPROVED"), pull(4, "No rule")]
+        self.forge(by_me=mine, rest=mine)
+        self.team("load", roster="")
+        found = self.view("word")
+        self.assertEqual([(each["kind"], each["who"], each["title"], each["draft"]) for each in found["cards"]], [("reviewer", "a teammate", "Needs a review", False)])
+        self.assertEqual(found["state"], "read")
+        # A reviewer who joined the wall alone is not named here either.
+        self.team("load,wall", roster=ROSTER.splitlines()[0].replace(ALL, "wall"))
+        self.forge(by_me=mine, on_ana=[mine[0]], rest=mine)
+        forge_read._KEPT.clear()
+        self.assertEqual(self.cards(), [("reviewer", "a teammate", "Needs a review")])
+
+    def test_a_named_reviewers_card_stays_and_comes_before_one_that_names_nobody(self):
+        self.team()
+        old, one, two = (pull(n, title, reviewDecision="REVIEW_REQUIRED", createdAt=f"2026-09-0{n}T12:00:00Z") for n, title in ((1, "Of nobody"), (2, "Of Ana"), (3, "Of Bo")))
+        self.forge(by_me=[old, one, two], on_ana=[one], on_bo=[two])
+        self.assertEqual([(each["kind"], each["who"], each["title"], each["draft"]) for each in self.view("word")["cards"]],
+                         [("waits", ANA, "Of Ana", True), ("waits", BO, "Of Bo", True), ("reviewer", "a teammate", "Of nobody", False)])
+
     def test_a_shared_ticket_or_repository_offers_the_change_and_no_draft(self):
         """The digest does not speak of either, even where one to that person is open."""
         self.team()
@@ -434,6 +456,13 @@ class TheViews(ScriptCase):
             self.assertIn(said, page)
             self.assertIn(doc["reason"], page)
             self.assertEqual("in anyone&#39;s way" in page or "in anyone's way" in page, not doc["reason"] and not doc["alone"])
+
+    def test_a_change_that_waits_on_no_named_reviewer_says_so_and_offers_no_message(self):
+        page = self.run_page("await view('word'); R.page = ELS.page.html;", word(card(1, "reviewer", "a teammate")))["R"]["page"]
+        self.assertIn("Your change waits on a reviewer", page)
+        self.assertIn("Open the change", page)
+        for never in ("Clear road", "teammate", "data-sheet"):
+            self.assertNotIn(never, page)
 
     def test_the_draft_for_one_person_shows_its_text_and_sends_that_one_alone(self):
         out = self.run_page("await view('word'); R.page = ELS.page.html; await hit('page', { sheet: 'digest', of: '" + ANA + "' }); R.msgs = ELS.msgs.html; R.head = ELS['out-h'].textContent; R.acts = ELS.acts.html; await press('draft');",
