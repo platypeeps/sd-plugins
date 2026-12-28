@@ -114,7 +114,7 @@ def pressable(feature: str, entry: dict) -> bool:
     return entry["state"] in OPEN or feature == "decisions" and entry["state"] == "published"
 
 
-def whose(connection, feature: str) -> tuple[list[dict], frozenset, bool]:
+def _whose(connection, feature: str) -> tuple[list[dict], frozenset, bool]:
     """The people, the repositories, and whether the operator's own rows are all there is."""
     slugs = optin.repositories(connection, feature)
     alone = not optin.areas(connection) or bool(optin.roster(connection)[1])
@@ -301,7 +301,7 @@ def build(connection, feature: str, item: int | None = None, texts: dict | None 
     from . import engage, rulings, work  # they read this module's texts
 
     now = _now()
-    people, slugs, alone = whose(connection, feature)
+    people, slugs, alone = _whose(connection, feature)
     out.update(send=optin.sends(connection, feature), **reach(connection, slugs, alone))
     if feature == "kudos" and out["reason"] == NEEDS_AREAS:
         out["reason"] = "A thanks needs a second person. Set team.areas, and give them a roster line with kudos."
@@ -330,10 +330,10 @@ def destination(connection, feature: str, ident: str, item: int | None) -> str:
     if feature in optin.PUBLISHES:
         from . import rulings
 
-        ours = optin.on(connection, feature) and not whose(connection, feature)[2] and (feature == "wall" or ident in rulings.log(connection, False))
+        ours = optin.on(connection, feature) and not _whose(connection, feature)[2] and (feature == "wall" or ident in rulings.log(connection, False))
         return optin.page(connection) if ours else ""
     if ident == "channel":
-        return optin.channel(connection) if feature == "recap" and optin.on(connection, feature) and not whose(connection, feature)[2] else ""
+        return optin.channel(connection) if feature == "recap" and optin.on(connection, feature) and not _whose(connection, feature)[2] else ""
     if ident == "ticket":
         row = reads.item_by_id(connection, item)
         ref = forge.parse_ref(row["external_id"]) if row is not None and tickets.ref_of(row) else None

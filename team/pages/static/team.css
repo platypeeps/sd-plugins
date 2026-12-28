@@ -88,7 +88,7 @@ button.patch:focus-visible { outline: 3px solid var(--color-focus); outline-offs
 .pick:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin: 0 0 var(--space-md); }
 #edit:not([hidden]) { display: grid; gap: var(--space-2xs); margin: 0 0 var(--space-sm); }
 #edit textarea { width: 100%; }
-#page:not(:empty) + .pick + #mine + #out:not([hidden]), #mine + #out:not([hidden]) { margin-top: var(--space-lg); }
+#mine + #out:not([hidden]) { margin-top: var(--space-lg); }
 #out.one { max-width: 44rem; }
 .msgs { display: grid; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
 .msgs > li { display: grid; gap: var(--space-xs); min-width: 0; padding: var(--space-md); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-panel); }

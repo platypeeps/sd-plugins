@@ -12,7 +12,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   const MOVED = { digest: 'word', load: 'word', wall: 'week', wins: 'week', quest: 'week', badges: 'cheers', kudos: 'cheers' };
   const moved = () => { const id = (/^#view=([a-z]+)$/.exec(location.hash || '') || /[?&]view=([a-z]+)/.exec(location.hash ? '' : location.search) || [])[1];
     if (id && `#view=${MOVED[id] || id}` !== location.hash) history.replaceState(history.state, '', `#view=${MOVED[id] || id}`); };
-  moved(); addEventListener('hashchange', moved); addEventListener('popstate', moved);
+  moved(); addEventListener('hashchange', moved); addEventListener('popstate', moved);  // shell.js follows both
 
   const { html, put } = window.markup;
   const $ = id => document.getElementById(id);
@@ -169,10 +169,9 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   // ---------- The page ----------
   const fault = title => html`<section class="fault"><div><h2>${title}</h2><p class="quiet-text">${DOC.reason}${VIEW === 'week' ? ' It is not an empty week.' : ''}</p><button type="button" class="btn quiet" data-again>Read again</button></div></section>`;
   // A redraw replaces what the focus is on, a refresh in the background too: it goes to the button with the same data.
-  const NOTHING = () => {};
   function held() {
     const el = document.activeElement;
-    if (!el || !el.closest || !el.closest('#page, #stickers, #acts')) return NOTHING;
+    if (!el || !el.closest || !el.closest('#page, #stickers, #acts')) return () => {};
     const same = Object.entries(el.dataset).map(([key, value]) => `[data-${key}="${CSS.escape(value)}"]`).join('');
     return () => { const to = same && $('main').querySelector(same); if (to && to !== document.activeElement) to.focus({ preventScroll: true }); };
   }
