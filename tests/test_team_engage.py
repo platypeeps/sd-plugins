@@ -136,14 +136,18 @@ class TheBadges(EngageCase):
 
     def test_a_badge_read_that_failed_builds_no_recap(self):
         self.team()
-        self.merged = [own(1)]
+        self.gh.rows = lambda query: [own(1)] if "is:merged" in query and " author:" not in query else []  # the badges' own read alone fails
         whole = own(1)
         for name, node in (("no body", {**whole, "body": None}), ("no lines", {**whole, "deletions": "3"}), ("no commits", {**whole, "commits": None}),
                            ("a commit gone", {**whole, "commits": {"totalCount": 1, "nodes": [None]}}), ("no node", None)):
             with self.subTest(name=name):
                 forge_read._KEPT.clear()
                 self.own = {ANA: [node]}
-                self.assertEqual([self.view("cheers")["stickers"]["state"], self.view("recap")["state"]], ["down", "down"])
+                recap = self.view("recap")
+                self.assertEqual([self.view("cheers")["stickers"]["state"], recap["state"]], ["down", "partial"])
+                # What merged was read, so it stands. The text for the channel is not built from a part.
+                self.assertEqual((len(recap["rows"]), recap["entries"][0]["state"], recap["entries"][0]["text"]), (1, "none", ""))
+                self.assertIn("badges were not read", recap["reason"])
         self.own = {}
         for name, node in (("no reviews", {**reviewed(1, [], [], ANA), "reviews": None}), ("no moment", reviewed(1, [("11:00", ANA)], ["x"], ANA))):
             with self.subTest(name=name):

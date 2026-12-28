@@ -69,6 +69,16 @@ class ThisWeek(ViewCase):
         self.assertEqual((found["state"], found["patches"]), ("down", None))
         self.assertIn("HTTP 502", found["reason"])
 
+    def test_the_quest_stands_when_the_picture_was_not_read(self):
+        self.team("wins,quest")
+        self.gh.broken = SimpleNamespace(returncode=1, stdout="", stderr="gh: HTTP 502")
+        self.assertEqual(self.view("week")["state"], "down")  # no quest is set, so nothing was read
+        item = create_item(self.connection, kind="task", title="Our goal", repo="/repos/team/app")
+        self.set("team.quest", f"sd:{item}")
+        found = self.view("week")
+        self.assertEqual((found["state"], found["patches"], [part["what"] for part in found["quest"]["parts"] or ()]), ("partial", None, ["Our goal"]))
+        self.assertRegex(found["reason"], "^This week's picture was not read. .*HTTP 502")
+
     def test_a_feature_that_is_off_leaves_its_part_out(self):
         self.team("wins")
         self.assertIsNone(self.view("week")["quest"])
@@ -344,6 +354,16 @@ class TheViews(ScriptCase):
         for said in ("The week was not read", "HTTP &lt;502&gt;", "It is not an empty week.", "data-again"):
             self.assertIn(said, out["R"]["page"])
         self.assertNotIn("A new picture starts", out["R"]["page"])
+
+    def test_the_quest_without_its_picture_says_no_quiet_text(self):
+        quest = {"parts": [{"what": "One", "url": "", "state": "done"}], "reason": ""}
+        page = self.run_page("await view('week'); R.page = ELS.page.html;", week(state="partial", reason="HTTP 502", patches=None, quest=quest))["R"]["page"]
+        self.assertIn("HTTP 502", page)
+        self.assertIn('class="binding"', page)
+        for quiet in ("A new picture starts", "The first change", "add wins", "Every patch"):
+            self.assertNotIn(quiet, page)
+        page = self.run_page("await view('week'); R.page = ELS.page.html;", week(state="unset", reason="Set team.quest.", patches=None, quest={"parts": None, "reason": "Set team.quest."}))["R"]["page"]
+        self.assertEqual(page.count("Set team.quest."), 1)
 
     def test_the_wall_is_published_without_the_quilt(self):
         button = "Publish the team wall to Notion"

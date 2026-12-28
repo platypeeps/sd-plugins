@@ -158,6 +158,32 @@ class TheScript(ScriptCase):
         self.assertIn(" disabled", out["R"]["acts"])
         self.assertIn(">Hi @bo</textarea>", out["R"]["msgs"])
 
+    def test_a_sentence_that_does_not_preview_can_be_reached_and_corrected(self):
+        """The view opens on the first thanks, so "Show another" is the way back to the bad sentence of the second."""
+        look = "R.{0} = [ELS.msgs.html, ELS.acts.html, ELS.said.textContent]; "
+        out = self.run_page(self.TYPE + "await view('cheers'); await hit('acts', { next: '' }); type('bo-example', 'Hi @bo'); await leave('bo-example'); await view('recap'); await view('cheers'); await flush(); "
+                            + look.format("back") + "await press('send'); await hit('acts', { next: '' }); " + look.format("bad") + "await press('send'); type('bo-example', 'Hi Bo'); await leave('bo-example'); "
+                            + look.format("good") + "await press('send');", cheers(entry(ANA, **self.GIVE), entry(BO, **self.GIVE)),
+                            "if (path === '/api/team/recap') return [200, DOC.thanks]; if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { state: 'done', lines: ['x'] }];"
+                            " if (path === '/api/team/preview') return body.texts['bo-example'].includes('@') ? [400, { error: 'A sentence cannot hold @' }]"
+                            " : [200, { ...DOC.thanks, key: 'n'.repeat(64), entries: DOC.thanks.entries.map((e, n) => n ? { ...e, text: body.texts['bo-example'] } : e) }];")
+        for at in ("back", "bad"):
+            self.assertRegex(out["R"][at][1], r'data-mode="send" disabled')
+            self.assertRegex(out["R"][at][1], r"data-next>")
+            self.assertEqual(out["R"][at][2], "A sentence cannot hold @")
+        self.assertIn(">Hi @bo</textarea>", out["R"]["bad"][0])
+        self.assertNotIn(" disabled", out["R"]["good"][1])
+        self.assertEqual([(post[1]["ids"], post[1]["key"], post[1]["texts"]) for post in out["posts"] if post[0] == "/api/team/press"], [([BO], "n" * 64, {BO: "Hi Bo"})])
+
+    def test_a_refused_item_number_keeps_the_box_that_takes_another(self):
+        refused = self.run_page("await view('handoff'); R.pick = ELS.pick.hidden;", document(), "if (path.startsWith('/api/team/handoff')) return [400, { error: \"item is not an item's number\" }];", "?item=1234567890123")
+        self.assertIs(refused["R"]["pick"], False)
+
+    def test_an_emptied_handoff_keeps_its_box(self):
+        out = self.run_page("await view('handoff'); ELS.text.listeners.input.forEach(f => f({ target: { value: '' } })); await view('recap'); await view('handoff'); R.out = ELS.out.hidden; R.edit = ELS.edit.hidden;",
+                            document([], feature="handoff", item=5, text="Built text", ticket=None), search="?item=5")
+        self.assertEqual(out["R"], {"out": False, "edit": False})
+
     def test_an_edited_sentence_outlives_a_look_at_another_view(self):
         out = self.run_page(self.TYPE + "await view('cheers'); type('ana-example', 'Mine'); await leave('ana-example'); await view('recap'); await view('cheers'); await flush();",
                             cheers(entry(ANA, **self.GIVE)),

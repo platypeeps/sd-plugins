@@ -44,7 +44,8 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   const feature = () => (SHEET ? SHEET.feature : VIEW === 'cheers' ? 'kudos' : VIEW);
   // Cheers goes through the named thanks, then the reviews with no name, one at a time.
   const turn = () => { const t = DOC && DOC.thanks, all = t ? t.entries.length + t.nameless.length : 0, at = all ? NTH % all : 0; return { all, at, nameless: t && t.nameless[at - t.entries.length] }; };
-  const another = () => html`<button class="btn bare" type="button" data-next${busy || STALE ? html` disabled` : ''}>Show another</button>`;
+  // Open while STALE too: it is the way to the sentence that did not preview.
+  const another = () => html`<button class="btn bare" type="button" data-next${busy ? html` disabled` : ''}>Show another</button>`;
   const single = () => !!SHEET || VIEW === 'cheers';
   // A decision page that holds its text already is still pressed, for the comments on it.
   const open = e => e.state === 'open' || e.state === 'unknown' || (feature() === 'decisions' && e.state === 'published');
@@ -68,8 +69,8 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   function drawOut() {
     const d = outDoc(), list = entries(), handoff = VIEW === 'handoff', pages = PAGES.includes(feature()), alone = single();
     const text = handoff && d && d.item ? (TYPED[d.item] ?? d.text) : '', off = html` disabled`, hold = busy || STALE;
-    $('pick').hidden = !handoff || !d || d.state === 'off';
-    $('out').hidden = !list.length && !(handoff && text) && !(handoff && d && d.ticket);
+    $('pick').hidden = !handoff || !(d ? d.state !== 'off' : FAILED);
+    $('out').hidden = !list.length && !(handoff && d && d.item);
     $('out').className = alone ? 'one' : '';
     $('out-h').textContent = SHEET && SHEET.feature === 'digest' ? `A word to ${SHEET.id}` : pages ? 'Notion pages' : VIEW === 'cheers' && list.length
       ? `${person(list[0])} ${list[0].id.split(':')[1] === 'handoff' ? 'finished what you handed over' : 'reviewed your change'}` : 'Messages';
@@ -122,7 +123,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   function week() {
     if (!DOC) return html`<section aria-busy="true" aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">Reading the week…</h2></div><div class="quilt">${grid(() => GAP)}</div></section>`;
     const q = quest(DOC.quest) || { band: '', said: '' }, patches = DOC.patches, last = patches ? Math.max(0, Math.ceil(patches.length / ALL) - 1) : 0;
-    if (!patches) return html`<section aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">${DOC.quest ? 'Our quest' : 'No quilt here yet'}</h2></div>${q.band}<div class="under">${q.said || html`<p class="quiet-text">To sew this week's changes into a quilt, add wins to team.features in the plugin's Settings.${DOC.state === 'unset' ? ` ${DOC.reason}` : ''}</p>`}${publish()}</div></section>`;
+    if (!patches) return html`<section aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">${DOC.quest ? 'Our quest' : 'No quilt here yet'}</h2></div>${q.band}<div class="under">${q.said ? html`${q.said}${DOC.quest.parts && unread() ? html`<p class="quiet-text">${unread()}</p>` : ''}` : html`<p class="quiet-text">To sew this week's changes into a quilt, add wins to team.features in the plugin's Settings.${DOC.state === 'unset' ? ` ${DOC.reason}` : ''}</p>`}${publish()}</div></section>`;
     const now = PICTURE < 0 || PICTURE > last ? last : PICTURE, from = now * ALL, here = patches.slice(from, from + ALL), full = here.length === ALL;
     const gone = aside(), x = here[PICKED], stop = x ? PICKED : here.length - 1;
     const patch = (r, c) => { const n = at(r, c), p = here[n]; if (!p) return GAP;

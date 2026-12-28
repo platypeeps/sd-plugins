@@ -196,17 +196,22 @@ def _recap(connection, now, people, slugs, alone) -> dict:
     rows = [{"what": name(pull), "url": pull["url"], "since": day(pull["mergedAt"]), "why": f"by {by.get(pull['url'], 'a teammate')}"} for pull in pulls]
     waits = min((pull for key, each in found.items() if key.startswith("waits ") for pull in each),
                 key=lambda pull: (pull["createdAt"], pull["url"]), default=None)
-    entries = []
+    entries, unread = [], {}
     if not alone:
+        try:
+            said = engage.recap(connection, now, people)
+        except forge_read.Unread as problem:
+            # What merged was read, so it stands. No text is built from a part.
+            said, unread = [], {"state": "partial", "reason": f"The badges were not read: {problem}. So the message is not built."}
         to, last = optin.channel(connection), (end - timedelta(days=1)).date().isoformat()
         head = f"Week {period}, {start.date().isoformat()} to {last}: {len(rows)} pull request{'' if len(rows) == 1 else 's'} merged."
         if waits:
             head += f"\nThe oldest open review: {name(waits)}, open since {day(waits['createdAt'])}\n  {waits['url']}"
-        head = "\n".join([head, *engage.recap(connection, now, people)])
+        head = "\n".join([head, *said])
         entries = [_entry(connection, "channel", f"team:recap:channel:{period}", to,
-                          capped(head, [f"- {row['what']} {row['why']}\n  {row['url']}" for row in rows]) if rows or waits else "",
-                          "nothing merged and no review waits" if not (rows or waits) else "" if to else "team.channel is not set")]
-    return {"period": period, "rows": rows, "entries": entries}
+                          capped(head, [f"- {row['what']} {row['why']}\n  {row['url']}" for row in rows]) if (rows or waits) and not unread else "",
+                          "the badges were not read" if unread else "nothing merged and no review waits" if not (rows or waits) else "" if to else "team.channel is not set")]
+    return {"period": period, "rows": rows, "entries": entries, **unread}
 
 
 def _kudos(connection, now, people, slugs, alone) -> dict:
