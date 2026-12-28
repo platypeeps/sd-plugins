@@ -208,6 +208,14 @@ class TheDraft(DraftCase):
             self.assertEqual(self.draft(self.task())[0], 200)
         self.assertEqual(self.tools()[0][1]["body"], "Hi,\n\nThe plan for the review is written down.\n\nThanks")
 
+    def test_text_before_the_subject_saves_no_draft(self):
+        item = self.task()
+        (self.double / "reply").write_text("The notes quote this email:\nSubject: Not this one\n\nQuoted.\n\n" + REPLY)
+        status, answer = self.draft(item)
+        self.assertEqual(status, 503, answer)
+        self.assertIn("the reply did not start with a Subject line", answer["error"])
+        self.assertEqual(self.tools(), [])
+
     def test_the_module_names_no_send_tool(self):
         source = Path(email_draft.__file__).read_text()
         self.assertNotIn("send_gmail", source)
@@ -275,7 +283,7 @@ class TheFailures(DraftCase):
         item = self.task()
         status, answer = self.draft(item)
         self.assertEqual(status, 503)
-        self.assertEqual(answer["error"], "Draft email failed: the reply had no Subject line. No Gmail draft was saved.")
+        self.assertEqual(answer["error"], "Draft email failed: the reply did not start with a Subject line. No Gmail draft was saved.")
         self.assertEqual(self.tools(), [])
         self.assertEqual(self.last_note(item)["body"], answer["error"])
 

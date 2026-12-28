@@ -94,13 +94,11 @@ def prompt(state: dict) -> str:
 
 def reply(text: str) -> tuple[str, str]:
     """`(subject, body)` from the model's reply, or `ValueError` saying what was wrong with it."""
-    lines = text.splitlines()
-    # The core's line on a cost it did not record can stand before the reply (`claude_text.run`).
-    at = next((at for at, line in enumerate(lines) if line.strip().startswith("Subject:")), len(lines))
-    found = re.fullmatch(r"Subject:\s*(.+)", "".join(lines[at:at + 1]).strip())
+    lines = text.strip().splitlines()
+    found = re.fullmatch(r"Subject:\s*(.+)", lines[0].strip()) if lines else None
     if not found or len(found[1]) > 200:
-        raise ValueError("the reply had no Subject line")
-    body = "\n".join(lines[at + 1:]).strip()
+        raise ValueError("the reply did not start with a Subject line")
+    body = "\n".join(lines[1:]).strip()
     if not body:
         raise ValueError("the reply had no body")
     return found[1].strip(), body

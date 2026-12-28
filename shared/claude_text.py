@@ -7,9 +7,9 @@ and `claude_stdin.sh` opens it as stdin, removes it and becomes claude.
 
 from __future__ import annotations
 
-import io
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 COMMAND = Path(__file__).resolve().with_name("claude_stdin.sh")
 TIMEOUT = 120
@@ -24,11 +24,11 @@ class NotStarted(Failed):
 
 
 def run(plugin: str, prompt: str, arguments, timeout: int = TIMEOUT) -> str:
-    """The reply before its last line, `RESULT: ok`, which the prompt asks for. The core prints a cost it could not
-    record ahead of the reply, so a caller looks for its own lines and does not count from the first."""
+    """The reply before its last line, `RESULT: ok`, which the prompt asks for."""
     from sd_dashboard import realm_sweep
 
-    out = io.StringIO()
+    printed: list[str] = []
+    out = SimpleNamespace(write=printed.append)
     with tempfile.TemporaryDirectory(prefix="sd-claude-", ignore_cleanup_errors=True) as folder:
         asked = Path(folder, "prompt")
         asked.write_text(prompt, encoding="utf-8")
@@ -38,4 +38,5 @@ def run(plugin: str, prompt: str, arguments, timeout: int = TIMEOUT) -> str:
             raise Failed(f"the reply did not read: {error}") from None
         if code != realm_sweep.EXIT_OK:
             raise (NotStarted if asked.exists() else Failed)(reason)
-    return out.getvalue().rstrip().rpartition("\n")[0]
+    # `ask` prints the reply last, in one print: its text, then a newline. A cost it could not record is a print before.
+    return printed[-2].rpartition("\n")[0]
