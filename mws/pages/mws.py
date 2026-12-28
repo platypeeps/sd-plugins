@@ -7,7 +7,8 @@ the studio's Overview tile (`place-tiles.conf`), run by the core's `/api/place/t
 adds no command of its own. It reads only: firing a run and starting a job stay the studio's.
 
 `?studio=<name>` reads a studio on another machine (sd:16078), one `mws.remotes` names by its `tailscale serve` address.
-That studio's own page is then the control surface; the tile's commands run on this machine and are never offered for it."""
+Its Start, Stop and Status are those of a tile of its own, `<mws.tile>-<name>` (sd:16129), whose line names that machine
+as its host: a press writes a request, and that machine runs its own act line. This machine's tile is never offered for it."""
 
 from __future__ import annotations
 
@@ -53,7 +54,8 @@ def _read(read):
     remotes = _remotes(writes.read_settings(read.connection, ["mws.remotes"]).get("mws.remotes"))
     name = (read.parameters.get("studio") or [""])[0]
     if name:
-        base, tile = remotes.get(name, ""), ""
+        base = remotes.get(name, "")
+        tile = f"{tile}-{name}" if base else ""
     out = {"read": read.now, "studio": name, "studios": list(remotes), "base": base, "tile": tile, "state": "read", "reason": "", "unread": [], "short": [], "runs": [], "jobs": [],
            "experiments": []}
 

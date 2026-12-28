@@ -133,6 +133,13 @@ from `sd_dashboard`.
     reads one. On that machine, start the studio with
     `MEZMO_WORLD_SIMULATOR_STUDIO_ALLOW_HOSTS=<machine>.<tailnet>.ts.net`
     and run `tailscale serve --bg --https=8740 http://127.0.0.1:8740`.
+  - Start, Stop and Status for the studio `work` are those of the tile
+    `work/simulator-work`: the tile's id, then `-` and the studio's
+    name. Its line in `place-tiles.conf` names the other machine as its
+    host, and that machine's own file holds the same tile and actions.
+    A press is a request, which that machine runs within five minutes.
+    With no such tile the page names the line to add, and it never
+    offers this machine's buttons for another studio.
   - The studio has no login: every device your tailnet lets reach that
     port can start its runs, paid ones too.
 
