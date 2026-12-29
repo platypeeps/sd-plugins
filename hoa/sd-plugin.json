@@ -25,6 +25,10 @@
     "light_system_folder": {
       "description": "Google Drive folder id of the Light System folder, which holds one folder per street light (LGT-1, LGT-2, ...). The dashboard's HOA map attachments (pack sd:7667) list and upload a light's files under it, through workspace-mcp as `google_account`",
       "pattern": "^[A-Za-z0-9_-]{10,}$"
+    },
+    "repos": {
+      "description": "The checkouts that are this area's, as globs, comma-separated; ~ is the home folder. The repo whose folder is named hoa is the area's without it",
+      "pattern": "[^,\\s][^,]*(?:,\\s*[^,\\s][^,]*)*"
     }
   }
 }

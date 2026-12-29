@@ -3,5 +3,11 @@
   "description": "Adds the Home page: Home Assistant tiles and a map of the lot's lines, equipment and plants. For the operator at home.",
   "dashboard": {
     "pages": "pages"
+  },
+  "config": {
+    "repos": {
+      "description": "The checkouts that are this area's, as globs, comma-separated; ~ is the home folder",
+      "pattern": "[^,\\s][^,]*(?:,\\s*[^,\\s][^,]*)*"
+    }
   }
 }

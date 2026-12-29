@@ -472,23 +472,38 @@ def _lots(path: Path | None, base: Path | None, features: list[dict]) -> dict:
     return {"error": "", "source": str(path), "fetched_at": fetched}
 
 
+#: The config key that names the area's other checkouts, as globs (sd:16420): a workflow database setting row.
+REPOS_KEY = "hoa.repos"
+
+
 def _items(connection, repo: str | None, now: str, today: date) -> dict:
-    """The checkout's open items of every kind, and any other whose own area is hoa (pack sd:8010), less any whose
-    own area is home; ranked: overdue, then due within a week, then the rest; priority breaks
-    ties. A report is its family's (`places.area_of`), so it is not here (sd:4959). Each is the Tasks page's row
+    """The checkout's open items of every kind, those of each checkout the plugin's `repos` key names (sd:16420), and
+    any other whose own area is hoa (pack sd:8010), less any whose own area is home; ranked: overdue, then due within
+    a week, then the rest; priority breaks ties. A report is its family's (`places.area_of`), so it is not here (sd:4959). Each is the Tasks page's row
     (`tasks_screen._rows`, read in one snapshot as `places.tasks` reads it), so its Details on HOA are the Tasks page's
     (sd:5671), with its revision, moves, edit capability and issue targets; HOA adds `due_days` and `state`. `done` holds
     the week's done ones (`places.task_rows`), so Done keeps its Undo (sd:5752); each is `ok`, and none is counted.
     `lead` says whether the store takes a lead (`tasks_screen.has_lead`), for Details' Lead field (sd:11416)."""
+    from sd_dashboard import setting_rows
     from sd_dashboard.operations_screen import one_snapshot
-    from sd_dashboard.places import area_of, task_rows
+    from sd_dashboard.places import area_of, realm_of, realms, task_rows
     from sd_dashboard.tasks_screen import has_lead
 
     if repo is None:
         return {"error": "no checkout: no repo named hoa is registered", "rows": [], "done": []}
     with one_snapshot(connection):
+        rules = realms(connection)
+        if rules["state"] == "error":  # which checkouts are HOA's is unknown, and a shorter count would hide that
+            return {"error": f"the areas' repos: {rules['problems'][0]}", "rows": [], "done": []}
+        # Read here too: `realms` leaves out, in silence, an area whose plugin's keys did not read.
+        named, _, problem = setting_rows.text(connection, REPOS_KEY)
+        if problem:
+            return {"error": f"{REPOS_KEY}: {problem}", "rows": [], "done": []}
+        globs = [os.path.expanduser(part.strip()) for part in (named or "").split(",") if part.strip()]
+        areas = [*rules["list"], {"id": "hoa", "globs": globs}]
         # pack sd:8010: an item of another checkout whose own area is hoa is HOA's too, so every repo's rows are read.
-        rows, done = task_rows(connection, lambda path, kind, own=None: area_of(path, kind, repo, own) == "hoa", now=now)
+        rows, done = task_rows(connection, lambda path, kind, own=None: (
+            area_of(path, kind, repo, own) or realm_of(path, kind, areas, repo)) == "hoa", now=now)
         lead = has_lead(connection)
     for row in rows + done:
         try:
