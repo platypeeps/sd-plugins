@@ -14,6 +14,8 @@ import hashlib
 import json
 import re
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import datetime, timedelta
 
 from . import forge_read, optin
@@ -191,18 +193,23 @@ def _recap(connection, now, people, slugs, alone) -> dict:
     from . import engage
 
     period, start, end = week(now)
-    pulls, by, found = landed("recap", f"is:pr is:merged merged:{start.isoformat()}..{(end - timedelta(seconds=1)).isoformat()}", people, slugs, alone,
-                         {f"waits {at}": f"is:pr is:open draft:false review:required{inside}" for at, inside in enumerate(parts(slugs))})
+    said, unread = [], {}
+    # The two forge reads run at once (sd:16426). `landed` takes the thread, in this caller's context: the badges' read uses the connection.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reading = pool.submit(copy_context().run, landed, "recap", f"is:pr is:merged merged:{start.isoformat()}..{(end - timedelta(seconds=1)).isoformat()}",
+                              people, slugs, alone, {f"waits {at}": f"is:pr is:open draft:false review:required{inside}" for at, inside in enumerate(parts(slugs))})
+        if not alone:
+            try:
+                said = engage.recap(connection, now, people)
+            except forge_read.Unread as problem:
+                # What merged stands without the badges. No text is built from a part.
+                unread = {"state": "partial", "reason": f"The badges were not read: {problem}. So the message is not built."}
+        pulls, by, found = reading.result()
     rows = [{"what": name(pull), "url": pull["url"], "since": day(pull["mergedAt"]), "why": f"by {by.get(pull['url'], 'a teammate')}"} for pull in pulls]
     waits = min((pull for key, each in found.items() if key.startswith("waits ") for pull in each),
                 key=lambda pull: (pull["createdAt"], pull["url"]), default=None)
-    entries, unread = [], {}
+    entries = []
     if not alone:
-        try:
-            said = engage.recap(connection, now, people)
-        except forge_read.Unread as problem:
-            # What merged was read, so it stands. No text is built from a part.
-            said, unread = [], {"state": "partial", "reason": f"The badges were not read: {problem}. So the message is not built."}
         to, last = optin.channel(connection), (end - timedelta(days=1)).date().isoformat()
         head = f"Week {period}, {start.date().isoformat()} to {last}: {len(rows)} pull request{'' if len(rows) == 1 else 's'} merged."
         if waits:

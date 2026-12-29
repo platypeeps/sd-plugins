@@ -235,6 +235,11 @@ class TheScript(ScriptCase):
             self.assertTrue(out["R"]["sub"])
             self.assertNotIn("undefined", out["R"]["rows"])
 
+    def test_the_recap_says_how_long_its_first_read_can_take_until_it_is_read(self):
+        out = self.run_page("const shown = view('recap'); R.reading = ELS.sub.textContent; await shown; R.read = ELS.sub.textContent;", document(feature="recap"))
+        self.assertIn("first read after a restart can take up to a minute", out["R"]["reading"])
+        self.assertNotIn("minute", out["R"]["read"])
+
     def test_the_pages_of_the_log_are_published_and_never_sent(self):
         url = "https://www.notion.so/x"
         doc = document([entry("app"), entry("tool", "published", was={"state": "published", "url": url}), entry("web", "unknown"),
