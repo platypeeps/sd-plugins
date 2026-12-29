@@ -153,7 +153,8 @@ class TheManifest(unittest.TestCase):
             self.assertEqual(added.returncode, 0, added.stderr)
             listed = subprocess.run([*sd, "list", "--json"], capture_output=True, text=True, env=environ, timeout=60)
             self.assertEqual(listed.returncode, 0, listed.stderr)
-        (entry,) = json.loads(listed.stdout)
+        # The core lists its built-in plugins too.
+        (entry,) = [row for row in json.loads(listed.stdout) if row["prefix"] == "research"]
         self.assertEqual((entry["skills"], entry["agents"], entry["bin"]),
                          (["sd-research", "sd-research-repo"], ["sd-source-reader", "sd-claim-verifier"],
                           ["sd-research-kit"]))
