@@ -326,6 +326,32 @@ class TheDocument(Fixture):
             items = self.doc()["items"]
         self.assertEqual((items["error"], items["rows"]), ("the areas' repos: not read: database is locked", []))
 
+    def test_a_failed_plugin_config_read_keeps_the_named_checkouts_items(self):
+        """Review of sd:16420: the core leaves out an area whose plugin's keys did not read, so the lamp lost its rows in
+        silence. The page reads the key's row itself."""
+        self.repo("/work/hoa-water")
+        water = self.item("Test the well", kind="task", repo="/work/hoa-water", due="2026-08-01")
+        writes.set_setting(self.connection, "hoa.repos", "/srv/none, /work/hoa-*")
+        with mock.patch.object(places, "plugin_repos", return_value={}):
+            items = self.doc()["items"]
+        self.assertEqual((items["error"], [r["id"] for r in items["rows"]]),
+                         ("", [self.late, water, self.soon, self.later, self.task, self.blocked]))
+
+    def test_a_repos_row_that_does_not_read_leaves_the_items_not_read(self):
+        """Review of sd:16420: the realms row reads and the key's row does not, so the count is unknown, not shorter."""
+        read = writes.read_settings
+
+        def refuse(connection, keys):
+            if "hoa.repos" in keys:
+                raise sqlite3.OperationalError("database is locked")
+            return read(connection, keys)
+
+        with mock.patch.object(writes, "read_settings", refuse), mock.patch.object(places, "plugin_repos", return_value={}):
+            doc = self.doc()
+        self.assertEqual((doc["items"]["error"], doc["items"]["rows"]),
+                         ("hoa.repos: not read: OperationalError: database is locked", []))
+        self.assertEqual(doc["thresholds"]["error"], "", "the other rows read")
+
     def test_a_scheduled_occurrence_is_no_item_until_it_opens(self):
         """sd:5670: as Tasks does, the table hides a scheduled occurrence (pack sd:5648); a pack before it shows the row."""
         flush = self.schedule(self.item("Flush the hydrants", kind="task", repo=str(self.hoa)), "2026-09-09")
