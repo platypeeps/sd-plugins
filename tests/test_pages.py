@@ -196,7 +196,8 @@ class ThePlugins(unittest.TestCase):
 
             for root in roots:
                 self.assertEqual(sd("add", str(root)).returncode, 0, root.name)
-            listed = json.loads(sd("list", "--json").stdout)
+            # The core lists its own built-in plugins too, and names them itself.
+            listed = [row for row in json.loads(sd("list", "--json").stdout) if not row.get("builtin")]
         self.assertEqual({row["prefix"]: row.get("name") for row in listed if row.get("name")}, self.NAMES)
         with mock.patch.object(v2, "CORE", core_without_ours()):
             self.addCleanup(plugins.install, [])
