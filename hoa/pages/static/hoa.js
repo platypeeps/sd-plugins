@@ -64,7 +64,7 @@ let polling = 0;
 
   // ---------- Annunciator ----------
   // build: every cell is a reading of the document or unknown with its reason; the design's mail-only facts (the 05:50 fault,
-  // "9 overdue") have no reader, so Water is unknown and Tasks counts the checkout's open items (sd:4959: every kind).
+  // "9 overdue") have no reader, so Water is unknown and Tasks counts the area's open items (sd:4959: every kind).
   // sd:10589: each daily feed is current, stale or unknown on its own (hoa_screen.FEEDS); the alarm log has no state.
   const FEED_STATE = { current: 'ok', stale: 'caution', unknown: 'unknown' };
   const feedText = f => f.state === 'unknown' ? (f.error ? `unknown: ${f.error}` : 'unknown: no rows') : `${f.state} · latest ${f.latest.slice(0, 10)} · ${f.age_days} d old`;

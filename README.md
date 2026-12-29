@@ -29,7 +29,12 @@ dashboard does not read it as a page. Code shared with the core imports
 from `sd_dashboard`.
 
 - `hoa/`: the HOA page, `/hoa` (water system, trends, alarms, phone).
-- `home/`: the Home page, `/home`, with its Map view. The Map's
+  `hoa.repos` names more checkouts that are this area's, as globs,
+  comma-separated: their rows list under HOA, and its Tasks lamp counts
+  them. The repo whose folder is named `hoa` is the area's without it,
+  and the page's readings come from that one alone.
+- `home/`: the Home page, `/home`, with its Map view. `home.repos`
+  names the checkouts that are this area's, in the same form. The Map's
   services are three Settings rows, as a public repository names no
   place: `dashboard.home_map_locator` (the https address of an ArcGIS
   geocode service's `findAddressCandidates`),
