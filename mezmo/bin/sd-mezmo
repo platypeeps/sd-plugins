@@ -9,7 +9,8 @@ from pathlib import Path
 USAGE = """usage: sd-mezmo jenkins <path to jenkins.sh>
 
 Read the newest build of each of your open pull requests into the workflow database, for a job every 10 minutes on the
-machine where Jenkins answers. The Mezmo page's Jenkins view reads those rows. Exit 1: a pull request was not read."""
+machine where Jenkins answers. The Mezmo page's Jenkins view reads those rows. Exit 1: a pull request was not read,
+and for more than a StrongDM logout of under 4 working hours."""
 
 
 def main(argv):
