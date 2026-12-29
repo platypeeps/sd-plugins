@@ -316,10 +316,15 @@ class TheCommand(unittest.TestCase):
         """As the on-call rollouts job does: a pack merge leaves this machine a build behind, and only `sd` can follow it."""
         folder = self.home / "bin"
         folder.mkdir()
-        (folder / "sd").write_text(f"#!/bin/sh\necho \"$*\" >> '{self.home}/sd-calls'\n")
+        (folder / "sd").write_text(f"#!/bin/sh\necho \"$*\" >> '{self.home}/sd-calls'\n"
+                                   "case \"$3\" in mezmo.*) echo \"no plugin registered under prefix 'mezmo'\" >&2; exit 1;; esac\n"
+                                   "echo 'a real fault' >&2\n")
         (folder / "sd").chmod(0o755)
-        self.assertEqual(self.run_it("jenkins", "/nowhere/jenkins.sh", path=f"{folder}:/usr/bin:/bin").returncode, 1)
-        self.assertEqual((self.home / "sd-calls").read_text(), "config get mezmo.owners\n")
+        done = self.run_it("jenkins", "/nowhere/jenkins.sh", path=f"{folder}:/usr/bin:/bin")
+        self.assertEqual(done.returncode, 1)
+        # The collector's machine need not register this plugin, and a fault of `sd` still shows.
+        self.assertEqual(done.stderr, "a real fault\n")
+        self.assertEqual((self.home / "sd-calls").read_text(), "config get sd.hub_name\n")
 
     def test_a_wrong_line_says_the_usage(self):
         for args in ((), ("jenkins",), ("other", "x"), ("jenkins", "x", "y")):

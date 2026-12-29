@@ -22,8 +22,9 @@ def main(argv):
         return 1
     if sd:
         # Before the import: a pack merge leaves a satellite a build behind the hub, and an `sd` command is what follows it.
+        # A core key, as this machine need not register the plugin, and `sd` refuses a prefix it does not know.
         with suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run([sd, "config", "get", "mezmo.owners"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=720, check=False)
+            subprocess.run([sd, "config", "get", "sd.hub_name"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=720, check=False)
     pack = Path(named).resolve() if named else Path(sd).resolve().parents[1]
     sys.path[1:1] = [str(pack / "lib"), str(pack / "lib" / "sd_pack"), str(pack / "dashboard"),
                      str(Path(__file__).resolve().parents[1] / "pages" / "lib")]
