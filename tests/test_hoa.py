@@ -309,6 +309,23 @@ class TheDocument(Fixture):
                           (self.blocked, "task", "queued", None)])
         self.assertEqual((rows[0]["priority"], rows[-1]["status"]), (1, "blocked"))
 
+    def test_items_are_those_of_every_checkout_the_repos_key_names(self):
+        """sd:16420: the core lists such a checkout's rows under HOA on Tasks, so the Tasks lamp counts them too."""
+        self.repo("/work/hoa-water")
+        water = self.item("Test the well", kind="task", repo="/work/hoa-water", due="2026-08-01")
+        self.item("A report is no task", kind="report", repo="/work/hoa-water", due="2026-08-01")
+        self.assertNotIn(water, [r["id"] for r in self.doc()["items"]["rows"]])
+        with mock.patch.object(places, "plugin_repos", return_value={"hoa": ["/work/hoa-*"]}):
+            rows = self.doc()["items"]["rows"]
+        self.assertEqual([r["id"] for r in rows], [self.late, water, self.soon, self.later, self.task, self.blocked])
+
+    def test_areas_that_do_not_read_leave_the_items_not_read(self):
+        """sd:16420: which checkouts are HOA's is unknown then, and a shorter count would say it is known."""
+        unread = {"state": "error", "source": "x", "problems": ["not read: database is locked"], "list": []}
+        with mock.patch.object(places, "realms", return_value=unread):
+            items = self.doc()["items"]
+        self.assertEqual((items["error"], items["rows"]), ("the areas' repos: not read: database is locked", []))
+
     def test_a_scheduled_occurrence_is_no_item_until_it_opens(self):
         """sd:5670: as Tasks does, the table hides a scheduled occurrence (pack sd:5648); a pack before it shows the row."""
         flush = self.schedule(self.item("Flush the hydrants", kind="task", repo=str(self.hoa)), "2026-09-09")
