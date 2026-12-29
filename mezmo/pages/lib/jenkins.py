@@ -11,6 +11,7 @@ A pull request is the operator's as the core's Pull requests page has it (`today
 | What fails | What the rows then say | What puts it right |
 | --- | --- | --- |
 | Jenkins is not reached: no `job:` line | each keeps its result and its time, with the reason; no other call is made | the next run |
+| the same, as StrongDM is not connected (`DOWN`) | as above, and the page says for how long; exit 0 until `GRACE` | the operator's login, then the next run |
 | one answer is no build state, or takes too long | that row keeps its result and its time, with the reason | the next run |
 | the run is out of time | a row not reached keeps its result, with the reason | the next run, which reads it first |
 | the run is stopped, or its write fails | as they were: nothing is written in part | the next run |
@@ -26,9 +27,10 @@ import signal
 import subprocess
 import time
 from contextlib import closing, suppress
-from datetime import datetime, timedelta
+from datetime import datetime, time as clock, timedelta
 
 from sd_dashboard import issue_filing
+from sd_dashboard.active_sessions import elapsed
 from sd_db import writes
 from sd_db.database import transaction
 from sd_db.plugin_state import drop_plugin_rows, plugin_rows
@@ -39,6 +41,9 @@ ROWS, RUN = "jenkins:", "jenkins-run"
 CALL_SECONDS, RUN_SECONDS = 90, 480
 LINES, CHARS = 10, 300
 OLD = timedelta(minutes=30)
+#: What `jenkins.sh` says of a StrongDM logout, and the working hours one may last before a run exits 1, which opens an alert (sd:16407).
+DOWN = re.compile(r"jenkins\.sh: \S+ does not answer, and sdm status lists no answering port for it; is the SDM client connected\?")
+GRACE = timedelta(hours=4)
 BLANK = {"state": "", "build": None, "result": "", "lines": [], "job": "", "read": "", "tried": "", "problem": ""}
 NO_OWNERS = "mezmo.owners is not set, so no pull request was read"
 
@@ -101,8 +106,18 @@ def _held(connection) -> dict[str, dict]:
     return {row["key"][start:-1]: {**BLANK, **json.loads(row["body"])} for row in plugin_rows(connection, "mezmo", ROWS)}
 
 
+def _worked(since: datetime, until: datetime) -> timedelta:
+    """The part of that time from Monday to Friday, 09:00 to 17:00 in this machine's zone."""
+    first, last = since.astimezone().date(), until.astimezone().date()
+    days = [first + timedelta(days=n) for n in range((last - first).days + 1)]
+    spans = [min(until, datetime.combine(day, clock(17)).astimezone()) - max(since, datetime.combine(day, clock(9)).astimezone())
+             for day in days if day.weekday() < 5]
+    return sum((max(span, timedelta()) for span in spans), timedelta())
+
+
 def run(opened, command: str, say) -> int:
-    """One pass over the open pull requests, the one tried longest ago first. `opened` opens a database session. Exit 1: one was not read."""
+    """One pass over the open pull requests, the one tried longest ago first. `opened` opens a database session. Exit 1: one was not read,
+    and for more than a StrongDM logout shorter than `GRACE`."""
     with closing(opened()) as connection:
         pulls, held = _pulls(connection), _held(connection)
     found, down, end = {}, NO_OWNERS if pulls is None else "", time.monotonic() + RUN_SECONDS
@@ -130,9 +145,15 @@ def run(opened, command: str, say) -> int:
         for spec, got in found.items():
             if spec in listed:
                 writes.record_state(connection, "watermark", key=f"mezmo:{ROWS}{spec}:", body={**BLANK, **listed[spec], **held.get(spec, {}), **got})
-        writes.record_state(connection, "watermark", key=f"mezmo:{RUN}", body={"at": writes.now(), "reason": reason})
-    say(reason or f"{count} read")
-    return int(bool(reason))
+        ran, at = plugin_rows(connection, "mezmo", RUN), writes.now()
+        last = json.loads(ran[-1]["body"]) if ran else {"reason": ""}
+        # From the first run of an unbroken row of logouts. After any other failure it stays unset: exit 0 would close that one's alert.
+        logout = set(problems) == {down} and DOWN.fullmatch(down)
+        since = (last.get("down", "") if last["reason"] else at) if logout else ""
+        writes.record_state(connection, "watermark", key=f"mezmo:{RUN}", body={"at": at, "reason": reason, "down": since})
+    waits = since and _worked(datetime.fromisoformat(since), datetime.fromisoformat(at)) < GRACE
+    say(f"{reason or f'{count} read'}{' No alert before 4 working hours of this.' if waits else ''}")
+    return int(bool(reason) and not waits)
 
 
 def _row(held: dict, now: datetime) -> dict:
@@ -159,5 +180,8 @@ def document(connection, now: str) -> dict:
     rows = [_row(held, at) for held in _held(connection).values()]
     rows.sort(key=lambda row: ({"warning": 0, "ok": 2}.get(row["tone"], 1), row["repo"].casefold(), row["number"]))
     late = at - datetime.fromisoformat(last["at"]) > OLD
-    reason = " ".join(filter(None, (late and "The collector has not run for more than 30 minutes.", last["reason"])))
+    # Up to the last run: what came after it is not known.
+    down = last.get("down") and datetime.fromisoformat(last["at"]) - datetime.fromisoformat(last["down"])
+    failed = f"Not connected for {elapsed(int(down.total_seconds()))}: {last['reason']}" if down else last["reason"]
+    reason = " ".join(filter(None, (late and "The collector has not run for more than 30 minutes.", failed)))
     return {"state": "partial" if reason else "read", "reason": reason, "rows": rows}

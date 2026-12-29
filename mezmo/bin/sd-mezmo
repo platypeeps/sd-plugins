@@ -9,7 +9,8 @@ from pathlib import Path
 USAGE = """usage: sd-mezmo jenkins <path to jenkins.sh>
 
 Read the newest build of each of your open pull requests into the workflow database, for a job every 10 minutes on the
-machine where Jenkins answers. The Mezmo page's Jenkins view reads those rows. Exit 1: a pull request was not read."""
+machine where Jenkins answers. The Mezmo page's Jenkins view reads those rows. Exit 1: a pull request was not read,
+and for more than a StrongDM logout of under 4 working hours."""
 
 
 def main(argv):
@@ -22,8 +23,9 @@ def main(argv):
         return 1
     if sd:
         # Before the import: a pack merge leaves a satellite a build behind the hub, and an `sd` command is what follows it.
+        # A core key, as this machine need not register the plugin, and `sd` refuses a prefix it does not know.
         with suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run([sd, "config", "get", "mezmo.owners"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=720, check=False)
+            subprocess.run([sd, "config", "get", "sd.hub_name"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=720, check=False)
     pack = Path(named).resolve() if named else Path(sd).resolve().parents[1]
     sys.path[1:1] = [str(pack / "lib"), str(pack / "lib" / "sd_pack"), str(pack / "dashboard"),
                      str(Path(__file__).resolve().parents[1] / "pages" / "lib")]

@@ -73,6 +73,10 @@ from `sd_dashboard`.
   `jenkins.sh wait <owner/repo#N> --timeout 0` for each pull request and
   exits 1 when one was not read. That one keeps its last result, with
   the time of that read and the reason.
+  A StrongDM logout, as `jenkins.sh` names it, exits 0 for its first 4
+  working hours (Monday to Friday, 09:00 to 17:00 in the machine's
+  zone), so it opens no alert before then. The view says how long it
+  has lasted.
 
   This plugin was `work/`, the Work report page at `/work/report`. A
   machine that still has it runs `sd plugin remove work`, which offers

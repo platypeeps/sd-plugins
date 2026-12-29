@@ -34,6 +34,7 @@ JOB = "https://jenkins.example.test/job/tool/"
 TOKEN = "ghp_" + "a" * 30
 #: The real command's words for each state, by pull request number: what it prints, what it says on stderr, its exit.
 TIMED = "jenkins.sh: timed out after 0 minutes waiting for example-org/tool#{n}: "
+DOWN = "jenkins.sh: jenkins.example.test does not answer, and sdm status lists no answering port for it; is the SDM client connected?"
 #: `$2` is `owner/repo#N`; `$HERE/<N>` holds a script body that answers for it.
 FAKE = '#!/bin/sh\nHERE=$(dirname "$0")\necho "$*" >> "$HERE/calls"\nn=${2##*#}\n. "$HERE/$n"\n'
 
@@ -72,7 +73,7 @@ class Case(ScreenCase):
         self.pull(number, f"echo 'job: {JOB}'\necho '{TIMED.format(n=number)}{said}' >&2\nexit 1")
 
     def down(self, number):
-        self.pull(number, "echo 'jenkins.sh: jenkins.example.test does not answer; is the SDM client connected?' >&2\nexit 1")
+        self.pull(number, f"echo '{DOWN}' >&2\nexit 1")
 
     def run_it(self, code=0):
         said = []
@@ -164,7 +165,7 @@ class TheCollector(Case):
         self.down(1)
         self.down(2)
         self.down(3)
-        self.assertIn("does not answer", self.run_it(1))
+        self.assertIn("does not answer", self.run_it())
         self.assertEqual(len(self.calls()), 1)
         rows, document = self.rows(), self.document()
         self.assertEqual({n: (row["tone"], row["result"], row["read"]) for n, row in rows.items()},
@@ -246,6 +247,68 @@ class TheCollector(Case):
         self.assertEqual([call.split()[1][-1] for call in self.calls()], ["2", "3", "1"])
 
 
+class TheAlert(Case):
+    """A run that exits 1 opens an alert. A StrongDM logout loses nothing, so it opens one after 4 working hours alone (sd:16407)."""
+
+    def setUp(self):
+        super().setUp()
+        zone = mock.patch.dict(os.environ, {"TZ": "UTC"})
+        zone.start()
+        time.tzset()
+        self.addCleanup(time.tzset)
+        self.addCleanup(zone.stop)
+        self.finished(1)
+        self.at = "2026-12-25T16:50:00+00:00"  # a Friday
+        self.run_it()
+
+    def runs(self, *steps):
+        for at, code in steps:
+            with self.subTest(at=at):
+                self.at = f"2026-12-{at}:00+00:00"
+                self.run_it(code)
+
+    def test_a_logout_gives_no_alert_before_four_working_hours_and_one_after_them(self):
+        self.down(1)
+        # Ten minutes on Friday, no weekend and no night, then Monday from 09:00.
+        self.runs(("25T16:50", 0), ("25T23:00", 0), ("27T12:00", 0), ("28T09:00", 0), ("28T12:40", 0), ("28T12:50", 1), ("28T22:00", 1))
+        self.finished(1)
+        self.runs(("28T22:10", 0))
+        self.down(1)
+        self.runs(("28T22:20", 0))
+
+    def test_the_four_working_hours_end_to_the_minute_whenever_the_logout_began(self):
+        for began, waits, alerts in (("28T08:59", "28T12:59", "28T13:00"), ("28T09:05", "28T13:04", "28T13:05"),
+                                     ("28T16:55", "29T12:54", "29T12:55"), ("25T16:55", "28T12:54", "28T12:55")):
+            self.finished(1)
+            self.runs((began, 0))
+            self.down(1)
+            self.runs((began, 0), (waits, 0), (alerts, 1))
+
+    def test_any_other_failed_read_alerts_at_once_and_a_logout_after_it_does_not_close_the_alert(self):
+        for said in ("jenkins.sh: HTTP 500 from Jenkins", f"{DOWN} no", "jenkins.sh: no JENKINS_URL"):
+            self.finished(1)
+            self.runs(("28T09:00", 0))
+            self.pull(1, f"echo '{said}' >&2\nexit 1")
+            self.runs(("28T09:10", 1))
+            self.down(1)
+            self.runs(("28T09:20", 1), ("28T09:30", 1))
+
+    def test_a_logout_does_not_hide_another_failure_of_the_same_run(self):
+        self.pull(1, f"echo 'job: {JOB}'\necho 'jenkins.sh: HTTP 500 from Jenkins' >&2\nexit 1")
+        self.down(2)
+        self.at = later(5)
+        with mock.patch.object(screens.jenkins, "_held", return_value={"example-org/tool#2": {**screens.jenkins.BLANK, "tried": "9"}}):
+            self.assertIn("2 of 2", self.run_it(1))
+
+    def test_the_view_says_how_long_strongdm_has_not_answered(self):
+        self.down(1)
+        self.runs(("28T09:00", 0), ("28T11:05", 0))
+        self.assertTrue(self.document()["reason"].startswith("Not connected for 2h 5m: 1 of 1 pull request not read: "), self.document()["reason"])
+        self.finished(1)
+        self.runs(("28T11:10", 0))
+        self.assertEqual(self.document()["reason"], "")
+
+
 class TheDocument(Case):
     def test_no_run_yet_says_the_collector_has_not_run(self):
         document = self.document()
@@ -316,10 +379,15 @@ class TheCommand(unittest.TestCase):
         """As the on-call rollouts job does: a pack merge leaves this machine a build behind, and only `sd` can follow it."""
         folder = self.home / "bin"
         folder.mkdir()
-        (folder / "sd").write_text(f"#!/bin/sh\necho \"$*\" >> '{self.home}/sd-calls'\n")
+        (folder / "sd").write_text(f"#!/bin/sh\necho \"$*\" >> '{self.home}/sd-calls'\n"
+                                   "case \"$3\" in mezmo.*) echo \"no plugin registered under prefix 'mezmo'\" >&2; exit 1;; esac\n"
+                                   "echo 'a real fault' >&2\n")
         (folder / "sd").chmod(0o755)
-        self.assertEqual(self.run_it("jenkins", "/nowhere/jenkins.sh", path=f"{folder}:/usr/bin:/bin").returncode, 1)
-        self.assertEqual((self.home / "sd-calls").read_text(), "config get mezmo.owners\n")
+        done = self.run_it("jenkins", "/nowhere/jenkins.sh", path=f"{folder}:/usr/bin:/bin")
+        self.assertEqual(done.returncode, 1)
+        # The collector's machine need not register this plugin, and a fault of `sd` still shows.
+        self.assertEqual(done.stderr, "a real fault\n")
+        self.assertEqual((self.home / "sd-calls").read_text(), "config get sd.hub_name\n")
 
     def test_a_wrong_line_says_the_usage(self):
         for args in ((), ("jenkins",), ("other", "x"), ("jenkins", "x", "y")):
