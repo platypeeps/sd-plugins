@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import unittest
 from types import SimpleNamespace
 
@@ -11,6 +12,7 @@ from tests.team_support import ANA, BO, CY, ROSTER, TeamCase, forge_read, live, 
 from tests.test_pages import ROOT
 
 from sd_db import create_item, upsert_shadow, writes  # noqa: E402
+from sd_db.testing import patience  # noqa: E402
 
 engage = live("team", "engage")
 ME, EVE = "op-example", "eve-example"
@@ -159,6 +161,42 @@ class TheBadges(EngageCase):
             forge_read._KEPT.clear()
             self.gh.graph = lambda query, answer=answer: answer
             self.assertEqual(self.view("cheers")["stickers"]["state"], "down")
+
+    def test_a_first_recap_starts_its_two_forge_reads_at_once(self):
+        """sd:16426: one after the other they took 38 seconds. Each stand-in read holds until the other has started."""
+        self.team()
+        lists, badges, alone = threading.Event(), threading.Event(), []
+
+        def holds(mine, other, rows):
+            def answer(query):
+                mine.set()
+                if not other.wait(patience(2)):
+                    alone.append(query)
+                return rows(query)
+            return answer
+        self.own, self.merged = {ANA: [own(1, commits=checks("SUCCESS"))]}, [own(1)]
+        self.gh.rows, self.gh.deeds = holds(lists, badges, self.gh.rows), holds(badges, lists, self.gh.deeds)
+        found = self.view("recap")
+        self.assertEqual(alone, [])
+        self.assertEqual((found["state"], len(found["rows"])), ("read", 1))
+        self.assertIn(f"Badges: {ANA}: first-pass green.", found["entries"][0]["text"])
+
+    def test_a_badge_read_that_fails_first_keeps_what_merged_and_builds_no_message(self):
+        self.team()
+        failed = threading.Event()
+
+        def deeds(query):
+            failed.set()
+            return [None]
+
+        def rows(query):
+            self.assertTrue(failed.wait(patience(5)))
+            return [own(1)] if "is:merged" in query else []
+        self.gh.rows, self.gh.deeds = rows, deeds
+        found = self.view("recap")
+        self.assertEqual((found["state"], len(found["rows"])), ("partial", 1))
+        self.assertEqual((found["entries"][0]["state"], found["entries"][0]["text"]), ("none", ""))
+        self.assertIn("badges were not read", found["reason"])
 
 
 class TheQuest(EngageCase):

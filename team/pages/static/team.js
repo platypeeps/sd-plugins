@@ -186,7 +186,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   }
   function draw() {
     const back = held(), d = DOC, view = VIEWS.includes(VIEW), shown = view && !FAILED && !(d && d.state === 'off');
-    $('sub').textContent = [SUB[VIEW] || '', d && d.refreshing ? `As of ${d.read.slice(0, 16).replace('T', ' ')} UTC, refreshing.` : ''].filter(Boolean).join(' ');
+    $('sub').textContent = [SUB[VIEW] || '', VIEW === 'recap' && !d && !FAILED ? 'The first read after a restart can take up to a minute.' : '', d && d.refreshing ? `As of ${d.read.slice(0, 16).replace('T', ' ')} UTC, refreshing.` : ''].filter(Boolean).join(' ');
     document.querySelectorAll('#tabs a, .more a').forEach(a => (a.getAttribute('href') === `#view=${VIEW}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
     put($('page'), !shown ? html`` : d && d.state === 'down' ? fault({ week: 'The week was not read', word: 'Not read', cheers: 'The cheers were not read' }[VIEW]) : { week, word, cheers: thanks }[VIEW]());
     if (PLAYING) $('page').querySelectorAll('.patch.on').forEach(b => { b.style.animationDelay = `${b.dataset.patch * 45}ms`; });
