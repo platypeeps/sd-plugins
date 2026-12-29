@@ -276,6 +276,14 @@ class TheAlert(Case):
         self.down(1)
         self.runs(("28T22:20", 0))
 
+    def test_the_four_working_hours_end_to_the_minute_whenever_the_logout_began(self):
+        for began, waits, alerts in (("28T08:59", "28T12:59", "28T13:00"), ("28T09:05", "28T13:04", "28T13:05"),
+                                     ("28T16:55", "29T12:54", "29T12:55"), ("25T16:55", "28T12:54", "28T12:55")):
+            self.finished(1)
+            self.runs((began, 0))
+            self.down(1)
+            self.runs((began, 0), (waits, 0), (alerts, 1))
+
     def test_any_other_failed_read_alerts_at_once_and_a_logout_after_it_does_not_close_the_alert(self):
         for said in ("jenkins.sh: HTTP 500 from Jenkins", f"{DOWN} no", "jenkins.sh: no JENKINS_URL"):
             self.finished(1)

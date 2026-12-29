@@ -27,7 +27,7 @@ import signal
 import subprocess
 import time
 from contextlib import closing, suppress
-from datetime import datetime, timedelta
+from datetime import datetime, time as clock, timedelta
 
 from sd_dashboard import issue_filing
 from sd_dashboard.active_sessions import elapsed
@@ -43,7 +43,7 @@ LINES, CHARS = 10, 300
 OLD = timedelta(minutes=30)
 #: What `jenkins.sh` says of a StrongDM logout, and the working hours one may last before a run exits 1, which opens an alert (sd:16407).
 DOWN = re.compile(r"jenkins\.sh: \S+ does not answer, and sdm status lists no answering port for it; is the SDM client connected\?")
-GRACE, STEP = timedelta(hours=4), timedelta(minutes=10)
+GRACE = timedelta(hours=4)
 BLANK = {"state": "", "build": None, "result": "", "lines": [], "job": "", "read": "", "tried": "", "problem": ""}
 NO_OWNERS = "mezmo.owners is not set, so no pull request was read"
 
@@ -108,8 +108,11 @@ def _held(connection) -> dict[str, dict]:
 
 def _worked(since: datetime, until: datetime) -> timedelta:
     """The part of that time from Monday to Friday, 09:00 to 17:00 in this machine's zone."""
-    starts = ((since + n * STEP).astimezone() for n in range(int((until - since) / STEP)))
-    return sum(start.weekday() < 5 and 9 <= start.hour < 17 for start in starts) * STEP
+    first, last = since.astimezone().date(), until.astimezone().date()
+    days = [first + timedelta(days=n) for n in range((last - first).days + 1)]
+    spans = [min(until, datetime.combine(day, clock(17)).astimezone()) - max(since, datetime.combine(day, clock(9)).astimezone())
+             for day in days if day.weekday() < 5]
+    return sum((max(span, timedelta()) for span in spans), timedelta())
 
 
 def run(opened, command: str, say) -> int:
