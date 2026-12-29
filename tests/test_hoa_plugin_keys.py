@@ -15,7 +15,7 @@ from tests.test_pages import ROOT
 
 MANIFEST = json.loads((ROOT / "hoa" / "sd-plugin.json").read_text(encoding="utf-8"))
 SETTINGS = ("google_account", "mission_export_dir", "core_bill_dir", "water_system_folder",
-            "light_system_folder")
+            "light_system_folder", "repos")
 
 
 class OnePluginTest(unittest.TestCase):

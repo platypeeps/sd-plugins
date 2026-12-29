@@ -26,7 +26,8 @@ from tests.test_pages import PACK, PLUGINS, ROOT, core_without_ours, entries
 if str(PACK / "dashboard" / "tests") not in sys.path:
     sys.path.insert(0, str(PACK / "dashboard" / "tests"))
 
-from sd_dashboard import command_journal, sweep, v2  # noqa: E402
+import sd_dashboard  # noqa: E402
+from sd_dashboard import command_journal, places, sweep, v2  # noqa: E402
 from sd_dashboard.v2 import plugins  # noqa: E402
 from sd_db import runner_exec  # noqa: E402
 # Modules, not their cases: unittest runs a case it finds by name here.
@@ -189,6 +190,25 @@ class TheCutover(Plugged):
         self.assertEqual(status, 409, body)  # stale: the vote is at revision 2
         stored = self.connection.execute("SELECT revision, state, outcome FROM vote WHERE key = 'CI-9'").fetchall()
         self.assertEqual([tuple(row) for row in stored], [(2, "closed", "adopted")])
+
+    def test_an_areas_repos_key_places_its_checkouts_in_the_area(self):
+        """sd:16420: the core reads each area plugin's `repos` key through its manifest, so a key it does not declare places nothing."""
+        named = {"hoa": "/srv/hoa-*", "home": "/srv/house, /srv/garden", "mezmo": "/srv/example"}
+
+        def declared(module, name, prefix):
+            self.assertEqual((module, name), ("sd_main_config", "config_values"))
+            keys = json.loads((ROOT / prefix / "sd-plugin.json").read_text(encoding="utf-8")).get("config", {})
+            if "repos" in keys:
+                self.assertIsNotNone(re.fullmatch(keys["repos"]["pattern"], named[prefix]))
+                self.assertIsNone(re.fullmatch(keys["repos"]["pattern"], " ,"))
+            return {key: {**entry, "value": named[prefix] if key == "repos" else None} for key, entry in keys.items()}
+
+        self.enterContext(mock.patch.object(sd_dashboard, "pack_call", declared))
+        self.enterContext(mock.patch.object(places, "_REPOS", {"at": float("-inf"), "found": {}}))
+        area = places.placer(self.connection)
+        self.assertEqual({repo: area(repo=repo) for repo in ("/srv/hoa-water", "/srv/house", "/srv/garden", "/srv/example", "/srv/hoa", "/srv/houses")},
+                         {"/srv/hoa-water": "hoa", "/srv/house": "home", "/srv/garden": "home", "/srv/example": "mezmo",
+                          "/srv/hoa": "personal", "/srv/houses": "personal"})
 
     def test_a_home_asset_is_saved_read_and_deleted(self):
         """The plugin's own home_asset store (sd:13736) on the core's table, through the Map's routes."""
