@@ -332,7 +332,7 @@ addEventListener('DOMContentLoaded', () => {
   load();
   // Live state (sd:3522): Read again reads /api/home now, and a visible page reads it each minute, so the wall display follows
   // Home Assistant without a reload. The minute read is quiet: a loading state above the tiles would move them each minute.
-  // sd:5638: it reads the shown Tasks, Briefs or Reports view again too. sd:5750: it is the shell's button, in the head's tools.
+  // sd:5750: it is the shell's button, in the head's tools.
   window.PAGE_AGAIN = { title: 'Read the tiles and the shown view again', run: () => Promise.all([load(), window.places.again()]) };
   setInterval(() => { if (!document.hidden) reading.load(true); }, EVERY);
   suggest([

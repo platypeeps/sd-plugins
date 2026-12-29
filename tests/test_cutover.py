@@ -19,6 +19,7 @@ import time
 from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlsplit
 
 from tests.test_pages import PACK, PLUGINS, ROOT, core_without_ours, entries
 
@@ -28,6 +29,9 @@ if str(PACK / "dashboard" / "tests") not in sys.path:
 from sd_dashboard import command_journal, sweep, v2  # noqa: E402
 from sd_dashboard.v2 import plugins  # noqa: E402
 from sd_db import runner_exec  # noqa: E402
+# Modules, not their cases: unittest runs a case it finds by name here.
+import test_v2_briefs  # type: ignore[import-not-found]  # noqa: E402
+import test_v2_decide_queue  # type: ignore[import-not-found]  # noqa: E402
 from test_workflow_actions import BrowserSession  # type: ignore[import-not-found]  # noqa: E402
 
 #: What the core keeps for these routes after the cutover, and the item that lets it go. README.md lists the same.
@@ -35,7 +39,7 @@ CONTRACT = {
     "the journal's rows (command_journal)": "sd:13737",
     "the raw upload staging at /api/<prefix>/attach/file (server)": "sd:13737",
     "the Settings rows home-map.js writes through /api/settings/row": "sd:13737",
-    "the hoa area and the Tasks, Briefs and Reports views (places)": "sd:13737",
+    "the hoa area and its open items (places)": "sd:13737",
 }
 #: What the core keeps for good: the tables the plugins' own stores (sd:13736) read and write.
 KEPT = "The core also keeps the `vote` and `home_asset` tables for good"
@@ -78,6 +82,42 @@ class TheCutover(Plugged):
                 with self.subTest(name=name):
                     self.assertEqual(self.request(f"/ui/{name}")[0], 200)
             self.assertEqual(v2.SECTIONS[section], routes[0])
+
+    def core_page(self, case):
+        """One of the core's own page tests, set up to run its page on rows this test names."""
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        self.addCleanup(case.tearDown)
+        return case
+
+    def test_an_area_pages_links_open_that_areas_rows_and_no_others(self):
+        """Review of sd:16140: a core before sd-workflow sd:15783 opened Ideas and Followups on every area, and Briefs on
+        the last 7 days. Each link runs its page's script on the core under test, so this change cannot land before that one."""
+        for route in ("/hoa", "/home", "/mezmo"):
+            area, text = route[1:], (ROOT / f"{route[1:]}/pages/{route[1:]}.html").read_text(encoding="utf-8")
+            links = [urlsplit(href) for href, pick in re.findall(r'<a href="([^"]+)" data-area-pick="([^"]*)">', text) if pick == area]
+            pick = f"window.SHELL_AREAS = [{{ id: '{area}', label: 'Area' }}]; window.shell.view.areaSet('{area}'); await flush();\n"
+            views = [link.fragment.removeprefix("view=") for link in links if link.path == "/decide"]
+            self.assertEqual(views, ["ideas", "followups"])
+            for view in views:
+                with self.subTest(page=route, link=view):
+                    case = self.core_page(test_v2_decide_queue.TheQueues("run_page"))
+                    for row in case.doc["rows"]:
+                        row["place"] = area if row["id"] in (case.old, case.late) else "personal"
+                    out = case.run_page(f"VIEW = '{view}'; {pick}R.on = [].concat(window.PAGE_AREAS);"
+                                        "R.html = ['idea-card', 'owe-list', 'owed-list'].map(id => ELS[id].html).join('');")
+                    self.assertIn(view, out["R"]["on"], "the core offers no Area pick on this view")
+                    self.assertEqual(out["counts"][view], 1)
+                    self.assertIn({"ideas": "The oldest idea", "followups": "Reply about the date"}[view], out["R"]["html"])
+                    self.assertNotIn("Send the notes", out["R"]["html"])
+            with self.subTest(page=route, link="briefs"):
+                case = self.core_page(test_v2_briefs.TheScript("run_page"))
+                first, *others = case.page_doc["briefs"]
+                old = {**first, "id": "2020-01-02 - Old Brief", "subj": "2020-01-02 - Old Brief", "item": 9999, "day": "2020-01-02", "at": None, "area": area}
+                case.page_doc["briefs"] = [{**first, "area": area}, *({**brief, "area": "personal"} for brief in others), old]
+                query = next(link.query for link in links if link.path == "/briefs")
+                rows = case.run_page(pick + "R.rows = ELS.rows.html;", search=f"?{query}")["R"]["rows"]
+                self.assertEqual([brief["id"] for brief in case.page_doc["briefs"] if brief["id"] in rows], [first["id"], old["id"]])
 
     def test_every_read_answers(self):
         """No read is a 404 (a route the server lost) or a 500 (code the cutover broke); an id it does not know is a 4xx."""

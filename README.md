@@ -49,8 +49,9 @@ from `sd_dashboard`.
   hatched to 35 days, and fully hatched after that or with no test.
 
 - `mezmo/`: the Mezmo page, `/mezmo`: the operator's day job, the
-  area `mezmo`, of type work. Overview, Tasks, Briefs and Reports are
-  that area's, from the core. Experiments ties a research checkout to a
+  area `mezmo`, of type work. Overview is that area's, from the core,
+  and links to the core pages that list its tasks, briefs and reports.
+  Experiments ties a research checkout to a
   row of the team's experiments list (`sd.notion_experiments`) and
   imports a built deck into Google Slides. Set these with
   `sd config set`, each optional. `mezmo.owners` names the GitHub
@@ -316,8 +317,7 @@ core parts. The core keeps each until the item beside it lands:
   sd:13737
 - the Settings rows home-map.js writes through /api/settings/row:
   sd:13737
-- the hoa area and the Tasks, Briefs and Reports views (places):
-  sd:13737
+- the hoa area and its open items (places): sd:13737
 
 Since sd:13737 the core keeps no HOA or Home entry in those parts:
 each plugin's `PAGE` declares its journal commands (with the
@@ -351,3 +351,8 @@ The tests load the plugins through the core dashboard: they find it
 through `SD_PACK`, or the installed `sd` when that is unset. `make`
 runs them on that core's `.venv` interpreter when it has one: the
 research deck tests read decks with its python-pptx.
+
+The core must hold sd-workflow sd:15783. The Home, HOA and Mezmo pages
+link its Decide and Briefs with an area picked, and an older core opens
+those links on every area, or on 7 days of briefs. `test_cutover` fails
+on such a core.

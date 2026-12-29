@@ -13,7 +13,7 @@ as a plugin's routes sit under /api/home/. Its screens are `lib/`; the core's sh
 from __future__ import annotations
 
 from sd_dashboard.command_journal import Command, key
-from sd_dashboard.v2.pages import Action, Api, Area, Page, Setting, Upload, place_views
+from sd_dashboard.v2.pages import Action, Api, Area, Page, Setting, Upload
 
 from .lib.home_attach import HOME_SETTINGS, SUFFIXES, UPLOAD_BYTES
 from .lib.home_map import SERVICES
@@ -125,8 +125,7 @@ PAGE = Page(
          Api("/api/home/asset/delete", write=_asset_delete), Api("/api/home/care", write=_care),
          # An asset's Drive folder (pack sd:8112, home_attach.HOME).
          Api("/api/home/attachments", _attachments, query=True),
-         Api("/api/home/attachments/picture", _picture, query=True), Api("/api/home/attach", write=_attach),
-         *place_views("home")),
+         Api("/api/home/attachments/picture", _picture, query=True), Api("/api/home/attach", write=_attach)),
     actions=(Action("home.sensor_read", "Read state", _sensor_read),),
     raw=(Api("/home/assistant", _assistant),),
     # What the core does for the page beyond its routes (pack sd:13737): the journal, the upload staging, Settings.

@@ -1,4 +1,4 @@
-/* Hallmark · route: custom (bespoke, locked by foundation/ + v2 shell.css) · structure: annunciator + map workbench + trend strip + alarm ledger; Tasks view: kind dropdown + one sortable ledger (sd:4959)
+/* Hallmark · route: custom (bespoke, locked by foundation/ + v2 shell.css) · structure: annunciator + map workbench + trend strip + alarm ledger
  * theme: foundation tokens (dark default) · display/body: IBM Plex Sans · data: IBM Plex Mono · icons: Lucide
  * map: one SVG of the files' vectors (lots + asset glyphs on paper); no map library and no tiles (dashboard CSP)
  * asset glyphs: valve = bow-tie (the drafting symbol), hydrant = silhouette, well = wellhead ring, tank = cylinder,
@@ -107,8 +107,6 @@ main { container-type: inline-size; }
 @keyframes breathe { 50% { opacity: 0.35; } }
 .live { display: inline-block; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--color-ok); margin-right: var(--space-3xs); }
 #map .why { padding: var(--space-md); }
-@media (min-width: 700px) { #ob-table .what .detail { display: none; } }
-@media (max-width: 420px) { #ob-table .rowact .btn { display: none; } }
 
 /* ---------- Map (build: SVG, not Leaflet) ---------- */
 #map { touch-action: none; }

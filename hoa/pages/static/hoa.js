@@ -27,14 +27,12 @@
   const DOWNLOADS = {};
   // sd:5621: the Alarms toolbar's Acknowledge all command, registered on DOMContentLoaded.
   let ACK_ALL = null;
-  // sd:5671: a Tasks row's Details and commands, the Tasks page's (task-details.js), attached on DOMContentLoaded.
+  // sd:5671: a task's Details and commands, the Tasks page's (task-details.js), attached on DOMContentLoaded.
   let TD = null;
   // sd:5752: OB is the open items, which the annunciator and the badge count; OBD the week's done ones (/api/hoa's
-  // items.done). Tasks shows OB, or both with All (obShow, the URL's ?tasks=all); each row's act is Done (view 'place').
-  let OBD = [], obShow = new URLSearchParams(location.search).get('tasks') === 'all' ? 'all' : 'open';
+  // items.done), so a task its Details just marked Done still has its Undo.
+  let OBD = [];
   const TASKS = () => [...OB, ...OBD];
-  // Whether the pane is HOA's: Briefs and Reports draw their own Details there (places.js).
-  const own = () => !['briefs', 'reports'].includes(window.shell.view?.current?.());
 // A source's refresh job (its source-ages row's `job`) as the jobs inventory reads it: its last run, in words.
 const refreshText = j => !j ? '' : j.error ? 'refresh job not installed' : j.state === 'running' ? 'refresh running'
   : ['failed', 'interrupted'].includes(j.state) ? `last refresh ${j.state}${j.last_exit != null ? `, exit ${j.last_exit}` : ''}${j.said ? `: ${j.said}` : ''}`
@@ -353,7 +351,7 @@ let polling = 0;
   }
   function select(id, open) {
     if (!id) return;
-    if (open) { const at = TASKS().some(o => o.key === id) ? 'view-tasks' : PANEL_OF.find(([k]) => id.startsWith(k))?.[1]; if (at) reveal(at); }
+    if (open) { const at = PANEL_OF.find(([k]) => id.startsWith(k))?.[1]; if (at) reveal(at); }
     if (id.startsWith('asset:')) selectAsset(id, open);
     else if (TASKS().some(o => o.key === id)) selectTask(id, open);
     else if (id.startsWith('lot:')) selectLot(id.slice(4), open);
@@ -503,40 +501,6 @@ let polling = 0;
         <td class="act">${C.rowActions(id)}</td></tr>`; })}`
       : html`<tr><td colspan="5" class="why">tools/source-ages.py lists no current source.</td></tr>`;
   }
-  // ---------- Tasks (sd:4959) ----------
-  // build: one table of every open item of the checkout, followups and tasks, where the design had followups alone.
-  // hoa_screen ranks them: overdue, due within a week, the rest. The id is its own first column; every column with data sorts
-  // through shell.list, and a third click on the sorted header returns to the rank. Kind narrows the rows; '' is every kind.
-  const KINDS = ['followup', 'task'], OB_ST = { sort: '', dir: 1 };
-  let kind = '', KIND_BAR = '';
-  const OB_COLS = [['item', 'ID', 'num'], ['rank', html`<span class="sr">Urgency</span>`], ['title', 'What'], ['kind', 'Kind', 'hide-sm'],
-    ['due', 'Due', 'hide-sm'], ['status', 'Status', 'hide-sm'], ['', html`<span class="sr">Actions</span>`]];
-  const OB_BY = { item: o => o.id, rank: o => TASKS().indexOf(o), title: o => o.title.toLowerCase(), kind: o => o.kind, due: o => o.due_days ?? Infinity, status: o => o.status };
-  function obRows() {
-    const rows = (obShow === 'all' ? TASKS() : OB).filter(o => !kind || o.kind === kind), by = OB_BY[OB_ST.sort];
-    return by ? rows.sort((a, b) => { const x = by(a), y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * OB_ST.dir; }) : rows;
-  }
-  function drawTasks() {
-    const C = window.shell.commands, f = DOC?.items, shown = obShow === 'all' ? TASKS() : OB, n = k => shown.filter(o => o.kind === k).length;
-    const kinds = [...new Set([...KINDS, ...shown.map(o => o.kind)])].filter(n);
-    if (!kinds.includes(kind)) kind = '';
-    // sd:6693: Open | All is the shell's .vseg, the size of every other segment group.
-    const seg = (v, word, count) => html`<button type="button" data-f="tasks" data-v="${v}" aria-pressed="${String(obShow === v)}">${word} <span class="n">${String(count)}</span></button>`;
-    put($('ob-show'), DOC && !f.error ? html`${seg('open', 'Open', OB.length)}${seg('all', 'All', TASKS().length)}` : html``);
-    // sd:15980: drawn again only when it changed, or a read would close an open list and take the keyboard from it.
-    const bar = kinds.length ? window.shell.list.pick('kind', 'Kind', kinds.map(k => [k, k, n(k)]), kind) : html``;
-    if (String(bar) !== KIND_BAR) { KIND_BAR = String(bar); put($('ob-kinds'), bar); }
-    put($('ob-head'), window.shell.list.sortHead(OB_COLS, OB_ST));
-    const rows = obRows();
-    put($('ob-body'), !DOC ? html`` : f.error ? html`<tr><td colspan="7">${unknownBlock(f.error)}</td></tr>`
-      : rows.length ? html`${rows.map(o => html`<tr data-id="${o.key}" aria-selected="${o.key === selected ? 'true' : 'false'}">
-        <td class="id num">sd:${o.id}</td><td class="g g-${o.state}" aria-label="${o.state}">${GLYPH[o.state]}</td>
-        <td class="what"><button type="button">${o.title}</button>${o.p == null ? '' : html` <span class="tag real">P${o.p}</span>`}<div class="detail">${dueText(o)}</div></td>
-        <td class="hide-sm">${o.kind}</td><td class="detail hide-sm due">${dueText(o)}</td><td class="src hide-sm">${o.status}</td>
-        <td class="act">${C.rowActions(o.key)}</td></tr>`)}`
-      : html`<tr><td colspan="7" class="why">No open item in the checkout.${obShow === 'open' && OBD.length ? ` All lists the ${plural(OBD.length, 'item')} done this week.` : ''}</td></tr>`);
-  }
-
   // ---------- Alarm ledger ----------
   const alarmsErr = () => DOC?.mission?.files.find(x => x.name === 'alarm-events.csv')?.error;
   const openAlarms = () => AL.filter(a => !a.acked);
@@ -559,7 +523,7 @@ let polling = 0;
   const alarmState = a => a.kind === 'generator' ? ['queued', 'weekly generator test'] : /Normal/.test(a.event) ? ['ok', 'return to normal'] : ['warning', 'alarm'];
 
   // A read retires the objects it did not put: the open task's notes and builds are put again (task-details.js).
-  function draw() { TD?.putAll(); lamps(); drawSources(); drawMap(); legend(); drawTrends(); drawTasks(); drawLedgers(); }
+  function draw() { TD?.putAll(); lamps(); drawSources(); drawMap(); legend(); drawTrends(); drawLedgers(); }
 
   // ---------- Reader (read.js) ----------
   let reader = null;
@@ -625,11 +589,10 @@ let polling = 0;
     draw,
     current: () => selected,
     first: () => OB[0]?.key,
-    // sd:5620: a Briefs row fills Details in its view (places.js); a read selects HOA's own rows only outside Briefs and Reports.
-    // sd:11135: and not while a Phone line roster, which places.js puts, is selected, so a readings refresh keeps it.
-    active: () => own() && !String(selected ?? '').startsWith('phone:'),
+    // sd:11135: not while a Phone line roster, which places.js puts, is selected, so a readings refresh keeps it.
+    active: () => !String(selected ?? '').startsWith('phone:'),
     select: (id, opened) => select(id, opened),
-    unselect: () => { selected = null; mark(); put($('details'), html`<p class="note">${DOC ? 'Select a marker, a task, an alarm or a trend day to see it here.' : 'Nothing is selected: the HOA readings could not be read.'}</p>`); },
+    unselect: () => { selected = null; mark(); put($('details'), html`<p class="note">${DOC ? 'Select a marker, an alarm or a trend day to see it here.' : 'Nothing is selected: the HOA readings could not be read.'}</p>`); },
   };
 
   window.PAGE_COMMANDS = [
@@ -644,11 +607,11 @@ let polling = 0;
   document.addEventListener('DOMContentLoaded', () => {
     const S = window.shell, C = S.commands;
     // ---------- Tasks' Details (sd:5671) ----------
-    // A task's Details, commands, writes and dialogs are the Tasks page's (task-details.js), as on Home and the realm places.
-    // HOA gives it the rows, the selection and the read; its due line; a link to Tasks; and Draft email (sd:3463, which
+    // A task's Details, commands, writes and dialogs are the Tasks page's (task-details.js).
+    // HOA gives it the items, the selection and the read; its due line; a link to Tasks; and Draft email (sd:3463, which
     // HOA's Draft followup posted too) as a followup's first action. Email is never sent from the dashboard.
-    TD = window.taskDetails.attach({ details: $('details'), rows: TASKS, selected: () => own() ? selected : null, read: () => DOC?.read, view: () => 'place',
-      render: () => { drawTasks(); if (own() && TASKS().some(o => o.key === selected)) TD.renderDetails(); }, reread: () => reader.reread(), load: () => reader.load(),
+    TD = window.taskDetails.attach({ details: $('details'), rows: TASKS, selected: () => selected, read: () => DOC?.read, view: () => 'place',
+      render: () => { if (TASKS().some(o => o.key === selected)) TD.renderDetails(); }, reread: () => reader.reread(), load: () => reader.load(),
       select: (key, open) => select(key, open), lead: () => !!DOC?.items?.lead, draftFirst: t => t.kind === 'followup',
       // sd:10600: the latest decision sits under the title, before the fields, as the filing evidence; read with the Details.
       note: (t, d) => { const dec = (d?.notes || []).filter(n => n.kind === 'decision').reduce((a, n) => !a || n.id > a.id ? n : a, null);
@@ -718,13 +681,6 @@ let polling = 0;
       const v = e.target.closest('[data-f="range"]')?.dataset.v; if (!v || v === range || RANGE_OFF[v]) return;
       setRange(v); $('range').querySelector('[aria-pressed="true"]')?.focus();
     });
-    // sortBy flips a sorted header; a third click, on a descending one, returns to the rank instead.
-    $('ob-head').addEventListener('click', e => {
-      const b = e.target.closest?.('button[data-sort]');
-      if (b && OB_ST.sort === b.dataset.sort && OB_ST.dir < 0) { OB_ST.sort = ''; S.list.keepFocus(e, drawTasks); }
-      else if (S.list.sortBy(e, OB_ST)) S.list.keepFocus(e, drawTasks);
-    });
-    $('ob-kinds').addEventListener('change', e => { const P = { kind }; S.list.pickChange(e, P, () => { kind = P.kind; drawTasks(); }); });
     // ---------- Acknowledge (sd:4967) ----------
     // The workflow database's view state, as Designs' Hide: POST /api/hoa/alarm. Undo is the same post with the old value.
     // A 409 (the export no longer holds the event) names the event, and the shell reads again.
@@ -816,20 +772,12 @@ let polling = 0;
       run: () => S.post('/api/hoa/sweep', {}).then(
         out => reader.reread().then(() => { poll(); return `Sweep started ${String(out.started).slice(11, 16)} UTC · HOA reads again until it ends`; }),
         err => { if ([400, 409].includes(err.status)) return err.message; throw err.status ? err : new Error(`no answer (${err.message}), so whether a sweep started is not known`); }) });
-    // sd:5752: Open | All on Tasks; the URL keeps All as ?tasks=all, and Open leaves none.
-    $('ob-show').addEventListener('click', e => {
-      const b = e.target.closest('[data-f="tasks"]'); if (!b || b.dataset.v === obShow || !['open', 'all'].includes(b.dataset.v)) return;
-      obShow = b.dataset.v;
-      const p = new URLSearchParams(location.search);
-      if (obShow === 'all') p.set('tasks', 'all'); else p.delete('tasks');
-      S.url(p); drawTasks();
-    });
     $('al-show').addEventListener('click', e => {
       const b = e.target.closest('[data-alview]'); if (!b || b.dataset.alview === alView) return;
       alView = b.dataset.alview; drawLedgers();
     });
     document.addEventListener('shell:picked', e => $('al-body').querySelectorAll('tr[data-id]').forEach(tr => tr.toggleAttribute('data-picked', e.detail.includes(tr.dataset.id))));
-    ['ob-body', 'al-body', 'src-body'].forEach(b => $(b).addEventListener('click', e => {
+    ['al-body', 'src-body'].forEach(b => $(b).addEventListener('click', e => {
       if (e.target.closest('.rowact')) return;
       const tr = e.target.closest('tr[data-id]'); if (tr) select(tr.dataset.id, true);
     }));

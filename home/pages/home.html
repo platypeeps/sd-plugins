@@ -8,9 +8,8 @@
   Map (home-map.js, pack sd:8053) reads /api/home/map when shown: the assets over the county aerial; Add, move, edit and care post
   /api/home/asset, /api/home/asset/delete and /api/home/care; its Area control posts /api/settings/row (sd:8110).
   Koi is a plugin of its own (sd:15772), listed under Home: its page posts /api/home/asset and /api/home/care.
-  Views (places.js): Overview is the tiles; Tasks, Briefs and Reports each read /api/home/<view> (places.py) when shown.
-  A Briefs row shows its Details in the pane, the Briefs page's own (brief-details.js, sd:5620); a Reports row the Reports page's
-  (report-details.js, sd:5636); a Tasks row the Tasks page's (task-details.js, sd:5635).
+  Views (places.js): Overview is the tiles, with links that open the core pages with the area picked (data-area-pick), which
+  list its tasks, briefs and reports (sd:16140); Map is home-map.js's.
 -->
 <html lang="en">
 <head>
@@ -25,9 +24,6 @@
 <link rel="stylesheet" href="/ui/shell.css">
 <link rel="stylesheet" href="/ui/home/home.css">
 <link rel="stylesheet" href="/ui/places.css">
-<link rel="stylesheet" href="/ui/brief-details.css">
-<link rel="stylesheet" href="/ui/report-details.css">
-<link rel="stylesheet" href="/ui/task-details.css">
 </head>
 <body data-page="Home" data-scope="home" data-scope-note="HA config" data-place="home">
 <script src="/ui/icons.js"></script>
@@ -49,6 +45,7 @@
     <div class="place-switch" id="viewswitch" data-label="Home views"></div>
   </div>
   <div id="view-overview" data-place-view="overview" data-label="Overview">
+  <p class="why enter">Its rows are on the core pages, opened with this area picked: <a href="/tasks" data-area-pick="home">Tasks</a>, <a href="/decide#view=ideas" data-area-pick="home">Ideas</a>, <a href="/decide#view=followups" data-area-pick="home">Followups</a>, <a href="/briefs?range=all" data-area-pick="home">Briefs</a>, <a href="/jobs#view=reports" data-area-pick="home">Reports</a> and <a href="/issues" data-area-pick="home">Tickets</a>.</p>
   <div id="state" hidden></div>
   <form class="tiles-edit" id="editor" hidden aria-labelledby="editor-h">
     <h2 id="editor-h">Tile list</h2>
@@ -75,26 +72,11 @@
     <div id="map-form"></div>
     <div id="map-rows"></div>
   </section>
-  <section class="place-view" id="view-tasks" data-place-view="tasks" data-label="Tasks" data-api="/api/home/tasks" aria-labelledby="tasks-h" hidden>
-    <div class="sec-head"><div><h2 id="tasks-h">Tasks</h2><p>Open items with no repo, and items tagged home (sd task edit N --area home) whatever their repo.</p></div><p class="tally" id="tasks-tally"></p></div>
-    <div id="tasks-rows"></div>
-  </section>
-  <section class="place-view" id="view-briefs" data-place-view="briefs" data-label="Briefs" data-api="/api/home/briefs" aria-labelledby="briefs-h" hidden>
-    <div class="sec-head"><div><h2 id="briefs-h">Briefs</h2><p>Briefs whose series names a job of the home report family.</p></div><p class="tally" id="briefs-tally"></p></div>
-    <div id="briefs-rows"></div>
-  </section>
-  <section class="place-view" id="view-reports" data-place-view="reports" data-label="Reports" data-api="/api/home/reports" aria-labelledby="reports-h" hidden>
-    <div class="sec-head"><div><h2 id="reports-h">Reports</h2><p>Reports of the jobs in the home report family (<code>dashboard.report_families</code> on Settings), from the newest 200.</p></div><p class="tally" id="reports-tally"></p></div>
-    <div id="reports-rows"></div>
-  </section>
 </main>
 <div class="details" id="details"><p class="why">Select a tile to see its entity and its state.</p></div></div>
 <script src="/ui/sections.js"></script>
 <script src="/ui/read.js"></script>
 <script src="/ui/commands.js"></script>
-<script src="/ui/brief-details.js"></script>
-<script src="/ui/report-details.js"></script>
-<script src="/ui/task-details.js"></script>
 <script src="/ui/home/home.js"></script>
 <script src="/ui/home/home-attach.js"></script>
 <script src="/ui/home/home-map.js"></script>

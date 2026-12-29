@@ -19,7 +19,7 @@ as a plugin's routes sit under /api/hoa/. Its screens are `lib/`; the core's sha
 from __future__ import annotations
 
 from sd_dashboard.command_journal import UNKNOWN, Command, Settle, key, moment, tail
-from sd_dashboard.v2.pages import Api, Area, Page, Setting, Upload, place_views
+from sd_dashboard.v2.pages import Api, Area, Page, Setting, Upload
 
 from .lib.hoa_attach import SUFFIXES, UPLOAD_BYTES
 
@@ -187,15 +187,13 @@ PAGE = Page(
     area=Area("droplets", key="h", realm="hoa"),
     html="hoa.html",
     item="sd:2116",
-    # HOA's Tasks view is /api/hoa's items (hoa.js draws it), so it has no read of its own.
     api=(Api("/api/hoa/page", _read), Api("/api/hoa/status", _status), Api("/api/hoa/alarm", write=_ack), Api("/api/hoa/alarms", write=_ack_many),
          Api("/api/hoa/sweep", write=_run_sweep),
          Api("/api/hoa/sweep/status", _sweep), Api("/api/hoa/download", write=_download),
          Api("/api/hoa/attachments", _attachments, query=True), Api("/api/hoa/attachments/picture", _picture, query=True),
          Api("/api/hoa/attach", write=_attach), Api("/api/hoa/votes", _votes), Api("/api/hoa/vote", write=_vote),
          Api("/api/hoa/phone", _phone), Api("/api/hoa/phone/calls", _calls), Api("/api/hoa/phone/roster", write=_roster),
-         Api("/api/hoa/phone/plan", write=_plan), Api("/api/hoa/phone/redeploy", write=_redeploy),
-         *place_views("hoa", ("briefs", "reports"))),
+         Api("/api/hoa/phone/plan", write=_plan), Api("/api/hoa/phone/redeploy", write=_redeploy)),
     count="/api/hoa/page",
     # What the core does for the page beyond its routes (pack sd:13737): the journal, the upload staging, Settings.
     commands=(Command(r"/api/hoa/sweep", "Run sweep", lambda match, payload: "hoa", run=SWEEP),
