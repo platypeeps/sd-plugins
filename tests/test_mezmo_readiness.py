@@ -190,7 +190,16 @@ class TheTicket(Case):
                            ("sh 'echo \\'off; npx commitlint\\''", "unknown"), ("sh '''\necho \"skipped:\nnpx commitlint\"\n'''", "unknown"),
                            ("sh '''\ncat <<EOF\nnpx commitlint\nEOF\n'''", "unknown"), ("sh '''echo off \\\nnpx commitlint'''", "unknown"),
                            ("sh 'echo \"off\" # ; npx commitlint'", "unknown"), ("sh 'echo \\\\\"off; npx commitlint\\\\\"'", "unknown"),
-                           ("boolean commitlint() { false }", "unknown"), ("private static commitlint(x) { }", "unknown")):
+                           ("boolean commitlint() { false }", "unknown"), ("private static commitlint(x) { }", "unknown"),
+                           # Third review: only one plain command is read, so any other shell text is not known.
+                           ("sh 'echo off;# disabled; npx commitlint --last'", "unknown"), ("sh 'npm run commitlint-report'", "unknown"),
+                           ("sh 'npm run commitlint:help'", "unknown"), ("sh 'npx commitlint-config-'", "unknown"),
+                           ("sh 'npm run commitlint' + '-report'", "unknown"), ("sh('npm run commitlint' // off\n + '-report')", "unknown"),
+                           ("sh '''\n  set -e\n  npx commitlint\n'''", "unknown"), ("sh '''\nnpx commitlint\n--last\n'''", "unknown"),
+                           ("sh 'npm ci && ./node_modules/.bin/commitlint --last'", "unknown"), ("sh 'npx commitlint || true'", "unknown"),
+                           ("sh 'echo \"linting\"; npx commitlint --last'", "unknown"), ("sh 'git log -1 | npx commitlint'", "unknown"),
+                           ("sh \"npx commitlint --from '${base}'\"", "unknown"), ("sh 'npx commitlint # off'", "unknown"),
+                           ("sh 'make commitlint'", "unknown"), ("sh 'yarn commitlint'", "unknown"), ("sh 'CI=1 npx commitlint'", "unknown")):
             with self.subTest(text=text):
                 self.repo("tool", node(classic(), jenkinsfile=text))
                 self.run_it()
@@ -198,11 +207,9 @@ class TheTicket(Case):
 
     def test_each_way_to_start_the_lint_is_met(self):
         for text in ("commitlint()", "lib.commitLint (from: 'main')", "echo 'http://example.test' ; commitlint()", "sh 'npm run commitlint -- --format=x'",
-                     "sh 'npx @example-org/commitlint-config-example'", "sh(returnStatus: true, script: \"npx --no -- commitlint --from main\")",
-                     "sh(label: 'lint', script: 'yarn commitlint')", "sh '''\n  set -e\n  CI=1 npx -p @commitlint/cli commitlint\n'''",
-                     "sh 'npm ci && ./node_modules/.bin/commitlint --last'", "sh 'make commitlint'",
-                     "sh 'echo \"linting\"; npx commitlint --last'", "sh 'git log -1 --format=%B | npx commitlint'",
-                     "sh \"npx commitlint --from '${base}' --to \\\"HEAD\\\"\"", "sh '''\n# it's the lint\nnpx commitlint\n'''",
+                     "sh 'npx @example-org/commitlint-config-example'", "sh 'npx @example-org/commitlint --from origin/main --to HEAD'",
+                     "sh(returnStatus: true, script: \"npx commitlint --last\")", "sh(label: 'lint', script: 'npm run commitlint')",
+                     "sh(script: 'npx commitlint', returnStatus: true)", "sh '''\n  npx commitlint-config-example\n'''", "sh 'npx commitlint'\nsh 'npm test'",
                      "steps {\n  checkout scm\n  commitlint()\n}", "if (ok) return commitlint()"):
             with self.subTest(text=text):
                 self.repo("tool", node(classic(), jenkinsfile=text))

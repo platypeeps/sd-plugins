@@ -30,7 +30,7 @@ One more view on the Mezmo page, **Readiness**, with one row per repository. A d
 | --- | --- | --- | --- | --- |
 | Approval | At least one approval is required; the cell adds "code owners" when they must approve | No rule requires one | The read failed | Both rule reads below |
 | Checks | At least one check is required; the cell names them | None is required | The read failed | Both rule reads below |
-| Ticket | The `Jenkinsfile` runs a commit lint | A `Jenkinsfile` without one | No `Jenkinsfile`, its text came back cut, or it names a lint and no call of one is found | The file's text on the default branch |
+| Ticket | The `Jenkinsfile` runs a commit lint | A `Jenkinsfile` without one | No `Jenkinsfile`, its text came back cut, or it names a lint and no plain call of one is found | The file's text on the default branch |
 | Who merges | "The lane" or "A person": a fact, never a gap | | | The repository's `policy.merge` (pack `writes.policy_merge`), for a managed one; else "A person" |
 
 - A repository in `mezmo.exempt_repos` shows "does not apply" under Ticket.
@@ -59,9 +59,13 @@ No new setting: both keys exist, and the Jenkins view reads the first.
 
 ### The commit lint test
 
-The collector drops the comments from the `Jenkinsfile`, then looks for a call that starts the lint, in any case.
-Repositories start it in several ways: a shared step, an npm script, a direct `npx`. A pattern for the shared step alone missed all but one in the trial.
-A file that names a lint with no such call, as in a stage's name, a flag, a report's path or a message a shell command prints, reads as Not known: the word alone proves neither.
+The collector drops the comments from the `Jenkinsfile`, then looks for one of two calls, in any case:
+
+- The shared step, `commitlint(...)`.
+- An `sh` step whose whole script is one plain command: `npm run commitlint`, `npx commitlint` or `npx commitlint-config-<name>`, the last two with or without a scope. Only plain arguments may follow: letters, digits, spaces and `-_=./:@`.
+
+A pattern for the shared step alone missed all but one in the trial.
+A file that names a lint in any other way reads as Not known: a stage's name, a flag, a report's path, or a script with a second command, a quote, a pipe or a comment. The collector does not parse shell text, as each partial reading of it called some printed or disabled lint Met.
 
 ### Where the code goes
 

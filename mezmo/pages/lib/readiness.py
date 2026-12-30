@@ -48,11 +48,10 @@ NO_RULE = {"requiredApprovingReviewCount": 0, "requiredStatusCheckContexts": [],
 TOKEN = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|'''(?:\\.|[^\\])*?'''|\"\"\"(?:\\.|[^\\])*?\"\"\"|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*\"""", re.S)
 #: The code up to the string an `sh` step runs, with each earlier string cut to `""`: a named argument but `script` is no command.
 SHELL = re.compile(r"(?<!\w)sh\s*\(?\s*(?:(?!script\b)\w+\s*:[^,()]*,\s*)*(?:script\s*:\s*)?\Z")
-#: A shell command that starts the lint: the program itself, or through npx, make or a package manager's run.
-STARTS = re.compile(r"(?:^|[;&|(])[ \t]*(?:\w+=[^\s;&|]*[ \t]+)*(?:npx[ \t]+(?:-\S+[ \t]+)*|(?:npm|pnpm|yarn)[ \t]+(?:(?:-\S+|run|exec|dlx)[ \t]+)*|make[ \t]+"
-                    r"|[\w./-]*/)?(?:@commitlint/cli|(?:@[\w.-]+/)?commitlint[\w@.:-]*)(?=[\s;&|)]|\Z)", re.I | re.M)
-#: A shell comment, or a quoted shell text: what a script says and does not run.
-SAID = re.compile(r"""(?:^|(?<=\s))#[^\n]*|'[^']*'|"(?:\\.|[^"\\])*\"""", re.S | re.M)
+#: The Groovy string that holds one plain command, the lint, and no more. All other shell text proves nothing, and none is parsed.
+COMMAND = re.compile(r"""('''|\"\"\"|'|")\s*(?:npm run commitlint|npx (?:@[\w.-]+/)?commitlint(?:-config-[\w.-]+)?)(?: [\w=./:@ -]*+)?\s*\1""", re.I | re.A)
+#: `COMMAND` as all that an `sh` step runs: what follows the string must not add to it, as `+` does.
+RUNS = re.compile(r'"lint"\s*(?:[\w;,)}]|\Z)')
 #: The shared step, and the word before it on its line: any but these makes it a definition (`def`, a type, a modifier).
 STEP = re.compile(r"(?<!\w)(?:(\w+)[ \t]+)?commitlint\s*\(", re.I)
 CALLS = ("", "return", "else", "do")
@@ -89,15 +88,6 @@ def _checks(node: dict) -> tuple[str, str]:
     return ("ok", ", ".join(sorted(names))) if names else ("warning", "None required")
 
 
-def _starts(script: str) -> bool:
-    """Whether the shell script a Groovy string holds starts the lint. Quoted text is a message and no command; a quote
-    that never closes, a backtick or a here-document proves nothing."""
-    joined = re.sub(r"\\\\?\n", "", script)  # a line that goes on, for Groovy or for the shell
-    shell = re.sub(r"\\(.)", lambda found: {"n": "\n", "t": "\t"}.get(found[1], found[1]), joined)
-    bare = SAID.sub(lambda found: "" if found[0].startswith("#") else "Q", shell)
-    return not re.search(r"""['"`\\]|<<""", bare) and bool(STARTS.search(bare))
-
-
 def _lint(text: str) -> bool | None:
     """Whether a Jenkinsfile starts a commit lint; None when its code only names one, as a stage's name or a report's path does."""
     code, last, named = "", 0, False
@@ -106,16 +96,12 @@ def _lint(text: str) -> bool | None:
         if match[0].startswith(("//", "/*")):
             code += " "
             continue
-        if "commitlint" in match[0].casefold():
-            named = True
-            ends = 3 if match[0][:3] in ("'''", '"""') and len(match[0]) > 5 else 1
-            if SHELL.search(code[-300:]) and _starts(match[0][ends:-ends]):
-                return True
-        code += '""'
+        named = named or "commitlint" in match[0].casefold()
+        code += '"lint"' if COMMAND.fullmatch(match[0]) and SHELL.search(code[-300:]) else '""'
     code += text[last:]
-    # shortcut: a call under a condition that never holds still counts, in Groovy or in the shell, and a slashy string is
-    # read as code; run the pipeline's own check when one is found.
-    if any((step[1] or "") in CALLS for step in STEP.finditer(code)):
+    # shortcut: a call under a condition that never holds still counts, and a slashy string is read as code; run the
+    # pipeline's own check when one is found.
+    if RUNS.search(code) or any((step[1] or "") in CALLS for step in STEP.finditer(code)):
         return True
     return None if named or "commitlint" in code.casefold() else False
 
@@ -128,7 +114,7 @@ def _ticket(node: dict) -> tuple[str, str]:
         raise ValueError("the Jenkinsfile did not come back whole")
     lint = _lint(held["text"])
     if lint is None:
-        raise ValueError("the Jenkinsfile names a commit lint, but no call of one was found")
+        raise ValueError("the Jenkinsfile names a commit lint, but no plain call of one was found")
     return ("ok", "Commit lint runs") if lint else ("warning", "No commit lint in the Jenkinsfile")
 
 
