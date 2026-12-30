@@ -66,8 +66,9 @@ from `sd_dashboard`.
   `sd config set`, each optional. `mezmo.owners` names the GitHub
   owners whose pull requests need a ticket, and `mezmo.exempt_repos`
   the repos of theirs that need none: the No ticket filter on GitHub's
-  Pull requests reads both. `mezmo.repos` and `mezmo.watchers` name the
-  checkouts and the message watchers that are this area's.
+  Pull requests and the Readiness view read both. `mezmo.repos` and
+  `mezmo.watchers` name the checkouts and the message watchers that are
+  this area's.
 
   Jenkins lists the newest build of each open pull request you opened
   under `mezmo.owners`, failed first, with at most 10 redacted failing
@@ -81,6 +82,18 @@ from `sd_dashboard`.
   working hours (Monday to Friday, 09:00 to 17:00 in the machine's
   zone), so it opens no alert before then. The view says how long it
   has lasted.
+
+  Readiness lists what each registered repository under `mezmo.owners`
+  requires before a merge to its default branch: an approval, checks and
+  a commit lint in its `Jenkinsfile`, and whether the lane or a person
+  merges. A gap comes first, and what GitHub did not answer is not known,
+  never a gap. An archived repository is left out, and one in
+  `mezmo.exempt_repos` needs no ticket. The collector,
+  `sd-mezmo readiness`, reads GitHub through `gh` and fills it: run it
+  from a daily job on the hub. It needs no admin rights, and exits 1 when
+  a repository was not read in full. One not read at all keeps its last
+  answer and that read's time. Secret scanning is not read: GitHub
+  shows it to admins only.
 
   This plugin was `work/`, the Work report page at `/work/report`. A
   machine that still has it runs `sd plugin remove work`, which offers

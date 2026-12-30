@@ -7,14 +7,19 @@ from contextlib import suppress
 from pathlib import Path
 
 USAGE = """usage: sd-mezmo jenkins <path to jenkins.sh>
+       sd-mezmo readiness
 
-Read the newest build of each of your open pull requests into the workflow database, for a job every 10 minutes on the
+jenkins: read the newest build of each of your open pull requests into the workflow database, for a job every 10 minutes on the
 machine where Jenkins answers. The Mezmo page's Jenkins view reads those rows. Exit 1: a pull request was not read,
-and for more than a StrongDM logout of under 4 working hours."""
+and for more than a StrongDM logout of under 4 working hours.
+
+readiness: read what each registered repository under mezmo.owners requires before a merge, from GitHub through gh, for a
+daily job on the hub. The Mezmo page's Readiness view reads that row. Exit 1: mezmo.owners is unset, or a repository was
+not read in full."""
 
 
 def main(argv):
-    if len(argv) != 2 or argv[0] != "jenkins":
+    if argv != ["readiness"] and (len(argv) != 2 or argv[0] != "jenkins"):
         print(USAGE, file=sys.stderr)
         return 2
     named, sd = os.environ.get("SD_PACK"), shutil.which("sd")
@@ -31,11 +36,18 @@ def main(argv):
                      str(Path(__file__).resolve().parents[1] / "pages" / "lib")]
 
     import jenkins
+    import readiness
     import sd_db
     from sd_db.database import default_path
 
+    def opened():
+        return sd_db.connect(default_path())
+
+    def say(text):
+        print(f"sd-mezmo: {text}")
+
     try:
-        return jenkins.run(lambda: sd_db.connect(default_path()), argv[1], lambda text: print(f"sd-mezmo: {text}"))
+        return readiness.run(opened, say) if argv == ["readiness"] else jenkins.run(opened, argv[1], say)
     except (sd_db.SdDbError, OSError) as error:
         print(f"sd-mezmo: {error}", file=sys.stderr)
         return 1

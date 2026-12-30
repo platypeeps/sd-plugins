@@ -8,7 +8,9 @@ Experiments (sd:5296, sd:5525), moved from the Research plugin: `/api/mezmo/expe
 link and the runs, its `/act` attaches, drafts and applies (`lib/experiments.py`), and `/api/mezmo/slides` imports a built deck
 (`lib/slides.py`). The briefs and Build deck are the Research plugin's: experiments.js reads `/api/research/page`.
 
-Jenkins (sd:16130): `/api/mezmo/jenkins` reads the rows `bin/sd-mezmo jenkins` wrote (`lib/jenkins.py`), and never Jenkins itself."""
+Jenkins (sd:16130): `/api/mezmo/jenkins` reads the rows `bin/sd-mezmo jenkins` wrote (`lib/jenkins.py`), and never Jenkins itself.
+
+Readiness (sd:16524): `/api/mezmo/readiness` reads the row `bin/sd-mezmo readiness` wrote (`lib/readiness.py`), and never GitHub."""
 
 from __future__ import annotations
 
@@ -46,6 +48,14 @@ def _jenkins(read):
     return jenkins.document(read.connection, writes.now())
 
 
+def _readiness(read):
+    from sd_db import writes
+
+    from .lib import readiness
+
+    return readiness.document(read.connection, writes.now())
+
+
 def _experiment_look(handle):
     from sd_dashboard import sweep
 
@@ -67,7 +77,7 @@ EXPERIMENT = Settle(lambda answer, record: {"run": answer["run"]} if isinstance(
 PAGE = Page(section="Mezmo", routes=("/mezmo",), html="mezmo.html", item="sd:15772",
             api=(Api("/api/mezmo/experiments", _experiments, query=True), Api("/api/mezmo/experiments/act", write=_experiment),
                  Api("/api/mezmo/slides", write=_slides), Api("/api/mezmo/slides/status", _slides_status),
-                 Api("/api/mezmo/jenkins", _jenkins)),
+                 Api("/api/mezmo/jenkins", _jenkins), Api("/api/mezmo/readiness", _readiness)),
             commands=(Command(r"/api/mezmo/slides", "Import to Slides", key("repo")),
                       # Attach links a checkout to a page in the database; list, draft and apply start a run.
                       Command(r"/api/mezmo/experiments/act", "Experiments", key("verb", "action", "project", "run"),

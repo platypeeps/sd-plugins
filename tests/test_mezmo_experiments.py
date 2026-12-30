@@ -694,11 +694,11 @@ class TheRegistration(ScreenCase):
         (found,) = [entry for entry in pages if entry.routes[0] == "/mezmo"]
         self.assertEqual((found.section, found.routes, tuple(api_paths(found))),
                          ("Mezmo", ("/mezmo",), ("/api/mezmo/experiments", "/api/mezmo/experiments/act", "/api/mezmo/slides", "/api/mezmo/slides/status",
-                                                "/api/mezmo/jenkins")))
+                                                "/api/mezmo/jenkins", "/api/mezmo/readiness")))
         # The page stands for the realm `mezmo`: the rail lists it in place of the realm's built-in page.
         self.assertEqual((found.area.icon, found.area.realm, found.area.group, found.area.under), ("monitor", "mezmo", "", ""))
         self.assertEqual(sorted(name for name in assets if name.startswith("mezmo/")),
-                         ["mezmo/experiments.js", "mezmo/jenkins.js", "mezmo/mezmo.css"])
+                         ["mezmo/experiments.js", "mezmo/jenkins.js", "mezmo/mezmo.css", "mezmo/readiness.js"])
         slides, act = found.commands
         self.assertEqual((slides.pattern, slides.label, slides.run), ("/api/mezmo/slides", "Import to Slides", None))
         self.assertEqual((act.pattern, act.label, act.run), ("/api/mezmo/experiments/act", "Experiments", page().EXPERIMENT))
@@ -990,7 +990,7 @@ R.rows = ELS['xp-rows'].html; R.after = c.when(C.get('research/alpha'));""", ans
             self.assertIn(element, xp)
         # experiments.js loads before mezmo.js, whose Read again calls it, and both before places.js and the shell.
         scripts = re.findall(r'<script src="/ui/([^"]+)"></script>', MEZMO_HTML)
-        self.assertEqual(scripts[-4:], ["mezmo/experiments.js", "mezmo/jenkins.js", "places.js", "shell.js"])
+        self.assertEqual(scripts[-5:], ["mezmo/experiments.js", "mezmo/jenkins.js", "mezmo/readiness.js", "places.js", "shell.js"])
 
     def test_build_deck_is_off_without_a_deck_json_and_while_a_run_builds(self):
         # The poll's first read fails, which is not known, not settled; the stand-in's timers fire at once, so the second answers.

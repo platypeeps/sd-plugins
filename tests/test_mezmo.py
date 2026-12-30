@@ -94,19 +94,19 @@ VOID = {"meta", "link", "br", "img", "input", "hr"}
 
 class TheViews(unittest.TestCase):
     """sd:15772: Mezmo is the area `mezmo`'s page. Its views are the place views places.js lists from the document, the
-    realm's Overview, then Jenkins (sd:16130) and Experiments; the ticket, issue and pull request tables left the page (sd:16099), and
+    realm's Overview, then Jenkins (sd:16130), Readiness (sd:16524) and Experiments; the ticket, issue and pull request tables left the page (sd:16099), and
     Tasks, Briefs and Reports for the core pages (sd:16140)."""
 
-    def test_the_views_are_the_realms_overview_then_jenkins_and_experiments(self):
+    def test_the_views_are_the_realms_overview_then_jenkins_readiness_and_experiments(self):
         views = re.findall(r'<(?:section|div)[^>]*\bid="view-([\w-]+)" data-place-view="([\w-]+)"[^>]*data-label="([^"]+)"', MEZMO_HTML)
         self.assertEqual(views, [("overview", "overview", "Overview"), ("jenkins", "jenkins", "Jenkins"),
-                                 ("experiments", "experiments", "Experiments")])
-        # The realm's Overview reads the core's place route for `mezmo`; Jenkins and Experiments read their own.
+                                 ("readiness", "readiness", "Readiness"), ("experiments", "experiments", "Experiments")])
+        # The realm's Overview reads the core's place route for `mezmo`; the others read their own.
         self.assertEqual(re.findall(r'data-api="([^"]+)"', MEZMO_HTML), ["/api/place/mezmo/overview"])
         self.assertIn('<body data-page="Mezmo" data-scope="realm" data-scope-note="dashboard.realms" data-place="mezmo">', MEZMO_HTML)
         panels = Panels()
         panels.feed(MEZMO_HTML)
-        self.assertEqual(panels.headings, {"view-overview": ["overview-h"], "view-jenkins": ["jenkins-h"],
+        self.assertEqual(panels.headings, {"view-overview": ["overview-h"], "view-jenkins": ["jenkins-h"], "view-readiness": ["readiness-h"],
                                            "view-experiments": ["xp-h"]})
         self.assertEqual(panels.outside, [], "every section sits in a view")
         # places.js lists the views from the document, so the script declares none of its own.
@@ -116,7 +116,7 @@ class TheViews(unittest.TestCase):
         """Second reviewer: the subhead still named tickets, a table that left the page, and not Experiments."""
         subhead = re.search(r'<p id="subhead">(.*?)</p>', MEZMO_HTML)[1]
         labels = re.findall(r'data-place-view="[\w-]+"[^>]*data-label="([^"]+)"', MEZMO_HTML)
-        self.assertEqual(len(labels), 3)
+        self.assertEqual(len(labels), 4)
         self.assertEqual([label for label in labels if label.lower() not in subhead.lower()], [])
         self.assertNotIn("tickets", subhead)
 

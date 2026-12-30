@@ -30,7 +30,7 @@ One more view on the Mezmo page, **Readiness**, with one row per repository. A d
 | --- | --- | --- | --- | --- |
 | Approval | At least one approval is required; the cell adds "code owners" when they must approve | No rule requires one | The read failed | Both rule reads below |
 | Checks | At least one check is required; the cell names them | None is required | The read failed | Both rule reads below |
-| Ticket | The `Jenkinsfile` runs a commit lint | A `Jenkinsfile` without one | No `Jenkinsfile`, or its text came back cut | The file's text on the default branch |
+| Ticket | The `Jenkinsfile` runs a commit lint | A `Jenkinsfile` without one | No `Jenkinsfile`, its text came back cut, or it names a lint and no plain call of one is found | The file's text on the default branch |
 | Who merges | "The lane" or "A person": a fact, never a gap | | | The repository's `policy.merge` (pack `writes.policy_merge`), for a managed one; else "A person" |
 
 - A repository in `mezmo.exempt_repos` shows "does not apply" under Ticket.
@@ -59,8 +59,13 @@ No new setting: both keys exist, and the Jenkins view reads the first.
 
 ### The commit lint test
 
-The collector drops `//` comment lines from the `Jenkinsfile`, then looks for `commitlint` in any case.
-Repositories start the lint in several ways: a shared step, an npm script, a direct `npx`. A pattern for the shared step alone missed all but one in the trial.
+The collector drops the comments from the `Jenkinsfile`, then looks for one of two calls, in any case:
+
+- The shared step, `commitlint(...)`.
+- An `sh` step whose whole script is one plain command: `npm run commitlint`, `npx commitlint` or `npx commitlint-config-<name>`, the last two with or without a scope. Only `--format=<word>` may follow, after an optional `--` for `npm run`. With another argument, such as `--help`, the lint may check no message.
+
+A pattern for the shared step alone missed all but one in the trial.
+A file that names a lint in any other way reads as Not known: a stage's name, a flag, a report's path, or a script with another argument, a second command, a quote, a pipe or a comment. A form outside this list shows as Not known until someone adds it. The collector does not parse shell text, as each partial reading of it called some printed or disabled lint Met.
 
 ### Where the code goes
 
@@ -91,8 +96,8 @@ Repositories start the lint in several ways: a shared step, an npm script, a dir
 | --- | --- | --- | --- | --- |
 | Start | none | `mezmo.owners` is unset | No call; the run names the key and exits 1; the view says the same | `test_with_no_owner_set_nothing_is_called` |
 | Read | none | One query of 25 fails or times out | Those repositories keep their last facts and their old read time, with the reason; the others go on; exit 1 | `test_a_failed_batch_keeps_its_last_facts_and_says_when` |
-| Read | none | GitHub does not answer for one repository: renamed, or no access | That row says Not known with the reason, never Gap | `test_a_repository_with_no_answer_is_not_known_and_no_gap` |
-| Read | none | GitHub's answer holds an error beside data, or more rules than one page | The columns that rest on it say Not known | `test_a_partial_answer_never_reads_as_a_gap` |
+| Read | none | GitHub does not answer for one repository: renamed, or no access | That row says Not known with the reason, never Gap; its cells keep the last facts and their read time; exit 1 | `test_a_repository_with_no_answer_is_not_known_and_no_gap` |
+| Read | none | GitHub's answer holds an error beside data, or more rules than one page | The columns that rest on it say Not known; an error also exits 1 | `test_a_partial_answer_never_reads_as_a_gap` |
 | Write | the one `mezmo:readiness` row | The run stops before or in the write | One transaction: the old row stays whole; the next run reads all again | `test_a_run_stopped_at_the_write_leaves_the_old_row` |
 | View | none | No run yet, or a row's read is over two days old | "The collector has not run", or the age above the table; an old Ready shows as Not known | `test_an_old_read_no_longer_says_ready` |
 
@@ -111,7 +116,7 @@ Repositories start the lint in several ways: a shared step, an npm script, a dir
 ## Risks
 
 - **A required check can be empty.** The view shows that a check with that name is required, not that it tests anything.
-- **The ticket test is a text match.** A lint that runs and does not fail the build still reads as Met. The cell says "commit lint runs", not "ticket enforced".
+- **The ticket test is a text match.** A call under a condition that never holds still reads as Met. A lint that runs and does not fail the build still reads as Met. The cell says "commit lint runs", not "ticket enforced".
 - **A lint outside Jenkins is missed.** With a `Jenkinsfile` beside it, the row shows a false Gap. The workshop is the check: an owner who disagrees names the file.
 - **The operator's registry bounds the list.** A repository that is not registered here is absent, and the tally says "registered".
 - **A deliberate exception shows as a gap.** A low-risk repository with no required approval is a Gap until the team agrees on such a class.

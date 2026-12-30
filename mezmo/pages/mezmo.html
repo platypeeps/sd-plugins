@@ -4,7 +4,8 @@
   /api/place/mezmo/overview as places.js shows it. Its links open the core pages with the area picked (data-area-pick), which
   list its tasks, briefs and reports (sd:16140). Experiments is experiments.js's: the research checkouts' status briefs, with the
   team's Notion experiments, the status deck and its Slides import. Jenkins (sd:16130) is jenkins.js's: the newest build of each
-  open pull request, from the rows `sd-mezmo jenkins` writes.
+  open pull request, from the rows `sd-mezmo jenkins` writes. Readiness (sd:16524) is readiness.js's: what each registered team
+  repository requires before a merge, from the row `sd-mezmo readiness` writes.
 -->
 <html lang="en">
 <head>
@@ -25,7 +26,7 @@
   <header class="head">
     <div>
       <h1 id="title">Mezmo</h1>
-      <p id="subhead">The day job's overview, Jenkins builds and experiments.</p>
+      <p id="subhead">The day job's overview, Jenkins builds, repository readiness and experiments.</p>
     </div>
   </header>
   <div class="toolbar" id="toolbar" data-shift>
@@ -45,6 +46,15 @@
     <table class="ledger jk" aria-labelledby="jenkins-h">
       <thead><tr><th scope="col" class="g"><span class="sr">State</span></th><th scope="col">Pull request</th><th scope="col">Newest build</th><th scope="col">Links</th><th scope="col">Last read</th></tr></thead>
       <tbody id="jenkins-rows"></tbody></table>
+  </section>
+  <section class="place-view" id="view-readiness" data-place-view="readiness" data-label="Readiness" aria-labelledby="readiness-h" hidden>
+    <div class="sec-head"><div><h2 id="readiness-h">Readiness <button class="help" type="button" aria-label="Help: Readiness" data-help="<b>What GitHub requires before a merge to each repository's default branch.</b> Approval and Checks join classic branch protection and rulesets. Required means required of a person without admin rights: whether an admin can skip a rule is not read. A required check is named, not judged. Ticket is met when the Jenkinsfile runs a commit lint; it does not say that the lint stops the build. Who merges is a fact and never a gap. Secret scanning is not read, as GitHub shows it to admins only. A daily job reads GitHub; a read over 2 days old no longer counts as ready.">
+      <svg class="i" aria-hidden="true"><use href="#i-circle-help"/></svg></button></h2><p>What each registered team repository requires before a merge, gaps first.</p></div><p class="tally" id="readiness-tally"></p></div>
+    <div class="filters toolbar-2" id="readiness-filters"></div>
+    <div id="state-readiness" hidden></div>
+    <table class="ledger rd" aria-labelledby="readiness-h">
+      <thead><tr><th scope="col" class="g"><span class="sr">State</span></th><th scope="col">Repository</th><th scope="col">Approval</th><th scope="col">Checks</th><th scope="col">Ticket</th><th scope="col">Who merges</th></tr></thead>
+      <tbody id="readiness-rows"></tbody></table>
   </section>
     <section id="view-experiments" data-place-view="experiments" data-label="Experiments" hidden aria-labelledby="xp-h">
       <div class="sec-head">
@@ -72,6 +82,7 @@
 <script src="/ui/commands.js"></script>
 <script src="/ui/mezmo/experiments.js"></script>
 <script src="/ui/mezmo/jenkins.js"></script>
+<script src="/ui/mezmo/readiness.js"></script>
 <script src="/ui/places.js"></script>
 <script src="/ui/shell.js"></script>
 </body>
