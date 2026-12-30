@@ -72,7 +72,7 @@ Repositories start the lint in several ways: a shared step, an npm script, a dir
 
 ### Options weighed
 
-1. **A collector in the Mezmo plugin (recommended).** It serves unmanaged repositories, and the pack does not change. Cost: two readers of branch rules, so this view and Protection can differ on the same day.
+1. **A collector in the Mezmo plugin (chosen).** It serves unmanaged repositories, and the pack does not change. Cost: two readers of branch rules, so this view and Protection can differ on the same day.
 2. **Teach the pack's Protection sweep the non-admin read.** One reader. Rejected for this item: the sweep leaves unmanaged repositories out on purpose, and a ticket rule does not belong in the pack. It is still worth doing for the managed rows that say `unknown`, as its own pack item.
 3. **Run the query once and paste the table into the wiki.** Cheapest, and enough for one meeting. Rejected as the end state: nobody sees a rule that is dropped later. It stays the fallback if the view is late for the workshop.
 4. **Read GitHub when the view opens.** No job and no row. Rejected: the page would wait seconds on each open, and show nothing when GitHub is down.
@@ -120,8 +120,10 @@ What ties the evidence to the subject: every GitHub fact of a row comes from one
 
 ## Open questions
 
-| # | Question | Recommended | Other |
-| --- | --- | --- | --- |
-| 1 | May this add one verb and one daily job? Nothing existing reads these repositories. | Yes: option 1 | No: run the query once for the workshop, option 3 |
+No question stays open.
+
+| # | Question | Ruling | Who ruled | Not taken |
+| --- | --- | --- | --- | --- |
+| 1 | May this add one verb and one daily job? | Yes: option 1 | The operator, 2026-12-30 | Run the query once for the workshop, option 3 |
 
 Ruled by the lead, open to the operator's veto: secret scanning is left out until it can be read; "Who merges" is a fact and not a gap; a missing approval is a gap even on a low-risk repository.
