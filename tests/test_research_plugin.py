@@ -13,6 +13,7 @@ import importlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,8 +21,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.research_support import KIT, LIB, PACK, PACKAGE, PLUGIN, clean_environment, foreign, loaded, ours, screens
-from tests.test_pages import ROOT, core_uses
+from tests.research_support import KIT, LIB, PACK, PACKAGE, PLUGIN, clean_environment, foreign, loaded, ours, plugins, screens, v2
+from tests.test_pages import ROOT, core_uses, core_without_ours
 
 #: What the plugin ships for the core and the kit, each an engine module in `lib/`.
 ENGINE = ("sd_research_checklinks", "sd_research_deck", "sd_research_fonts", "sd_research_fonts_build",
@@ -150,6 +151,17 @@ class TheSlidesHelper(unittest.TestCase):
         for user in (drive_attach, mezmo.slides):
             with self.subTest(user=user.__name__):
                 self.assertEqual(Path(user.sd_research_slides.__file__).resolve(), LIB / "sd_research_slides.py")
+
+    def test_a_copy_of_one_plugin_folder_is_skipped_at_load_naming_the_missing_helper(self):
+        """Not at the first press: a page that loads without the helper offers an action that cannot run."""
+        core_assets = {name: kind for name, kind in v2.ASSETS.items() if name not in v2.PLUGIN_ASSETS}
+        with tempfile.TemporaryDirectory() as alone:
+            root = Path(alone) / "mezmo"
+            shutil.copytree(ROOT / "mezmo", root)
+            entry = {"prefix": "mezmo", "root": str(root), "readable": True, "pages": str(root / "pages")}
+            with mock.patch.dict(sys.modules):
+                *_, skipped = plugins.load([entry], core_without_ours(), v2.TYPES, core_assets)
+        self.assertIn("research/lib/sd_research_slides.py", str(skipped))
 
     def test_an_attachment_call_tells_did_nothing_from_not_known_and_ends_its_session(self):
         from tests.test_hoa_attach import drive_attach
