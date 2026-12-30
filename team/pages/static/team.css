@@ -48,7 +48,9 @@ button.patch:focus-visible { outline: 3px solid var(--color-focus); outline-offs
 .binding { display: flex; gap: 3px; margin-top: 3px; }
 .binding span { flex: 1; min-width: 0; min-height: 0.875rem; border: 1px dashed var(--color-rule); border-radius: 2px; background: var(--color-well); }
 .binding .done { border: 1px solid var(--patch-hill); background: var(--patch-hill); }
+.binding .blocked { border: 1px solid var(--color-caution); background: var(--color-caution-lamp); }
 .binding .unknown { border-style: solid; background: repeating-linear-gradient(135deg, var(--color-hatch) 0 1px, var(--color-well) 1px 6px); }
+.goal { margin: var(--space-2xs) 0 var(--space-sm); overflow-wrap: anywhere; }
 .told { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-md); min-height: 4.5rem; padding: var(--space-sm) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
 .told > :first-child { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
 .told b { font-weight: 600; }
@@ -104,4 +106,4 @@ button.patch:focus-visible { outline: 3px solid var(--color-focus); outline-offs
 #stickers:not(:empty) { margin-top: var(--space-2xl); }
 @media (max-width: 30rem) { .views { gap: 0 var(--space-md); } .edge { stroke-width: 4; } .meet { gap: var(--space-md); } .meet > svg { width: 3rem; height: 3rem; } }
 @media (prefers-reduced-motion: reduce) { .playing .patch.on { animation: show 150ms linear both; } .sticker svg { transition: none; } .sticker:is(:hover, :active) svg { transform: none; } }
-@media (forced-colors: active) { .patch svg, .whole svg, .meet svg, .sticker svg, .binding .done { forced-color-adjust: none; } }
+@media (forced-colors: active) { .patch svg, .whole svg, .meet svg, .sticker svg, .binding .done, .binding .blocked { forced-color-adjust: none; } }

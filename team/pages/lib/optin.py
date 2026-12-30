@@ -11,8 +11,8 @@ from datetime import date
 
 #: The features whose press drafts or sends a message, those whose press publishes a Notion page (sd:15872), and all.
 SENDS = ("digest", "recap", "handoff", "kudos")
-PUBLISHES = ("decisions", "wall")
-FEATURES = (*SENDS, *PUBLISHES, "load", "wins", "badges", "quest", "catalogue")
+PUBLISHES = ("decisions", "wall", "quest")
+FEATURES = (*SENDS, *PUBLISHES, "load", "wins", "badges", "catalogue")
 #: The areas that are never the team's, whatever `team.areas` says.
 PRIVATE = frozenset({"home", "hoa", "personal"})
 ROSTER = "team.roster"
@@ -26,8 +26,9 @@ CHANNEL = re.compile(r"[CG][A-Z0-9]{6,20}")
 PAGE = re.compile(r"(?:https://\S*[/-])?([0-9a-fA-F]{8}-?(?:[0-9a-fA-F]{4}-?){3}[0-9a-fA-F]{12})(?:[?#]\S*)?")
 #: A forge login. `ticket` and `channel` are what a watermark calls its other two destinations (messages.py).
 LOGIN = re.compile(r"(?!(?:ticket|channel)$)[a-z0-9](?:[a-z0-9-]{0,38})")
-#: One part of a quest: an item, or a ticket by its ref (sd:15873).
-PART = re.compile(r"(?:(sd):)?([1-9][0-9]{0,11})|(github):([A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]{0,9})|(jira):([A-Z][A-Z0-9_]+-[1-9][0-9]{0,9})")
+JIRA = re.compile(r"[A-Z][A-Z0-9_]+-[1-9][0-9]{0,9}")
+#: One part of a goal: an item, or a ticket by its ref (sd:15873).
+PART = re.compile(rf"(?:(sd):)?([1-9][0-9]{{0,11}})|(github):([A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]{{0,9}})|(jira):({JIRA.pattern})")
 _WORD = re.compile(r"(?:^|\s)([a-z]+)=")
 
 
@@ -117,11 +118,18 @@ def page(connection) -> str:
     return found[1] if found else ""
 
 
-def quest(connection) -> list[tuple[str, str]]:
-    """The quest's parts, each `(sd|github|jira, name)` once; none for a value with a part that does not read."""
-    words = [word.strip() for word in _value(connection, "team.quest").split(",") if word.strip()]
-    found = [PART.fullmatch(word) for word in words]
-    return list(dict.fromkeys(("sd", each[2]) if each[2] else ("github", each[4].lower()) if each[4] else ("jira", each[6]) for each in found)) if all(found) else []
+def quest(connection) -> list[tuple[str, list[tuple[str, str]]]]:
+    """The goals, each its name, "Quest" without one, and its parts, each `(sd|github|jira, name)` once; none for a value
+    with a goal that does not read (sd:16525)."""
+    goals = []
+    for goal in _value(connection, "team.quest").split(";"):
+        name, named, refs = goal.rpartition("=")
+        found = [PART.fullmatch(word.strip()) for word in refs.split(",")]
+        if not all(found) or named and not name.strip():
+            return []
+        goals.append((name.strip() or "Quest", list(dict.fromkeys(
+            ("sd", each[2]) if each[2] else ("github", each[4].lower()) if each[4] else ("jira", each[6]) for each in found))))
+    return goals
 
 
 def roster(connection) -> tuple[list[dict], str]:

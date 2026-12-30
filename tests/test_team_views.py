@@ -76,7 +76,7 @@ class ThisWeek(ViewCase):
         item = create_item(self.connection, kind="task", title="Our goal", repo="/repos/team/app")
         self.set("team.quest", f"sd:{item}")
         found = self.view("week")
-        self.assertEqual((found["state"], found["patches"], [part["what"] for part in found["quest"]["parts"] or ()]), ("partial", None, ["Our goal"]))
+        self.assertEqual((found["state"], found["patches"], [goal["parts"][0]["what"] for goal in found["quest"]["goals"] or ()]), ("partial", None, ["Our goal"]))
         self.assertRegex(found["reason"], "^This week's picture was not read. .*HTTP 502")
 
     def test_a_feature_that_is_off_leaves_its_part_out(self):
@@ -86,7 +86,7 @@ class ThisWeek(ViewCase):
         self.set("team.quest", f"sd:{item}")
         self.set("team.features", "quest")
         found = self.view("week")
-        self.assertEqual((found["patches"], found["quest"]["parts"]), (None, [{"what": "Our goal", "url": f"/items/{item}", "state": "open"}]))
+        self.assertEqual((found["patches"], found["quest"]["goals"][0]["parts"]), (None, [{"what": "Our goal", "url": f"/items/{item}", "state": "open"}]))
 
     def test_the_wall_is_published_from_here_once_a_page_is_set(self):
         self.team()
@@ -95,6 +95,17 @@ class ThisWeek(ViewCase):
         self.assertTrue(self.view("week")["publish"])
         self.set("team.features", ALL.replace("wall,", ""))
         self.assertFalse(self.view("week")["publish"])
+
+    def test_the_goals_are_published_from_here_once_there_is_a_page_and_a_goal(self):
+        self.team("quest")
+        self.set("team.notion_page", "f" * 32)
+        self.assertFalse(self.view("week")["quest"]["publish"])
+        self.set("team.quest", "sd:99999")
+        self.assertTrue(self.view("week")["quest"]["publish"])
+        for key in ("team.areas", "team.notion_page"):
+            self.set(key, None)
+            self.assertFalse(self.view("week")["quest"]["publish"])
+            self.set("team.areas", "work")
 
     def test_the_wall_alone_holds_its_button_and_no_quilt(self):
         self.team("wall")
@@ -304,7 +315,7 @@ class EveryView(ViewCase):
         self.assertEqual(self.gh.searches, [])
 
     def test_the_views_that_went_have_no_answer_of_their_own(self):
-        for gone in ("load", "wins", "badges", "quest"):
+        for gone in ("load", "wins", "badges"):
             self.assertEqual(self.request(f"/api/team/{gone}", headers={"Cookie": self.cookie})[0], 404)
 
     def test_an_old_answer_shows_at_once(self):
@@ -324,6 +335,11 @@ class EveryView(ViewCase):
 
 def patches(count, who="me"):
     return [{"title": f"Change <{n}>", "url": f"https://github.com/example/app/pull/{n}", "day": "Tuesday", "who": who} for n in range(count)]
+
+
+def goal(parts, name="Quest", reason="", **totals):
+    totals = {state: totals.get(state, 0) for state in ("done", "open", "blocked", "unknown")}
+    return {"name": name, "reason": reason, "parts": parts, "totals": totals, "bar": f"{totals['done']} done of {sum(totals.values())}"}
 
 
 def week(count=3, **over):
@@ -396,18 +412,18 @@ class TheViews(ScriptCase):
         self.assertNotIn("A new picture starts", out["R"]["page"])
 
     def test_the_quest_without_its_picture_says_no_quiet_text(self):
-        quest = {"parts": [{"what": "One", "url": "", "state": "done"}], "reason": ""}
+        quest = {"goals": [goal([{"what": "One", "url": "", "state": "done"}], done=1)], "reason": ""}
         page = self.run_page("await view('week'); R.page = ELS.page.html;", week(state="partial", reason="HTTP 502", patches=None, quest=quest))["R"]["page"]
         self.assertIn("HTTP 502", page)
         self.assertIn('class="binding"', page)
         for quiet in ("A new picture starts", "The first change", "add wins", "Every patch"):
             self.assertNotIn(quiet, page)
-        page = self.run_page("await view('week'); R.page = ELS.page.html;", week(state="unset", reason="Set team.quest.", patches=None, quest={"parts": None, "reason": "Set team.quest."}))["R"]["page"]
+        page = self.run_page("await view('week'); R.page = ELS.page.html;", week(state="unset", reason="Set team.quest.", patches=None, quest={"goals": None, "reason": "Set team.quest."}))["R"]["page"]
         self.assertEqual(page.count("Set team.quest."), 1)
 
     def test_the_wall_is_published_without_the_quilt(self):
         button = "Publish the team wall to Notion"
-        for over, said in (({}, "add wins to team.features"), ({"quest": {"parts": [], "reason": ""}}, "Our quest"), ({"state": "down", "reason": "HTTP 502"}, "The week was not read")):
+        for over, said in (({}, "add wins to team.features"), ({"quest": {"goals": [goal([])], "reason": ""}}, "Our quest"), ({"state": "down", "reason": "HTTP 502"}, "The week was not read")):
             with self.subTest(said=said):
                 page = self.run_page("await view('week'); R.page = ELS.page.html;", week(patches=None, publish=True, **over))["R"]["page"]
                 self.assertIn(button, page)
@@ -423,12 +439,30 @@ class TheViews(ScriptCase):
 
     def test_the_quest_is_the_band_under_the_quilt(self):
         parts = [{"what": "One", "url": "", "state": "done"}, {"what": "Two <b>", "url": "/items/2", "state": "open"}, {"what": "Three", "url": "", "state": "unknown"}]
-        page = self.run_page("await view('week'); R.page = ELS.page.html;", week(quest={"parts": parts, "reason": ""}))["R"]["page"]
-        self.assertIn('aria-label="Quest, 1 of 3 parts done, 1 not known"', page)
+        page = self.run_page("await view('week'); R.page = ELS.page.html;", week(quest={"goals": [goal(parts, done=1, open=1, unknown=1)], "reason": ""}))["R"]["page"]
+        self.assertIn('aria-label="Quest, 1 done of 3"', page)
+        self.assertIn("<b>Quest</b>: 1 done of 3.", page)
         self.assertIn('Next: <a href="/items/2">Two &lt;b&gt;</a>.', page)
         self.assertIn("Not known: Three.", page)
-        page = self.run_page("await view('week'); R.page = ELS.page.html;", week(quest={"parts": None, "reason": "Set team.quest."}))["R"]["page"]
+        page = self.run_page("await view('week'); R.page = ELS.page.html;", week(quest={"goals": None, "reason": "Set team.quest."}))["R"]["page"]
         self.assertIn("Set team.quest.", page)
+
+    def test_each_goal_has_its_band_or_says_why_not(self):
+        goals = [goal([], "Big <b>", done=300, blocked=1, open=99), goal([], "Down", reason="Jira was not read: HTTP 502."), goal([], "Private")]
+        page = self.run_page("await view('week'); R.page = ELS.page.html;", week(quest={"goals": goals, "reason": ""}))["R"]["page"]
+        self.assertEqual([page.count(f'<span class="{state}">') for state in ("done", "blocked", "unknown", "open")], [30, 1, 0, 10])  # a small part keeps its place
+        self.assertEqual(page.count('class="binding"'), 1)
+        for said in ("<b>Big &lt;b&gt;</b>: 300 done of 400.", "<b>Down</b>: Jira was not read: HTTP 502.", "<b>Private</b>: No part of it is in a team area."):
+            self.assertIn(said, page)
+
+    def test_the_goals_are_published_by_their_own_button(self):
+        quest = {"goals": [goal([], done=1)], "reason": "", "publish": True}
+        out = self.run_page("await view('week'); R.page = ELS.page.html; await hit('page', { sheet: 'quest', of: 'quest' }); R.msgs = ELS.msgs.html; await press('publish');", week(quest=quest),
+                            "if (path === '/api/team/quest?job=1') return [200, " + json.dumps(document([entry("quest")], feature="quest")) + "];"
+                            " if (path === '/api/team/press') return [202, { run: 'r' }]; if (path === '/api/team/run') return [200, { state: 'done', lines: ['x'] }];")
+        self.assertIn("Publish the team goals to Notion", out["R"]["page"])
+        self.assertIn("The page Team goals", out["R"]["msgs"])
+        self.assertEqual(out["posts"][0][:2], ["/api/team/press", {"feature": "quest", "mode": "publish", "key": "k" * 64, "ids": ["quest"]}])
 
     def test_the_wall_is_published_with_the_key_of_the_text_that_was_shown(self):
         out = self.run_page("await view('week'); R.page = ELS.page.html; await hit('page', { sheet: 'wall', of: 'wall' }); R.msgs = ELS.msgs.html; await press('publish');", week(publish=True),

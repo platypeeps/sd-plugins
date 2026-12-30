@@ -71,7 +71,7 @@ class _Answer:
 #: from memory at the next read.
 _KEPT: dict[str, _Answer] = {}
 _LOCK = threading.Lock()
-#: Whether the caller takes an old answer, and `(moment, refreshing, failure)` of each it was given. Unset, it takes none.
+#: Whether the caller takes an old answer, and `(moment, refreshing, failure, feature)` of each it was given. Unset, it takes none.
 _READER: ContextVar[tuple[bool, list] | None] = ContextVar("reader", default=None)
 
 
@@ -214,14 +214,14 @@ def _kept(feature: str, asked: tuple, make):
         _begin(feature, held, make)
     elif time.monotonic() - held.at >= KEEP_SECONDS:
         held, refreshing = _renewed(feature, held, make, last)
-    given.append((held.moment, refreshing, held.failure))
+    given.append((held.moment, refreshing, held.failure, feature))
     return held.rows
 
 
 @contextmanager
 def answers(last: bool):
     """The reads inside take the last answer, however old, when `last` is true. Yields what each one was given, for `said`."""
-    given: list[tuple[str, bool, Exception | None]] = []
+    given: list[tuple[str, bool, Exception | None, str]] = []
     token = _READER.set((last, given))
     try:
         yield given
@@ -230,10 +230,12 @@ def answers(last: bool):
 
 
 def said(given: list) -> dict:
-    """The oldest answer's moment as `read`, "" for none; whether a refresh runs; and why one failed, as `unread`."""
-    failure = next((each for _, _, each in given if each), None)
-    return {"read": min((moment for moment, _, _ in given), default=""), "refreshing": any(refreshing for _, refreshing, _ in given),
-            "unread": "" if failure is None else str(failure) if isinstance(failure, Unread) else type(failure).__name__}
+    """The oldest answer's moment as `read`, "" for none; whether a refresh runs; and why one failed, as `unread`, with
+    who gave no answer and the moment of the one that stands."""
+    at, _, failure, feature = next((each for each in given if each[2]), ("", False, None, ""))
+    return {"read": min((each[0] for each in given), default=""), "refreshing": any(each[1] for each in given),
+            "unread": "" if failure is None else str(failure) if isinstance(failure, Unread) else type(failure).__name__,
+            "who": "Jira" if feature == "quest" else "The forge", "at": at}
 
 
 def read(feature: str, searches: dict) -> dict:

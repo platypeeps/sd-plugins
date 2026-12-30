@@ -1,10 +1,12 @@
 """What the Team plugin's tests share (sd:15871): a core with the plugin's page, a team area, a roster of invented logins, and
-stand-ins for the three ways out of the machine. `Gh` answers the plugin's searches and records each argv; `Claude`
-records each run and says how it ended; `Tickets` holds the comments. No test starts gh or claude."""
+stand-ins for the ways out of the machine. `Gh` answers the plugin's searches and records each argv; `Claude`
+records each run and says how it ended; `Tickets` holds the comments; `Jira` holds a goal's tickets. No test starts gh or
+claude, or calls Jira."""
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -22,7 +24,7 @@ if str(PACK / "dashboard" / "tests") not in sys.path:
 
 from sd_dashboard import issue_filing, places, realm_sweep, v2  # noqa: E402
 from sd_dashboard.v2 import plugins  # noqa: E402
-from sd_db import add_note, connect, forge, upsert_repo, writes  # noqa: E402
+from sd_db import add_note, connect, forge, shadow_jira, shadow_sync, upsert_repo, writes  # noqa: E402
 from sd_db.testing import patience  # noqa: E402
 from test_workflow_actions import BrowserSession  # type: ignore[import-not-found]  # noqa: E402
 
@@ -107,6 +109,47 @@ class Tickets:
         return (1, "", "no list") if self.unread else (0, json.dumps(self.comments), "")
 
 
+class Jira:
+    """`shadow_jira._http` (sd:16525): the tickets of a site, `size` to a page. It gives the fields that were asked alone, as
+    Jira does. `broken(path, body)` answers in its place when it gives something."""
+
+    FLAG = "customfield_10021"
+
+    def __init__(self):
+        self.calls, self.held, self.size, self.broken = [], {}, 100, lambda path, body: None
+
+    def add(self, key, status="To Do", category="To Do", level=0, parent=None, links=(), flag=None):
+        self.held[key] = {"key": key, "fields": {
+            "status": self.status(status, category), "issuetype": {"name": "x", "hierarchyLevel": level}, "issuelinks": list(links), self.FLAG: flag,
+            "summary": f"Title of {key}", "assignee": {"displayName": "Eve Example"}, **({"parent": {"key": parent}} if parent else {})}}
+
+    @staticmethod
+    def status(name, category):
+        return {"name": name, "statusCategory": {"name": category}}
+
+    @classmethod
+    def link(cls, side, category="To Do", inward="is blocked by", outward="blocks"):
+        return {"type": {"name": "Blocks", "inward": inward, "outward": outward}, f"{side}Issue": {"key": "APP-99", "fields": {"status": cls.status("x", category)}}}
+
+    def __call__(self, url, headers, body, method=None):
+        path = url.removeprefix("https://jira.example.test")
+        self.calls.append((path, body))
+        if (answer := self.broken(path, body)) is not None:
+            return answer
+        if path == "/rest/api/3/myself":
+            return {"accountId": "op"}, ""
+        if path == "/rest/api/3/field":
+            return [{"id": "summary", "name": "Summary"}, {"id": self.FLAG, "name": "Flagged"}, {"id": "customfield_1", "name": "Flagged by"}], ""
+        assert path == "/rest/api/3/search/jql", path
+        by, keys = re.fullmatch(r"(key|parent) in \((.*)\)", body["jql"]).groups()
+        keys = [re.fullmatch(r'"([A-Z0-9_]+-[0-9]+)"', each)[1] for each in keys.split(", ")]
+        rows = [each for each in self.held.values() if (each["key"] if by == "key" else each["fields"].get("parent", {}).get("key")) in keys]
+        at = int(body.get("nextPageToken") or 0)
+        found = [{"key": each["key"], "fields": {name: value for name, value in each["fields"].items() if name in body["fields"]}} for each in rows[at:at + self.size]]
+        last = at + self.size >= len(rows)
+        return {"issues": found, "isLast": last, **({} if last else {"nextPageToken": str(at + self.size)})}, ""
+
+
 class TeamCase(BrowserSession):
     def setUp(self):
         super().setUp()
@@ -114,8 +157,10 @@ class TeamCase(BrowserSession):
         self.addCleanup(plugins.install, [])
         plugins.install(entries(["team"]))
         self.assertEqual(plugins.SKIPPED, [])
-        self.gh, self.claude, self.tickets, self.check = Gh(), Claude(), Tickets(), mock.Mock(return_value=[])
+        self.gh, self.claude, self.tickets, self.check, self.jira = Gh(), Claude(), Tickets(), mock.Mock(return_value=[]), Jira()
+        self.enterContext(mock.patch.dict(os.environ, {"JIRA_BASE_URL": "https://jira.example.test", "JIRA_EMAIL": "op@example.test", "JIRA_API_TOKEN": "x"}))
         for owner, name, stand_in in ((forge_read, "subprocess", self.gh), (realm_sweep, "ask", self.claude), (forge, "_run", self.tickets),
+                                      (shadow_jira, "_http", self.jira), (shadow_sync, "trackers", lambda: ("github", "jira")),
                                       (issue_filing, "comment_findings", self.check), (messages, "_now", lambda: NOW),
                                       (places, "plugin_areas", lambda: {"work": "Work"}),
                                       (places, "_REPOS", {"at": float("inf"), "found": {}})):

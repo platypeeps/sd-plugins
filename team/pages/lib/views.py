@@ -27,11 +27,12 @@ def week(connection) -> dict:
         return _off("wins", "quest", "wall")
     # The wall alone is read at its own button: here its settings say what it can hold.
     lead = next((each for each in (landed, quest) if each["state"] != "off"), None) or messages.reach(connection, optin.repositories(connection, "wall"), not shared)
-    if landed["state"] == "down" and quest.get("parts"):
-        # The quest is read on this machine, so it stands without the picture.
+    if landed["state"] == "down" and quest.get("goals"):
+        # The goals are not read from the forge, so they stand without the picture.
         lead = {"state": "partial", "reason": f"This week's picture was not read. {landed['reason']}"}
     return {"state": lead["state"], "reason": lead["reason"], "patches": landed.get("patches"), "alone": not shared,
-            "quest": None if quest["state"] == "off" else {"parts": quest.get("parts"), "reason": quest["reason"]},
+            "quest": None if quest["state"] == "off" else {"goals": quest.get("goals"), "reason": quest["reason"],
+                                                              "publish": shared and bool(quest.get("goals") and optin.page(connection))},
             "publish": shared and wall and bool(optin.page(connection)),
             "word": shared and any(optin.on(connection, feature) for feature in WORD)}
 
