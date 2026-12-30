@@ -21,6 +21,10 @@ dashboard core, so the core stays a general tool.
   holds for those two. `area_type.py` reads an area's type, `work` or
   `personal`, from the loaded plugins and refuses one it does not know:
   `mail` and `research` pick a Google account by it.
+- `research/lib/sd_research_slides.py` makes one workspace-mcp tool call.
+  `hoa` and `home` (through `drive_attach.py`) and `mezmo` load it by
+  path, so `mezmo` too needs a clone of the whole repository. Research
+  need not be registered for it.
 
 A plugin's pages sit in `<plugin>/pages/`: one module per page that
 defines `PAGE`, its HTML and `static/` files. The code behind them sits
@@ -345,11 +349,6 @@ older one skips the plugin, and Machines names why.
 
 A core change that drops one of these first fails
 `tests/test_cutover.py` here.
-
-The HOA and Home attachments still call the core's
-`research_slides.call` (the workspace-mcp call): sd:13594 keeps that
-call in the core before it deletes the Research screens, and this
-repository then repoints both (`tests/test_research_plugin.py`).
 
 The core also keeps the `vote` and `home_asset` tables for good: a
 plugin runs no schema migration, and `sd votes` writes the same

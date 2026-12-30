@@ -13,22 +13,30 @@ one is found. This file sits outside both plugins' packages, so each loads it by
 - **Reference**, `{"asset", "link", "name"?}`: a small `<name>.url` file naming a Drive link (operator ruling, note
   #36048): workspace-mcp cannot make a Drive shortcut.
 
-Every Drive call goes through workspace-mcp (`research_slides.call`), so the dashboard holds no Google token.
+Every Drive call goes through workspace-mcp (the research plugin's `sd_research_slides.call`), so the dashboard holds no
+Google token.
 """
 
 from __future__ import annotations
 
 import base64
 import hashlib
+import importlib.util
 import mimetypes
 import re
 import threading
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
-from sd_dashboard import notes_screen, research_slides, source_intake
+from sd_dashboard import notes_screen, source_intake
+
+_spec = importlib.util.spec_from_file_location("sd_plugins_research_slides",
+                                               Path(__file__).resolve().parents[1] / "research" / "lib" / "sd_research_slides.py")
+sd_research_slides = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sd_research_slides)
 
 __all__ = ["FOLDER_MIME", "PICTURE_BYTES", "SUFFIXES", "UPLOAD_BYTES", "Site", "listing", "picture", "request"]
 
@@ -58,7 +66,7 @@ ATTACHING = threading.Lock()
 def _call(tool: str, arguments: dict, what: str) -> str:
     """One workspace-mcp call: `ConnectionError` when it did nothing, `LookupError` when that is not known."""
     url, _, _ = notes_screen.workspace()
-    return research_slides.call(url, tool, arguments, what)
+    return sd_research_slides.call(url, tool, arguments, what)
 
 
 def _first(parameters: dict, name: str):
@@ -218,7 +226,7 @@ def listing(connection, parameters: dict, site: Site):
 
 
 def _fetch(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=research_slides.SLIDES_TIMEOUT) as answer:  # noqa: S310 - checked host
+    with urllib.request.urlopen(url, timeout=sd_research_slides.SLIDES_TIMEOUT) as answer:  # noqa: S310 - checked host
         data = answer.read(PICTURE_BYTES + 1)
     if len(data) > PICTURE_BYTES:
         raise LookupError(f"the picture is over {PICTURE_BYTES // (1024 * 1024)} MB")
