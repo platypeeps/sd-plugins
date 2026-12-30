@@ -61,7 +61,7 @@ No new setting: both keys exist, and the Jenkins view reads the first.
 
 The collector drops the comments from the `Jenkinsfile`, then looks for a call that starts the lint, in any case.
 Repositories start it in several ways: a shared step, an npm script, a direct `npx`. A pattern for the shared step alone missed all but one in the trial.
-A file that names a lint with no such call, as in a stage's name, a flag or a report's path, reads as Not known: the word alone proves neither.
+A file that names a lint with no such call, as in a stage's name, a flag, a report's path or a message a shell command prints, reads as Not known: the word alone proves neither.
 
 ### Where the code goes
 

@@ -184,7 +184,13 @@ class TheTicket(Case):
                            ("sh 'npm test' /* commitlint()", "warning"), ("def skipCommitlint = true", "unknown"), ("def commitlint() { }", "unknown"),
                            ("stage('CommitLint') { sh 'npm test' }", "unknown"), ("echo 'commitlint() is off'", "unknown"),
                            ("sh 'echo commitlint'", "unknown"), ("sh 'npm install commitlint'", "unknown"), ("sh '# npx commitlint'", "unknown"),
-                           ("sh(label: 'npx commitlint', script: 'npm test')", "unknown"), ("fileExists('.commitlint/report.json')", "unknown")):
+                           ("sh(label: 'npx commitlint', script: 'npm test')", "unknown"), ("fileExists('.commitlint/report.json')", "unknown"),
+                           # Second review: a message the shell only prints, and a step that is only defined.
+                           ("sh 'echo \"disabled; npx commitlint --last\"'", "unknown"), ("sh \"echo 'off; npx commitlint'\"", "unknown"),
+                           ("sh 'echo \\'off; npx commitlint\\''", "unknown"), ("sh '''\necho \"skipped:\nnpx commitlint\"\n'''", "unknown"),
+                           ("sh '''\ncat <<EOF\nnpx commitlint\nEOF\n'''", "unknown"), ("sh '''echo off \\\nnpx commitlint'''", "unknown"),
+                           ("sh 'echo \"off\" # ; npx commitlint'", "unknown"), ("sh 'echo \\\\\"off; npx commitlint\\\\\"'", "unknown"),
+                           ("boolean commitlint() { false }", "unknown"), ("private static commitlint(x) { }", "unknown")):
             with self.subTest(text=text):
                 self.repo("tool", node(classic(), jenkinsfile=text))
                 self.run_it()
@@ -194,7 +200,10 @@ class TheTicket(Case):
         for text in ("commitlint()", "lib.commitLint (from: 'main')", "echo 'http://example.test' ; commitlint()", "sh 'npm run commitlint -- --format=x'",
                      "sh 'npx @example-org/commitlint-config-example'", "sh(returnStatus: true, script: \"npx --no -- commitlint --from main\")",
                      "sh(label: 'lint', script: 'yarn commitlint')", "sh '''\n  set -e\n  CI=1 npx -p @commitlint/cli commitlint\n'''",
-                     "sh 'npm ci && ./node_modules/.bin/commitlint --last'", "sh 'make commitlint'"):
+                     "sh 'npm ci && ./node_modules/.bin/commitlint --last'", "sh 'make commitlint'",
+                     "sh 'echo \"linting\"; npx commitlint --last'", "sh 'git log -1 --format=%B | npx commitlint'",
+                     "sh \"npx commitlint --from '${base}' --to \\\"HEAD\\\"\"", "sh '''\n# it's the lint\nnpx commitlint\n'''",
+                     "steps {\n  checkout scm\n  commitlint()\n}", "if (ok) return commitlint()"):
             with self.subTest(text=text):
                 self.repo("tool", node(classic(), jenkinsfile=text))
                 self.run_it()
