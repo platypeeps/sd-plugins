@@ -178,6 +178,28 @@ class TheTicket(Case):
                 self.run_it()
                 self.assertEqual(self.row()["ticket"]["tone"], tone)
 
+    def test_a_lint_the_jenkinsfile_only_names_is_never_met(self):
+        """Review of sd:16524: the word alone read as a lint that runs. In a comment it is a gap; in code no call explains, not known."""
+        for text, tone in (("node { sh \"npm test\" } // commitlint disabled", "warning"), ("/* commitlint()\n sh 'npx commitlint' */ node {}", "warning"),
+                           ("sh 'npm test' /* commitlint()", "warning"), ("def skipCommitlint = true", "unknown"), ("def commitlint() { }", "unknown"),
+                           ("stage('CommitLint') { sh 'npm test' }", "unknown"), ("echo 'commitlint() is off'", "unknown"),
+                           ("sh 'echo commitlint'", "unknown"), ("sh 'npm install commitlint'", "unknown"), ("sh '# npx commitlint'", "unknown"),
+                           ("sh(label: 'npx commitlint', script: 'npm test')", "unknown"), ("fileExists('.commitlint/report.json')", "unknown")):
+            with self.subTest(text=text):
+                self.repo("tool", node(classic(), jenkinsfile=text))
+                self.run_it()
+                self.assertEqual((self.row()["ticket"]["tone"], self.row()["tone"]), (tone, tone))
+
+    def test_each_way_to_start_the_lint_is_met(self):
+        for text in ("commitlint()", "lib.commitLint (from: 'main')", "echo 'http://example.test' ; commitlint()", "sh 'npm run commitlint -- --format=x'",
+                     "sh 'npx @example-org/commitlint-config-example'", "sh(returnStatus: true, script: \"npx --no -- commitlint --from main\")",
+                     "sh(label: 'lint', script: 'yarn commitlint')", "sh '''\n  set -e\n  CI=1 npx -p @commitlint/cli commitlint\n'''",
+                     "sh 'npm ci && ./node_modules/.bin/commitlint --last'", "sh 'make commitlint'"):
+            with self.subTest(text=text):
+                self.repo("tool", node(classic(), jenkinsfile=text))
+                self.run_it()
+                self.assertEqual(self.row()["ticket"]["tone"], "ok")
+
     def test_no_jenkinsfile_or_one_that_came_back_cut_is_not_known(self):
         for held in (None, {"text": LINT, "isTruncated": True}, {"text": None, "isTruncated": False}, {}):
             with self.subTest(held=held):

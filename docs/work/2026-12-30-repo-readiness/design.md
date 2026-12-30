@@ -30,7 +30,7 @@ One more view on the Mezmo page, **Readiness**, with one row per repository. A d
 | --- | --- | --- | --- | --- |
 | Approval | At least one approval is required; the cell adds "code owners" when they must approve | No rule requires one | The read failed | Both rule reads below |
 | Checks | At least one check is required; the cell names them | None is required | The read failed | Both rule reads below |
-| Ticket | The `Jenkinsfile` runs a commit lint | A `Jenkinsfile` without one | No `Jenkinsfile`, or its text came back cut | The file's text on the default branch |
+| Ticket | The `Jenkinsfile` runs a commit lint | A `Jenkinsfile` without one | No `Jenkinsfile`, its text came back cut, or it names a lint and no call of one is found | The file's text on the default branch |
 | Who merges | "The lane" or "A person": a fact, never a gap | | | The repository's `policy.merge` (pack `writes.policy_merge`), for a managed one; else "A person" |
 
 - A repository in `mezmo.exempt_repos` shows "does not apply" under Ticket.
@@ -59,8 +59,9 @@ No new setting: both keys exist, and the Jenkins view reads the first.
 
 ### The commit lint test
 
-The collector drops `//` comment lines from the `Jenkinsfile`, then looks for `commitlint` in any case.
-Repositories start the lint in several ways: a shared step, an npm script, a direct `npx`. A pattern for the shared step alone missed all but one in the trial.
+The collector drops the comments from the `Jenkinsfile`, then looks for a call that starts the lint, in any case.
+Repositories start it in several ways: a shared step, an npm script, a direct `npx`. A pattern for the shared step alone missed all but one in the trial.
+A file that names a lint with no such call, as in a stage's name, a flag or a report's path, reads as Not known: the word alone proves neither.
 
 ### Where the code goes
 
@@ -111,7 +112,7 @@ Repositories start the lint in several ways: a shared step, an npm script, a dir
 ## Risks
 
 - **A required check can be empty.** The view shows that a check with that name is required, not that it tests anything.
-- **The ticket test is a text match.** A lint that runs and does not fail the build still reads as Met. The cell says "commit lint runs", not "ticket enforced".
+- **The ticket test is a text match.** A call under a condition that never holds still reads as Met. A lint that runs and does not fail the build still reads as Met. The cell says "commit lint runs", not "ticket enforced".
 - **A lint outside Jenkins is missed.** With a `Jenkinsfile` beside it, the row shows a false Gap. The workshop is the check: an owner who disagrees names the file.
 - **The operator's registry bounds the list.** A repository that is not registered here is absent, and the tally says "registered".
 - **A deliberate exception shows as a gap.** A low-risk repository with no required approval is a Gap until the team agrees on such a class.

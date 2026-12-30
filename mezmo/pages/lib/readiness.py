@@ -20,6 +20,7 @@ and `rules` for rulesets. A branch only a ruleset protects answers null for the 
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from contextlib import closing
 from datetime import datetime, timedelta
@@ -42,6 +43,14 @@ FACTS = """fragment facts on Repository { isArchived object(expression: "HEAD:Je
       ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } } }"""
 #: Classic protection that asks for nothing, as `refUpdateRule` null means.
 NO_RULE = {"requiredApprovingReviewCount": 0, "requiredStatusCheckContexts": [], "requiresCodeOwnerReviews": False}
+#: A Groovy comment or string. A comment that never closes runs to the end.
+TOKEN = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|'''(?:\\.|[^\\])*?'''|\"\"\"(?:\\.|[^\\])*?\"\"\"|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*\"""", re.S)
+#: The code up to the string an `sh` step runs, with each earlier string cut to `""`: a named argument but `script` is no command.
+SHELL = re.compile(r"(?<!\w)sh\s*\(?\s*(?:(?!script\b)\w+\s*:[^,()]*,\s*)*(?:script\s*:\s*)?\Z")
+#: A shell command that starts the lint: the program itself, or through npx, make or a package manager's run.
+STARTS = re.compile(r"(?:^|[;&|(])[ \t]*(?:\w+=[^\s;&|]*[ \t]+)*(?:npx[ \t]+(?:-\S+[ \t]+)*|(?:npm|pnpm|yarn)[ \t]+(?:(?:-\S+|run|exec|dlx)[ \t]+)*|make[ \t]+"
+                    r"|[\w./-]*/)?(?:@commitlint/cli|(?:@[\w.-]+/)?commitlint[\w@.:-]*)(?=[\s;&|)]|\Z)", re.I | re.M)
+STEP = re.compile(r"(?<!\w)(def\s+|void\s+)?commitlint\s*\(", re.I)
 UNKNOWN = {"tone": "unknown", "text": ""}
 BLANK = {"archived": False, "approval": UNKNOWN, "checks": UNKNOWN, "ticket": UNKNOWN, "read": "", "problem": ""}
 
@@ -75,14 +84,36 @@ def _checks(node: dict) -> tuple[str, str]:
     return ("ok", ", ".join(sorted(names))) if names else ("warning", "None required")
 
 
+def _lint(text: str) -> bool | None:
+    """Whether a Jenkinsfile starts a commit lint; None when its code only names one, as a stage's name or a report's path does."""
+    code, last, named = "", 0, False
+    for match in TOKEN.finditer(text):
+        code, last = code + text[last:match.start()], match.end()
+        if match[0].startswith(("//", "/*")):
+            code += " "
+            continue
+        if "commitlint" in match[0].casefold():
+            named = True
+            command = re.sub(r"(?m)(?:^|(?<=\s))#.*", "", match[0].strip(match[0][0]))
+            if SHELL.search(code[-300:]) and STARTS.search(command):
+                return True
+        code += '""'
+    code += text[last:]
+    # shortcut: a call under a condition that never holds still counts; run the pipeline's own check when one is found.
+    if any(not step[1] for step in STEP.finditer(code)):
+        return True
+    return None if named or "commitlint" in code.casefold() else False
+
+
 def _ticket(node: dict) -> tuple[str, str]:
     held = node["object"]
     if held is None:
         raise ValueError("no Jenkinsfile")
     if held["isTruncated"] or held["text"] is None:
         raise ValueError("the Jenkinsfile did not come back whole")
-    # shortcut: a lint named only in a /* */ block still counts; parse Groovy when a repository has one.
-    lint = any("commitlint" in line.casefold() for line in held["text"].splitlines() if not line.lstrip().startswith("//"))
+    lint = _lint(held["text"])
+    if lint is None:
+        raise ValueError("the Jenkinsfile names a commit lint, but no call of one was found")
     return ("ok", "Commit lint runs") if lint else ("warning", "No commit lint in the Jenkinsfile")
 
 
