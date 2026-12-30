@@ -62,10 +62,10 @@ No new setting: both keys exist, and the Jenkins view reads the first.
 The collector drops the comments from the `Jenkinsfile`, then looks for one of two calls, in any case:
 
 - The shared step, `commitlint(...)`.
-- An `sh` step whose whole script is one plain command: `npm run commitlint`, `npx commitlint` or `npx commitlint-config-<name>`, the last two with or without a scope. Only plain arguments may follow: letters, digits, spaces and `-_=./:@`.
+- An `sh` step whose whole script is one plain command: `npm run commitlint`, `npx commitlint` or `npx commitlint-config-<name>`, the last two with or without a scope. Only `--format=<word>` may follow, after an optional `--` for `npm run`. With another argument, such as `--help`, the lint may check no message.
 
 A pattern for the shared step alone missed all but one in the trial.
-A file that names a lint in any other way reads as Not known: a stage's name, a flag, a report's path, or a script with a second command, a quote, a pipe or a comment. The collector does not parse shell text, as each partial reading of it called some printed or disabled lint Met.
+A file that names a lint in any other way reads as Not known: a stage's name, a flag, a report's path, or a script with another argument, a second command, a quote, a pipe or a comment. A form outside this list shows as Not known until someone adds it. The collector does not parse shell text, as each partial reading of it called some printed or disabled lint Met.
 
 ### Where the code goes
 

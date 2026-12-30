@@ -49,7 +49,8 @@ TOKEN = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|'''(?:\\.|[^\\])*?'''|\"\"\"(?:
 #: The code up to the string an `sh` step runs, with each earlier string cut to `""`: a named argument but `script` is no command.
 SHELL = re.compile(r"(?<!\w)sh\s*\(?\s*(?:(?!script\b)\w+\s*:[^,()]*,\s*)*(?:script\s*:\s*)?\Z")
 #: The Groovy string that holds one plain command, the lint, and no more. All other shell text proves nothing, and none is parsed.
-COMMAND = re.compile(r"""('''|\"\"\"|'|")\s*(?:npm run commitlint|npx (?:@[\w.-]+/)?commitlint(?:-config-[\w.-]+)?)(?: [\w=./:@ -]*+)?\s*\1""", re.I | re.A)
+#: `--format` is the one argument in use; with another, such as `--help`, the lint may check no message.
+COMMAND = re.compile(r"""('''|\"\"\"|'|")\s*(?:npm run commitlint(?: --(?= --))?|npx (?:@[\w.-]+/)?commitlint(?:-config-[\w.-]+)?)(?: --format=\w+)?\s*\1""", re.I | re.A)
 #: `COMMAND` as all that an `sh` step runs: what follows the string must not add to it, as `+` does.
 RUNS = re.compile(r'"lint"\s*(?:[\w;,)}]|\Z)')
 #: The shared step, and the word before it on its line: any but these makes it a definition (`def`, a type, a modifier).
