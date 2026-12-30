@@ -160,6 +160,11 @@ class Fixture(ScreenCase):
         # Never this machine's launchd: a test that wants a refresh job installed names it here.
         self.jobs = HoaJobs(self.root)
         self.hoa = checkout(self.root / "hoa")
+        # The core names no HOA checkout (pack sd:16355): the plugin's area and its `repos` key do.
+        for name, value in (("plugin_areas", {"hoa": "HOA"}), ("plugin_repos", {"hoa": [str(self.hoa)]})):
+            patch = mock.patch.object(places, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.lot_data = parcels(self.hoa)
         self.repo(str(self.hoa))
         self.repo("/work/other")
