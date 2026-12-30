@@ -200,7 +200,13 @@ from `sd_dashboard`.
   status (`sd_mail_sweep`), Draft email (`sd_mail_email_draft`), and
   Today's mail threads (`sd_mail_today_mail`). It has no page: Tasks,
   Decide and Today stay the core's, and find each module in `mail/lib/`
-  with `pack_module("sd_mail_*")`.
+  with `pack_module("sd_mail_*")`. The sweeps' filters are its config
+  keys, `mail.work_*` and `mail.personal_*` (sd:16442): Settings lists
+  them on the Mail plugin's view, and `sd config list mail` names each.
+  A key never set there reads the core's older `sweep.<realm>.<name>`
+  row, which Settings lists under Sweeps until the core drops it. The
+  Mail view shows such a key as unset; once set or cleared there, the
+  key ignores the older row.
 
 - `team/`: the Team page, `/team` (sd:15871), three light views and four
   small pages under them (sd:16162). Each part is off until

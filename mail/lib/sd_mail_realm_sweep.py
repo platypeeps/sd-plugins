@@ -21,10 +21,11 @@ Sources:
 - work: the work Google account's mail and Drive changes, Notion page changes, Jira issues assigned to, mentioning or
   watched by the operator, and GitHub pull requests and reviews requesting the operator, and mentions.
 
-The filters are fleet settings (sd:5109), `sweep.<realm>.<name>` rows in the workflow database (`SETTINGS`), which the
-Settings page edits under Sweeps. The account is the `google.accounts.<realm>.email` setting row, or without one that key
-in the pack's machine config (`<XDG_CONFIG_HOME>/sd-ai-command-pack/config.json`): the row first, as `sd config` reads a
-fleet key. A failed database read fails the run: it is unknown, not unset.
+The filters are fleet settings (sd:5109), the plugin's config keys `mail.<realm>_<name>` (`SETTINGS`), which Settings
+edits on the Mail plugin's view and `sd config set` writes. A key with no row yet reads the core's older row,
+`sweep.<realm>.<name>`; a cleared one is unset. The account is the `google.accounts.<realm>.email` setting row, or
+without one that key in the pack's machine config (`<XDG_CONFIG_HOME>/sd-ai-command-pack/config.json`): the row first,
+as `sd config` reads a fleet key. A failed database read fails the run: it is unknown, not unset.
 
 The run has an exact allowlist, `--permission-mode dontAsk`, and never skips permission checks. Its MCP tools read
 (`MCP_READS`); its one write is `draft_gmail_message`. No tool that sends, forwards or labels mail, writes Drive, Notion
@@ -106,19 +107,12 @@ REPO = DASHBOARD.parent
 RUN = "import runpy, sys; sys.path.insert(0, sys.argv[1]); sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')"
 RUNNER = (sys.executable, "-c", RUN, str(DASHBOARD), str(Path(__file__).resolve()))
 
-#: The sweep settings (sd:5109) and what each holds, as Settings lists them. `REQUIRED` must hold a value; a source left
-#: unset is skipped and named under the brief's Gaps.
-SETTINGS = {
-    "sweep.personal.mail_query": "The Personal sweep's Gmail search. Leave out the HOA aliases (-to:, -from:): the HOA sweep reads them, and the sent-mail read keeps those exclusions.",
-    "sweep.personal.drive_exclude": "Shared Drives the Personal sweep skips, comma-separated: the HOA Drives.",
-    "sweep.work.mail_query": "The Work sweep's Gmail search. The sent-mail read keeps the terms it leaves out (-term).",
-    "sweep.work.drive_exclude": "Shared Drives the Work sweep skips, comma-separated.",
-    "sweep.work.notion_scope": "The Notion teamspaces or pages the Work sweep searches. Unset skips Notion.",
-    "sweep.work.jira_scope": "The Jira projects the Work sweep searches, as JQL such as project in (ABC). Unset skips Jira.",
-    "sweep.work.github_scope": "The GitHub owners the Work sweep searches, as qualifiers such as org:example. Unset skips GitHub.",
-    "sweep.work.followups_repo": "The registered repo the Work sweep files its follow-up tasks under.",
-}
-REQUIRED = ("sweep.personal.mail_query", "sweep.work.mail_query", "sweep.work.followups_repo")
+#: The sweep settings (sd:5109) by realm. The plugin's manifest declares each as the config key `mail.<realm>_<name>` and
+#: says what it holds (sd:16442). `REQUIRED` must hold a value; a source left unset is skipped and named under the
+#: brief's Gaps.
+SETTINGS = {"personal": ("mail_query", "drive_exclude"),
+            "work": ("mail_query", "drive_exclude", "notion_scope", "jira_scope", "github_scope", "followups_repo")}
+REQUIRED = ("mail_query", "followups_repo")
 #: Each realm's sources and the setting that switches one on; `None` is always read. Each keeps its own checkpoint.
 SOURCES = {"personal": {"mail": None, "drive": None},
            "work": {"mail": None, "drive": None, "notion": "notion_scope", "jira": "jira_scope", "github": "github_scope"}}
@@ -368,15 +362,18 @@ def accounts_path() -> Path:
 def held(realm: str) -> tuple[dict, str]:
     """The realm's setting rows and its account row, read once: `({key: value}, "")`, or `({}, why not)`.
 
-    A key with no row is absent, a cleared one `None` (`sd_db.writes.read_settings`). A failed open or read is named:
-    it is unknown, never "unset".
+    A `mail.<realm>_<name>` key with no row takes the core's older `sweep.<realm>.<name>` row, so a value set before the
+    plugin declared its keys still counts (sd:16442). A key with neither is absent, a cleared one `None`
+    (`sd_db.writes.read_settings`). A failed open or read is named: it is unknown, never "unset".
     """
-    keys = [key for key in SETTINGS if key.startswith(f"sweep.{realm}.")] + [ACCOUNT.format(realm=realm)]
+    # shortcut: reads two generations of keys, drop the older once the core's slice (sd:16368) has moved its rows.
+    older = {f"mail.{realm}_{name}": f"sweep.{realm}.{name}" for name in SETTINGS[realm]}
     try:
         from sd_db import connect, writes
 
         with contextlib.closing(connect(write=False)) as connection:
-            return writes.read_settings(connection, keys), ""
+            rows = writes.read_settings(connection, [*older, *older.values(), ACCOUNT.format(realm=realm)])
+            return {**{key: rows[core] for key, core in older.items() if core in rows}, **rows}, ""
     except Exception as error:  # noqa: BLE001 - any open or read failure is named, as sd_lib.fleet_connection does
         return {}, f"the {realm} sweep settings did not read from the workflow database: {type(error).__name__}: {error}"
 
@@ -403,12 +400,11 @@ def account(realm: str, rows: dict) -> tuple[str, str]:
 
 
 def filters(realm: str, rows: dict) -> tuple[dict, str]:
-    """`({name: value}, "")`, each setting by its name after `sweep.<realm>.`, or `({}, why not)` when a required one is unset."""
-    prefix = f"sweep.{realm}."
-    missing = [key for key in REQUIRED if key.startswith(prefix) and not rows.get(key)]
+    """`({name: value}, "")`, each setting by its name after `mail.<realm>_`, or `({}, why not)` when a required one is unset."""
+    found = {name: rows.get(f"mail.{realm}_{name}") for name in SETTINGS[realm]}
+    missing = [f"mail.{realm}_{name}" for name in found if name in REQUIRED and not found[name]]
     if missing:
-        return {}, f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not set; set it on Settings, under Sweeps"
-    found = {key[len(prefix):]: rows.get(key) for key in SETTINGS if key.startswith(prefix)}
+        return {}, f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not set; set it on Settings, on the Mail plugin's view"
     if found.get("followups_repo"):
         found["followups_repo"] = os.path.expanduser(found["followups_repo"])
     return found, ""

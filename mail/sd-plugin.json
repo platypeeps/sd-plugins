@@ -1,5 +1,31 @@
 {
   "prefix": "mail",
   "name": "Mail",
-  "description": "Adds the mail code behind the core's Tasks, Decide and Today pages: the Work and Personal sweeps, Gmail drafts and today's mail threads. For the operator; it sends no mail."
+  "description": "Adds the mail code behind the core's Tasks, Decide and Today pages: the Work and Personal sweeps, Gmail drafts and today's mail threads. For the operator; it sends no mail.",
+  "config": {
+    "personal_mail_query": {
+      "description": "The Personal sweep's Gmail search. Leave out the HOA aliases (-to:, -from:): the HOA sweep reads them, and the sent-mail read keeps those exclusions."
+    },
+    "personal_drive_exclude": {
+      "description": "Shared Drives the Personal sweep skips, comma-separated: the HOA Drives."
+    },
+    "work_mail_query": {
+      "description": "The Work sweep's Gmail search. The sent-mail read keeps the terms it leaves out (-term)."
+    },
+    "work_drive_exclude": {
+      "description": "Shared Drives the Work sweep skips, comma-separated."
+    },
+    "work_notion_scope": {
+      "description": "The Notion teamspaces or pages the Work sweep searches. Unset skips Notion."
+    },
+    "work_jira_scope": {
+      "description": "The Jira projects the Work sweep searches, as JQL such as project in (ABC). Unset skips Jira."
+    },
+    "work_github_scope": {
+      "description": "The GitHub owners the Work sweep searches, as qualifiers such as org:example. Unset skips GitHub."
+    },
+    "work_followups_repo": {
+      "description": "The registered repo the Work sweep files its follow-up tasks under."
+    }
+  }
 }
