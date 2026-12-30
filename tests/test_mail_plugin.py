@@ -18,6 +18,8 @@ from pathlib import Path
 from tests.mail_support import LIB, PLUGIN
 from tests.test_pages import PACK, ROOT, core_uses
 
+import sd_mail_realm_sweep as realm_sweep  # noqa: E402
+
 MODULES = ("sd_mail_email_draft", "sd_mail_realm_sweep", "sd_mail_sweep", "sd_mail_today_mail")
 #: The core's mail modules, which sd:13652 deletes or cuts to their realm-free parts.
 CORE_MAIL = frozenset({"realm_sweep", "email_draft", "today_mail"})
@@ -48,6 +50,23 @@ class TheLookup(unittest.TestCase):
             found = subprocess.run(look, capture_output=True, text=True, env=environ, timeout=60)
         self.assertEqual(found.returncode, 0, found.stderr)
         self.assertEqual(json.loads(found.stdout), [str(LIB / f"{name}.py") for name in MODULES])
+
+
+class TheSettings(unittest.TestCase):
+    def test_the_manifest_declares_each_setting_the_sweeps_read(self):
+        """sd:16442. A key the runner reads and the manifest lacks could not be set; the reverse would do nothing."""
+        declared = json.loads((PLUGIN / "sd-plugin.json").read_text(encoding="utf-8")).get("config", {})
+        self.assertEqual(sorted(declared), sorted(f"{realm}_{name}" for realm, names in realm_sweep.SETTINGS.items()
+                                                  for name in names))
+
+    def test_sd_config_lists_the_settings_of_the_registered_plugin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            environ = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=str(Path(tmp) / "config"), PYTHONDONTWRITEBYTECODE="1")
+            for verb in (["plugin", "add", str(PLUGIN)], ["config", "list", "mail", "--json"]):
+                done = subprocess.run([sys.executable, str(PACK / "bin" / "sd"), *verb], capture_output=True, text=True,
+                                      env=environ, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("work_followups_repo", json.loads(done.stdout))
 
 
 class TheCutover(unittest.TestCase):

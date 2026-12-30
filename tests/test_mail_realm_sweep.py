@@ -195,8 +195,8 @@ class Run(unittest.TestCase):
         initialise(database)
         self.connection = connect(database)
         self.addCleanup(self.connection.close)
-        self.set(**{"sweep.personal.mail_query": "in:inbox -to:hoa@example.test", "sweep.personal.drive_exclude": "Example HOA",
-                    "sweep.work.mail_query": "in:inbox", "sweep.work.followups_repo": "~/repos/example-work/a"})
+        self.set(**{"mail.personal_mail_query": "in:inbox -to:hoa@example.test", "mail.personal_drive_exclude": "Example HOA",
+                    "mail.work_mail_query": "in:inbox", "mail.work_followups_repo": "~/repos/example-work/a"})
         (root / "claude.py").write_text(CLAUDE)
         claude = root / "claude"
         claude.write_text(f"#!/bin/sh\nexec {sys.executable} {root / 'claude.py'} \"$@\"\n")
@@ -334,7 +334,7 @@ class Run(unittest.TestCase):
 
     def test_a_source_the_run_did_not_read_keeps_its_checkpoint(self):
         """sd:5096 review: RESULT: ok with Jira unread must not move Jira's checkpoint past changes nobody read."""
-        self.set(**{"sweep.work.jira_scope": "project in (ABC)"})
+        self.set(**{"mail.work_jira_scope": "project in (ABC)"})
         self.assertEqual(self.sweep("run", "work", STUB_READ="Gmail, drive, `jira`.").returncode, 0)
         first = self.record("work")["started"]
         self.assertEqual(self.sweep("run", "work", STUB_READ="mail, drive").returncode, 0)
@@ -350,7 +350,7 @@ class Run(unittest.TestCase):
         """A source set after a done run has no checkpoint of its own; it must not take the others'."""
         self.assertEqual(self.sweep("run", "work").returncode, 0)
         self.assertNotIn("github", self.record("work")["read"], "an unconfigured source counted as read")
-        self.set(**{"sweep.work.github_scope": "org:example"})
+        self.set(**{"mail.work_github_scope": "org:example"})
         self.assertEqual(self.sweep("run", "work").returncode, 0)
         prompt = self.prompts()[1][self.prompts()[1].index("-p") + 1]
         self.assertEqual(self.since(prompt, "github"), window(self.record("work")["started"]), prompt)
@@ -359,7 +359,7 @@ class Run(unittest.TestCase):
     def test_a_source_never_read_keeps_its_first_window_through_gaps_and_failures(self):
         """sd:5096 review round 2: Jira first tried on 2026-10-10 and back on 2026-10-18 must read from 2026-10-03.
         The first attempt writes that time to the record before the model runs; gaps and failures never recompute it."""
-        self.set(**{"sweep.work.jira_scope": "project in (ABC)"})
+        self.set(**{"mail.work_jira_scope": "project in (ABC)"})
         last, seen = self.state("work") / "last.json", self.root / "at-model.json"
         self.assertEqual(self.sweep("run", "work", STUB_READ="mail, drive", STUB_COPY=f"{last}|{seen}").returncode, 0)
         first = self.record("work")
@@ -520,7 +520,7 @@ class Run(unittest.TestCase):
                 self.assertEqual(realm_sweep.sent_query(query), wanted)
 
     def test_a_mail_query_that_does_not_split_reads_no_sent_mail(self):
-        self.set(**{"sweep.personal.mail_query": "in:inbox -\"Example HOA"})
+        self.set(**{"mail.personal_mail_query": "in:inbox -\"Example HOA"})
         self.assertEqual(self.sweep("run", "personal").returncode, 0)
         prompt = self.prompts()[0][self.prompts()[0].index("-p") + 1]
         mail = prompt[prompt.index("Mail. "):prompt.index("Drive. ")]
@@ -538,7 +538,7 @@ class Run(unittest.TestCase):
         for realm, item in (("personal", "7"), ("work", "8")):
             for query, checked in (("in:inbox -\"Example HOA", False), ("in:inbox -to:hoa@example.test", True)):
                 with self.subTest(realm=realm, query=query):
-                    self.set(**{f"sweep.{realm}.mail_query": query})
+                    self.set(**{f"mail.{realm}_mail_query": query})
                     self.calls.unlink(missing_ok=True)
                     done = self.sweep("run", realm, STUB_ITEMS=folder, STUB_ANSWERED=item)
                     self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -721,14 +721,14 @@ class Run(unittest.TestCase):
         self.assertEqual(self.sweep("run", "work").returncode, 1)
         self.assertIn("google.accounts.work.email", self.record("work")["reason"])
         self.accounts({"work": {"email": "work@example.test"}})
-        self.set(**{"sweep.work.followups_repo": None})
+        self.set(**{"mail.work_followups_repo": None})
         self.assertEqual(self.sweep("run", "work").returncode, 1)
-        self.assertEqual(self.record("work")["reason"], "sweep.work.followups_repo is not set; set it on Settings, under Sweeps")
+        self.assertEqual(self.record("work")["reason"], "mail.work_followups_repo is not set; set it on Settings, on the Mail plugin's view")
         self.assertEqual(self.prompts(), [])
 
     def test_the_filters_are_database_rows_and_the_account_row_comes_before_config_json(self):
         """sd:5109: a changed row reaches the next prompt; no config file holds the filters."""
-        self.set(**{"sweep.work.jira_scope": "project in (ABC)", "sweep.work.github_scope": "org:example",
+        self.set(**{"mail.work_jira_scope": "project in (ABC)", "mail.work_github_scope": "org:example",
                     "google.accounts.work.email": "row@example.test"})
         self.assertEqual(self.sweep("run", "work").returncode, 0, self.record("work"))
         prompt = self.prompts()[0][self.prompts()[0].index("-p") + 1]
@@ -740,6 +740,18 @@ class Run(unittest.TestCase):
         self.set(**{"google.accounts.work.email": None})
         self.assertEqual(self.sweep("run", "work").returncode, 1)
         self.assertIn("the workflow database's google.accounts.work.email setting is unset", self.record("work")["reason"])
+
+    def test_a_key_with_no_row_reads_the_cores_older_row_until_the_plugins_own_is_set_or_cleared(self):
+        """sd:16442: a value set as `sweep.work.*` still counts; the plugin's own row, even a cleared one, comes first."""
+        self.set(**{"sweep.work.jira_scope": "project in (OLD)", "sweep.work.github_scope": "org:old",
+                    "sweep.work.notion_scope": "Old Space", "sweep.work.mail_query": "in:old",
+                    "mail.work_github_scope": "org:example", "mail.work_notion_scope": "Example"})
+        self.set(**{"mail.work_notion_scope": None})
+        self.assertEqual(self.sweep("run", "work").returncode, 0, self.record("work"))
+        prompt = self.prompts()[0][self.prompts()[0].index("-p") + 1]
+        for line in ("mail_query: in:inbox", "jira_scope: project in (OLD)", "github_scope: org:example",
+                     "notion_scope: not configured"):
+            self.assertIn(f"- {line}\n", prompt)
 
     def test_a_database_that_does_not_answer_fails_the_run_and_asks_no_model(self):
         """A failed read is unknown, not unset: the run stops before the model."""
