@@ -28,15 +28,10 @@ ENGINE = ("sd_research_checklinks", "sd_research_deck", "sd_research_fonts", "sd
           "sd_research_highlight", "sd_research_pins", "sd_research_publish", "sd_research_publish_base",
           "sd_research_publish_delivery", "sd_research_publish_hook", "sd_research_publish_images",
           "sd_research_publish_queue", "sd_research_publish_requests", "sd_research_publish_targets",
-          "sd_research_publish_text", "sd_research_render", "sd_research_review", "sd_research_tokens")
+          "sd_research_publish_text", "sd_research_render", "sd_research_review", "sd_research_slides",
+          "sd_research_tokens")
 #: The core's Research screens, which sd:13594 deletes: no plugin file or test may call one.
 CORE_RESEARCH = frozenset({"research_screen", "research_deck", "research_slides", "research_experiments"})
-#: Each use left until its own item lands, named on the file that makes the call: the attachment engine HOA and Home
-#: share calls workspace-mcp through the core's `research_slides.call`, which sd:13594 must keep in the core (as a
-#: general workspace-mcp call) before it deletes the rest; this repository then repoints it.
-DEFERRED = {("shared/drive_attach.py", module, name): "sd:13594"
-            for module, name in (("sd_dashboard", "research_slides"), ("sd_dashboard.research_slides", "call"),
-                                 ("sd_dashboard.research_slides", "SLIDES_TIMEOUT"))}
 
 class TheEngine(unittest.TestCase):
     def test_every_module_the_core_lists_ships_in_the_plugins_lib(self):
@@ -144,6 +139,47 @@ class TheJournalReaders(unittest.TestCase):
         self.assertEqual((ended, "state file is gone" in text), (UNKNOWN, True))
 
 
+class TheSlidesHelper(unittest.TestCase):
+    """The workspace-mcp call (sd:16443), as the attachment engine HOA and Home share makes it. Mezmo's Import to Slides
+    makes it over HTTP (tests/test_mezmo_slides.py)."""
+
+    def test_mezmo_and_the_attachments_run_the_research_plugins_one_helper(self):
+        from tests.mezmo_support import screens as mezmo
+        from tests.test_hoa_attach import drive_attach
+
+        for user in (drive_attach, mezmo.slides):
+            with self.subTest(user=user.__name__):
+                self.assertEqual(Path(user.sd_research_slides.__file__).resolve(), LIB / "sd_research_slides.py")
+
+    def test_an_attachment_call_tells_did_nothing_from_not_known_and_ends_its_session(self):
+        from tests.test_hoa_attach import drive_attach
+
+        class Refused(Exception):
+            """`local-mail-intake`'s `McpError`."""
+
+        client = mock.Mock()
+        intake = mock.Mock(McpError=Refused, Mcp=mock.Mock(return_value=client))
+        core = drive_attach.sd_research_slides.notes_screen
+        self.enterContext(mock.patch.object(core, "workspace", lambda: ("http://127.0.0.1:9/mcp", "", "")))
+        self.enterContext(mock.patch.object(core, "mail_intake", lambda: intake))
+        closed = self.enterContext(mock.patch.object(core, "close_session"))
+        for connect, call, want in ((None, ["listed"], "listed"),
+                                    (OSError("refused"), ["listed"], ConnectionError),
+                                    (None, Refused("list: no such folder"), ConnectionError),
+                                    (None, Refused("list: unparseable answer"), LookupError),
+                                    (None, Refused("HTTP 502"), LookupError),
+                                    (None, TimeoutError("timed out"), LookupError)):
+            with self.subTest(connect=connect, call=call):
+                closed.reset_mock()
+                client.connect.side_effect, client.call.side_effect = connect, call
+                if want == "listed":
+                    self.assertEqual(drive_attach._call("list", {}, "the listing"), want)
+                else:
+                    with self.assertRaises(want):
+                        drive_attach._call("list", {}, "the listing")
+                closed.assert_called_once_with("http://127.0.0.1:9/mcp", client)
+
+
 class TheManifest(unittest.TestCase):
     def test_sd_plugin_list_names_the_skills_agents_and_command(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -171,17 +207,10 @@ class TheCutover(unittest.TestCase):
             self.assertIn(ROOT / read, self.FILES)
         for path in self.FILES:
             for module, name in sorted(core_uses(path)):
-                if (str(path.relative_to(ROOT)), module, name) in DEFERRED:
-                    continue
                 with self.subTest(use=f"{path.relative_to(ROOT)}: {module}.{name}"):
                     self.assertFalse(module.removeprefix("sd_dashboard.") in CORE_RESEARCH
                                      or (module == "sd_dashboard" and name in CORE_RESEARCH))
 
-    def test_each_deferred_use_is_made_by_the_file_that_names_it(self):
-        """Closing review of sd:15830: the exceptions named two wrappers after the calls moved to the shared engine,
-        which no glob read. An exception for a call its file no longer makes hides the file that does."""
-        made = {(str(path.relative_to(ROOT)), module, name) for path in self.FILES for module, name in core_uses(path)}
-        self.assertEqual(sorted(set(DEFERRED) - made), [])
 
 if __name__ == "__main__":
     unittest.main()
