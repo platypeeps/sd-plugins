@@ -32,6 +32,7 @@ from __future__ import annotations
 import base64
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -42,7 +43,12 @@ from sd_dashboard import notes_screen, realm_sweep
 from sd_dashboard.publish_drain import iso, write_json
 from sd_dashboard.source_intake import repo_root, research_checkout
 
-__all__ = ["AREA", "CHECK", "GONE", "PROBE_TIMEOUT", "SLIDES_TIMEOUT", "TOOL", "REPLACE", "attachments", "outside", "request", "start", "status"]
+_spec = importlib.util.spec_from_file_location("sd_plugins_research_slides",
+                                               Path(__file__).resolve().parents[3] / "research" / "lib" / "sd_research_slides.py")
+sd_research_slides = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sd_research_slides)
+
+__all__ = ["AREA", "CHECK", "GONE", "PROBE_TIMEOUT", "TOOL", "REPLACE", "attachments", "outside", "request", "start", "status"]
 
 #: The area this page stands for (`mezmo.PAGE.area.realm`), and the Google account its checkouts' decks go to, by its type.
 AREA, ACCOUNT = "mezmo", "work"
@@ -55,9 +61,9 @@ REPLACE = "update_drive_file"
 CHECK = "get_drive_shareable_link"
 #: What Drive answers, through workspace-mcp, for a file id it no longer has.
 GONE = "File not found"
-SLIDES_TIMEOUT = 120
 PROBE_TIMEOUT = 5
 IMPORTING = threading.Lock()
+attachments, _call = sd_research_slides.attachments, sd_research_slides.call
 
 
 def store():
@@ -92,15 +98,6 @@ def _account() -> tuple[str, str]:
     return ("", why) if why else realm_sweep.account(ACCOUNT, rows)
 
 
-def attachments() -> Path:
-    """The folder workspace-mcp reads a `file_path` from: its attachment folder, at its default `WORKSPACE_ATTACHMENT_DIR`."""
-    return Path.home() / ".workspace-mcp" / "attachments"
-
-
-def _client(url: str, timeout: int):
-    return notes_screen.mail_intake().Mcp(url, timeout=timeout)
-
-
 def status():
     """`(200, {"ready", "why", "imports"})`: `why` names what keeps Import to Slides off, empty when nothing does."""
     url, _, _ = notes_screen.workspace()
@@ -110,7 +107,7 @@ def status():
         return 503, {"error": f"The Slides record could not be read: {problem}"}
     account, why = _account()
     if not why:
-        client = _client(url, PROBE_TIMEOUT)
+        client = notes_screen.mail_intake().Mcp(url, timeout=PROBE_TIMEOUT)
         try:
             client.connect()
         except Exception as error:  # noqa: BLE001 - whatever broke, the server did not answer
@@ -120,27 +117,6 @@ def status():
     else:
         why = f"no work Google account: {why}"
     return 200, {"ready": not why, "why": why, "imports": imports}
-
-
-def _call(url: str, tool: str, arguments: dict, what: str) -> str:
-    """The tool's answer; `ConnectionError` when it did nothing, `LookupError` when whether it did is not known."""
-    mi = notes_screen.mail_intake()
-    client = _client(url, SLIDES_TIMEOUT)
-    try:
-        try:
-            client.connect()
-        except Exception as error:  # noqa: BLE001 - nothing was sent, whatever broke
-            raise ConnectionError(f"workspace-mcp at {url}: {error}") from None
-        try:
-            return client.call(tool, arguments)
-        except mi.McpError as error:
-            if str(error).startswith(f"{tool}: ") and "unparseable" not in str(error):
-                raise ConnectionError(f"workspace-mcp refused {what}: {error}") from None
-            raise LookupError(str(error)) from None
-        except Exception as error:  # noqa: BLE001 - the call left; its answer did not come back
-            raise LookupError(f"{error.__class__.__name__}: {error}") from None
-    finally:
-        notes_screen.close_session(url, client)
 
 
 def _import(url: str, account: str, name: str, data: bytes, digest: str) -> tuple[str, str]:

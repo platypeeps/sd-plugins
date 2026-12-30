@@ -21,6 +21,10 @@ dashboard core, so the core stays a general tool.
   holds for those two. `area_type.py` reads an area's type, `work` or
   `personal`, from the loaded plugins and refuses one it does not know:
   `mail` and `research` pick a Google account by it.
+- `research/lib/sd_research_slides.py` makes one workspace-mcp tool call.
+  `hoa` and `home` (through `drive_attach.py`) and `mezmo` load it by
+  path, so `mezmo` too needs a clone of the whole repository. Research
+  need not be registered for it.
 
 A plugin's pages sit in `<plugin>/pages/`: one module per page that
 defines `PAGE`, its HTML and `static/` files. The code behind them sits
@@ -200,7 +204,13 @@ from `sd_dashboard`.
   status (`sd_mail_sweep`), Draft email (`sd_mail_email_draft`), and
   Today's mail threads (`sd_mail_today_mail`). It has no page: Tasks,
   Decide and Today stay the core's, and find each module in `mail/lib/`
-  with `pack_module("sd_mail_*")`.
+  with `pack_module("sd_mail_*")`. The sweeps' filters are its config
+  keys, `mail.work_*` and `mail.personal_*` (sd:16442): Settings lists
+  them on the Mail plugin's view, and `sd config list mail` names each.
+  A key never set there reads the core's older `sweep.<realm>.<name>`
+  row, which Settings lists under Sweeps until the core drops it. The
+  Mail view shows such a key as unset; once set or cleared there, the
+  key ignores the older row.
 
 - `team/`: the Team page, `/team` (sd:15871), three light views and four
   small pages under them (sd:16162). Each part is off until
@@ -339,11 +349,6 @@ older one skips the plugin, and Machines names why.
 
 A core change that drops one of these first fails
 `tests/test_cutover.py` here.
-
-The HOA and Home attachments still call the core's
-`research_slides.call` (the workspace-mcp call): sd:13594 keeps that
-call in the core before it deletes the Research screens, and this
-repository then repoints both (`tests/test_research_plugin.py`).
 
 The core also keeps the `vote` and `home_asset` tables for good: a
 plugin runs no schema migration, and `sd votes` writes the same

@@ -15,6 +15,8 @@ from __future__ import annotations
 from sd_dashboard.command_journal import Command, Settle, key, tail
 from sd_dashboard.v2.pages import Api, Area, Page
 
+from .lib import slides  # at load, so a copy without the shared helper is skipped and named, as HOA's is
+
 
 def _experiments(read):
     from .lib import experiments
@@ -29,14 +31,10 @@ def _experiment(payload, principal):
 
 
 def _slides(payload, principal):
-    from .lib import slides
-
     return slides.request(dict(payload))
 
 
 def _slides_status(read):
-    from .lib import slides
-
     return slides.status()
 
 
