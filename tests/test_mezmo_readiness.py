@@ -314,6 +314,18 @@ class TheCollector(Case):
         self.nodes["example-org/tool"] = {**node(classic()), "errors": [(["object"], "")]}
         self.assertIn("an error with no message", self.run_it(1))
 
+    def test_a_row_an_earlier_build_wrote_still_reads_and_a_failed_batch_keeps_it(self):
+        """Review of sd:16524: a row written before `silent` existed raised KeyError in the view, and a failed batch wrote it back as it was."""
+        self.repo("tool", node(classic()))
+        self.run_it()
+        body = json.loads(self.connection.execute("SELECT body FROM state WHERE key = 'mezmo:readiness'").fetchone()[0])
+        body["repos"] = {spec: {"approval": facts["approval"], "read": facts["read"]} for spec, facts in body["repos"].items()}
+        writes.record_state(self.connection, "watermark", key="mezmo:readiness", body=body)
+        self.assertEqual(self.tones(), ("unknown", "ok", "unknown", "unknown"))
+        self.raw("tool", err="gh: HTTP 502")
+        self.run_it(1)
+        self.assertEqual((self.tones(), self.row()["read"], self.row()["problem"]), (("unknown", "ok", "unknown", "unknown"), NOW, "HTTP 502"))
+
     def test_a_run_stopped_at_the_write_leaves_the_old_row(self):
         self.repo("tool", node(classic()))
         self.run_it()

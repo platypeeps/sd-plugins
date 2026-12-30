@@ -190,8 +190,10 @@ def _repositories(connection) -> dict[str, dict] | None:
 
 
 def _held(connection) -> dict | None:
+    """The stored row, each repository's facts whole: a row an earlier build wrote lacks the keys added since."""
     rows = plugin_rows(connection, "mezmo", ROW)
-    return json.loads(rows[-1]["body"]) if rows else None
+    held = json.loads(rows[-1]["body"]) if rows else None
+    return held and {**held, "repos": {spec: {**BLANK, **facts} for spec, facts in held["repos"].items()}}
 
 
 def run(opened, say) -> int:
