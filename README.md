@@ -7,6 +7,43 @@ The operator's own pages (HOA, Home, Koi, the day job's area, research
 publishing, mail and the rest listed below) live here instead of in the
 dashboard core, so the core stays a general tool.
 
+## Starter kit
+
+The approved plugins, skills and settings for a colleague who starts on
+a machine of their own. A change to this list is a pull request here.
+
+- Plugin `github`: the GitHub page, with your pull requests,
+  contributions, alerts and branch protection. It needs `gh`, signed in.
+- Plugin `team`: the Team page. It shows your own work alone and sends
+  nothing. It needs `gh`, signed in.
+- Plugin `research`: the Research page and the `sd-research-kit`
+  command.
+- Skill `sd-research`: a sourced brief or notes on a question.
+- Skill `sd-research-repo`: write, render and publish a document in a
+  research repository.
+- Setting `team.features`: wins, the weekly recap, badges and a quest.
+
+An installed plugin runs with your rights, so read it first. Then:
+
+1. Install the pack with its [quick start](https://platypeeps.github.io/sd-workflow/quickstart).
+   It lands in `~/sd-workflow`.
+2. Run these lines. The installer line adds the two skills.
+
+```bash
+git clone https://github.com/platypeeps/sd-plugins "$HOME/sd-plugins"
+sd plugin add "$HOME/sd-plugins/github"
+sd plugin add "$HOME/sd-plugins/team"
+sd plugin add "$HOME/sd-plugins/research"
+python3 "$HOME/sd-workflow/bin/sd_install.py" --user
+sd config set team.features wins,recap,badges,quest
+```
+
+3. Restart the dashboard.
+
+The list holds no secret and no value of one person. Set your own
+goal with `team.quest`. The other plugins here are tied to one person's
+accounts, house or job, so they are not in the kit.
+
 ## Layout
 
 - `<plugin>/` holds one plugin: its manifest, pages and code.
