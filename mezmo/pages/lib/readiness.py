@@ -11,8 +11,9 @@ and `rules` for rulesets. A branch only a ruleset protects answers null for the 
 | --- | --- | --- |
 | `mezmo.owners` is unset | nothing is called or written; the run exits 1 and the view names the key | the setting |
 | a whole batch: no answer, a timeout, an error that names no repository | each keeps its last facts and their time, with the reason; exit 1 | the next run |
-| GitHub has no answer for one repository: renamed, no access | not known, with the reason, and never a gap | the registry or the access |
-| an error beside the data, or more rules than one page | the columns that rest on it are not known | the next run |
+| GitHub has no answer for one repository: renamed, no access | it keeps its last facts and their time, with the reason, and is marked not known, never a gap; exit 1 | the registry or the access |
+| an error beside the data | the columns that rest on it are not known; exit 1 | the next run |
+| more rules than one page | the columns that rest on them are not known | a second page in `FACTS` |
 | the run is stopped, or its write fails | as it was: one transaction | the next run |
 | no run for `OLD` | a ready repository no longer reads as ready, and the page says how old the read is | the job |
 """
@@ -52,7 +53,7 @@ STARTS = re.compile(r"(?:^|[;&|(])[ \t]*(?:\w+=[^\s;&|]*[ \t]+)*(?:npx[ \t]+(?:-
                     r"|[\w./-]*/)?(?:@commitlint/cli|(?:@[\w.-]+/)?commitlint[\w@.:-]*)(?=[\s;&|)]|\Z)", re.I | re.M)
 STEP = re.compile(r"(?<!\w)(def\s+|void\s+)?commitlint\s*\(", re.I)
 UNKNOWN = {"tone": "unknown", "text": ""}
-BLANK = {"archived": False, "approval": UNKNOWN, "checks": UNKNOWN, "ticket": UNKNOWN, "read": "", "problem": ""}
+BLANK = {"archived": False, "approval": UNKNOWN, "checks": UNKNOWN, "ticket": UNKNOWN, "read": "", "problem": "", "silent": False}
 
 
 def _plural(count: int) -> str:
@@ -122,12 +123,14 @@ COLUMNS = (("approval", "defaultBranchRef", _approval), ("checks", "defaultBranc
 
 
 def _facts(node: dict | None, errors: dict[str, str]) -> dict:
-    """One repository's columns. `errors` holds GitHub's error by the field it names, `""` for the repository itself."""
-    if node is None:
-        return {**BLANK, "problem": next(iter(errors.values()), "GitHub gave no reason")}
-    found = {**BLANK, "archived": node.get("isArchived") is True}
+    """What this answer changes of one repository's facts: with no answer for it, only that. `errors` holds GitHub's error by
+    the field it names, `""` for the repository itself."""
+    problem = next(iter(errors.values()), "")
+    if node is None or "" in errors:
+        return {"problem": problem or "GitHub gave no answer and no reason", "silent": True}
+    found = {**BLANK, "archived": node.get("isArchived") is True, "read": writes.now(), "problem": problem}
     for column, field, judge in COLUMNS:
-        reason = errors.get("") or errors.get(field)
+        reason = errors.get(field)
         if not reason:
             try:
                 tone, text = judge(node)
@@ -156,7 +159,7 @@ def read(specs: list[str]) -> dict[str, dict] | str:
         data, named = answer["data"], {f"r{n}": {} for n in range(len(specs))}
         for error in answer.get("errors") or []:
             alias, *path = error["path"]  # an error that names no repository spoils the batch
-            named[alias].setdefault(path[0] if path and path[0] in ("defaultBranchRef", "object") else "", str(error["message"])[:CHARS])
+            named[alias].setdefault(path[0] if path and path[0] in ("defaultBranchRef", "object") else "", str(error["message"])[:CHARS] or "an error with no message")
         # gh exits 1 for an answer with errors, which the columns then carry; for any other reason it is no answer.
         if done.returncode and not answer.get("errors"):
             raise ValueError
@@ -193,28 +196,25 @@ def _held(connection) -> dict | None:
 
 def run(opened, say) -> int:
     """One pass over the registered repositories. `opened` opens a database session, and none is open while GitHub answers.
-    Exit 1: `mezmo.owners` is unset, or a batch was not read."""
+    Exit 1: `mezmo.owners` is unset, or a repository was not read in full."""
     with closing(opened()) as connection:
         wanted = _repositories(connection)
     if wanted is None:
         say(NO_OWNERS)
         return 1
-    specs, found, failed = sorted(wanted), {}, {}
+    specs, found = sorted(wanted), {}
     for start in range(0, len(specs), BATCH):
         batch = specs[start:start + BATCH]
-        at, got = writes.now(), read(batch)
-        if isinstance(got, str):
-            failed.update(dict.fromkeys(batch, got))
-        else:
-            found.update({spec: {**facts, "read": at} for spec, facts in got.items()})
-    reason = f"{len(failed)} of {_plural(len(specs))} not read: {next(iter(failed.values()))}" if failed else ""
+        got = read(batch)
+        found.update(dict.fromkeys(batch, {"problem": got}) if isinstance(got, str) else got)
+    problems = [facts["problem"] for facts in found.values() if facts["problem"]]
+    reason = f"{len(problems)} of {_plural(len(specs))} not read in full: {problems[0]}" if problems else ""
     with closing(opened()) as connection, transaction(connection):
         kept = (_held(connection) or {"repos": {}})["repos"]
-        facts = {spec: found.get(spec) or {**kept.get(spec, BLANK), "problem": failed[spec]} for spec in specs}
+        facts = {spec: {**kept.get(spec, BLANK), **found[spec]} for spec in specs}
         writes.record_state(connection, "watermark", key=f"mezmo:{ROW}", body={"reason": reason, "repos": facts})
-    silent = sum(1 for got in found.values() if got["problem"])
-    say((reason or f"{_plural(len(specs))} read") + (f"; GitHub gave no answer for {silent}" if silent else ""))
-    return int(bool(failed))
+    say(reason or f"{_plural(len(specs))} read")
+    return int(bool(problems))
 
 
 def _row(known: dict, facts: dict, now: datetime) -> dict:
@@ -222,7 +222,7 @@ def _row(known: dict, facts: dict, now: datetime) -> dict:
     tones = {facts["approval"]["tone"], facts["checks"]["tone"], ticket["tone"]}
     old = not facts["read"] or now - datetime.fromisoformat(facts["read"]) > OLD
     return {"repo": known["repo"], "url": f"https://github.com/{known['repo']}", "managed": known["managed"],
-            "tone": "warning" if "warning" in tones else "unknown" if old or "unknown" in tones else "ok",
+            "tone": "unknown" if facts["silent"] else "warning" if "warning" in tones else "unknown" if old or "unknown" in tones else "ok",
             "approval": facts["approval"], "checks": facts["checks"], "ticket": ticket, "merges": "The lane" if known["lane"] else "A person",
             "read": facts["read"], "problem": facts["problem"]}
 

@@ -165,7 +165,7 @@ class TheRules(Case):
                 ("odd-count", node(classic("2")), ("unknown", "unknown", "ok", "ok"))):
             with self.subTest(name=name):
                 self.repo(name, answer)
-                self.run_it()
+                self.run_it(int(any("errors" in held for held in self.nodes.values())))
                 self.assertEqual(self.tones(name), expected)
 
 
@@ -281,15 +281,38 @@ class TheCollector(Case):
         self.assertEqual((self.row()["tone"], self.row()["read"]), ("unknown", ""))
 
     def test_a_repository_with_no_answer_is_not_known_and_no_gap(self):
-        self.repo("gone", node())
+        """Review of sd:16524: the run exited 0 and put blank facts, read now, over the last ones."""
+        self.repo("bare", node())
+        self.repo("gone", node(classic(2)))
         self.repo("tool", node(classic()))
         self.run_it()
-        self.assertEqual(self.row("gone")["tone"], "warning")
-        del self.nodes["example-org/gone"]
-        self.assertIn("GitHub gave no answer for 1", self.run_it())
-        self.assertEqual(self.tones("gone"), ("unknown",) * 4)
+        del self.nodes["example-org/gone"], self.nodes["example-org/bare"]
+        self.repo("new")
+        self.at = later(minutes=5)
+        self.assertIn("3 of 4 repositories not read in full: Could not resolve", self.run_it(1))
+        # The mark is not known and never a gap; the cells keep the last answer, with the time of that read.
+        self.assertEqual((self.tones("gone"), self.row("gone")["read"], self.row("gone")["approval"]["text"]), (("unknown", "ok", "ok", "ok"), NOW, "2 approvals"))
+        self.assertEqual((self.tones("bare"), self.row("bare")["read"]), (("unknown", "warning", "warning", "ok"), NOW))
+        self.assertEqual((self.tones("new"), self.row("new")["read"]), (("unknown",) * 4, ""))
         self.assertIn("Could not resolve", self.row("gone")["problem"])
-        self.assertEqual(self.tones(), ("ok",) * 4)
+        self.assertEqual((self.tones(), self.row()["read"], self.row()["problem"]), (("ok",) * 4, self.at, ""))
+        self.assertEqual(self.document()["state"], "partial")
+        # A batch that fails next says nothing new of it, and an answer puts it right.
+        self.raw("gone", err="gh: HTTP 502")
+        self.run_it(1)
+        self.assertEqual(self.row("bare")["tone"], "unknown")
+        (self.bin / "gone.raw").unlink()
+        for name in ("gone", "bare", "new"):
+            self.repo(name, node())
+        self.run_it()
+        self.assertEqual((self.row("gone")["tone"], self.row("gone")["read"], self.row("gone")["problem"]), ("warning", self.at, ""))
+
+    def test_an_error_beside_a_repositorys_data_fails_the_run_and_names_it(self):
+        self.repo("tool", {**node(classic()), "errors": [(["object"], "Something went wrong")]})
+        self.assertIn("1 of 1 repository not read in full: Something went wrong", self.run_it(1))
+        self.assertEqual((self.tones(), self.row()["problem"]), (("unknown", "ok", "ok", "unknown"), "Something went wrong"))
+        self.nodes["example-org/tool"] = {**node(classic()), "errors": [(["object"], "")]}
+        self.assertIn("an error with no message", self.run_it(1))
 
     def test_a_run_stopped_at_the_write_leaves_the_old_row(self):
         self.repo("tool", node(classic()))

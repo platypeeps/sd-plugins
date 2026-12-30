@@ -15,7 +15,7 @@ and for more than a StrongDM logout of under 4 working hours.
 
 readiness: read what each registered repository under mezmo.owners requires before a merge, from GitHub through gh, for a
 daily job on the hub. The Mezmo page's Readiness view reads that row. Exit 1: mezmo.owners is unset, or a repository was
-not read."""
+not read in full."""
 
 
 def main(argv):

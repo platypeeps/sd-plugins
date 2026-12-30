@@ -92,8 +92,8 @@ A file that names a lint with no such call, as in a stage's name, a flag or a re
 | --- | --- | --- | --- | --- |
 | Start | none | `mezmo.owners` is unset | No call; the run names the key and exits 1; the view says the same | `test_with_no_owner_set_nothing_is_called` |
 | Read | none | One query of 25 fails or times out | Those repositories keep their last facts and their old read time, with the reason; the others go on; exit 1 | `test_a_failed_batch_keeps_its_last_facts_and_says_when` |
-| Read | none | GitHub does not answer for one repository: renamed, or no access | That row says Not known with the reason, never Gap | `test_a_repository_with_no_answer_is_not_known_and_no_gap` |
-| Read | none | GitHub's answer holds an error beside data, or more rules than one page | The columns that rest on it say Not known | `test_a_partial_answer_never_reads_as_a_gap` |
+| Read | none | GitHub does not answer for one repository: renamed, or no access | That row says Not known with the reason, never Gap; its cells keep the last facts and their read time; exit 1 | `test_a_repository_with_no_answer_is_not_known_and_no_gap` |
+| Read | none | GitHub's answer holds an error beside data, or more rules than one page | The columns that rest on it say Not known; an error also exits 1 | `test_a_partial_answer_never_reads_as_a_gap` |
 | Write | the one `mezmo:readiness` row | The run stops before or in the write | One transaction: the old row stays whole; the next run reads all again | `test_a_run_stopped_at_the_write_leaves_the_old_row` |
 | View | none | No run yet, or a row's read is over two days old | "The collector has not run", or the age above the table; an old Ready shows as Not known | `test_an_old_read_no_longer_says_ready` |
 

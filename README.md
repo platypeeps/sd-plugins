@@ -91,9 +91,9 @@ from `sd_dashboard`.
   `mezmo.exempt_repos` needs no ticket. The collector,
   `sd-mezmo readiness`, reads GitHub through `gh` and fills it: run it
   from a daily job on the hub. It needs no admin rights, and exits 1 when
-  a repository was not read, which then keeps its last answer and that
-  read's time. Secret scanning is not read: GitHub shows it to admins
-  only.
+  a repository was not read in full. One not read at all keeps its last
+  answer and that read's time. Secret scanning is not read: GitHub
+  shows it to admins only.
 
   This plugin was `work/`, the Work report page at `/work/report`. A
   machine that still has it runs `sd plugin remove work`, which offers
