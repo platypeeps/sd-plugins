@@ -194,7 +194,7 @@ class TheGitHubDocument(unittest.TestCase):
                       'id="protection-snoozed"', 'id="details"'):
             with self.subTest(there=there):
                 self.assertIn(there, GITHUB_HTML)
-        # Your issues and Issue Intake are the core's Tickets page: no panel, table or script of theirs here.
+        # Your issues and Issue Intake are the core's Tickets plugin's page: no panel, table or script of theirs here.
         for gone in ('<tbody id="issues">', '<tbody id="intake">', "/ui/issues.js", 'id="view-issues"', 'id="view-intake"', 'id="issues-sync"'):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, GITHUB_HTML)
@@ -328,12 +328,12 @@ class Served(BrowserSession):
 
     def test_the_page_shows_the_pull_request_read_in_its_own_view(self):
         """sd:5608, sd:5781: Pull requests is the page's first view, drawn by the core's today-github.js from
-        /api/today/github. The reads stay the core's (Tickets hosts them until the forge work), so with the plugin
+        /api/today/github. The reads stay the core's (Settings hosts them since pack sd:16363), so with the plugin
         loaded each read a script of this page makes is a route the server has, and the first one answers."""
         self.assertIn('<div id="view-pulls" aria-label="Pull requests">', GITHUB_HTML)
         self.assertLess(GITHUB_HTML.index('src="/ui/today-github.js"'), GITHUB_HTML.index('src="/ui/shell.js"'))
         self.assertIn("{ id: 'pulls', label: 'Pull requests', first: true }", static("github.js"))
-        reads = {"today-github.js": "/api/today/github", "github.js": "/api/github/issues", "dependabot.js": "/api/github/dependabot",
+        reads = {"today-github.js": "/api/today/github", "github.js": "/api/github/sync", "dependabot.js": "/api/github/dependabot",
                  "tracked.js": "/api/github/tracked", "protection.js": "/api/github/protection", "contributions.js": "/api/contributions/page"}
         served = {api.path for page in v2.registry.PAGES for api in page.api if api.read is not None}
         for script, path in reads.items():
