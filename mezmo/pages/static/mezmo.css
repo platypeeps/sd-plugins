@@ -13,7 +13,16 @@
   .ledger.xp .upd { grid-area: upd; } .ledger.xp .ask { grid-area: asks; } .ledger.xp .lnk { grid-area: links; }
 }
 /* Jenkins (sd:16130): one row per open pull request, its failing lines folded. */
-.jk td { vertical-align: top; padding-top: var(--space-xs); padding-bottom: var(--space-xs); }
-.jk .what, .jk .res { min-width: 0; overflow-wrap: anywhere; }
-.jk .line { display: block; margin-top: var(--space-3xs); color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.4; }
+.jk td, .rd td { vertical-align: top; padding-top: var(--space-xs); padding-bottom: var(--space-xs); }
+.jk .what, .jk .res, .rd td { min-width: 0; overflow-wrap: anywhere; }
+.jk .line, .rd .line { display: block; margin-top: var(--space-3xs); color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.4; }
 .jk pre { margin: var(--space-2xs) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 var(--text-xs)/1.4 var(--font-data); }
+/* Readiness (sd:16524): one row per repository; on a phone its columns stack under the name, each with its label. */
+@media (max-width: 899px) {
+  .ledger.rd thead { display: none; }
+  .ledger.rd tbody tr { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); border-bottom: var(--rule-hair) solid var(--color-rule-2); }
+  .ledger.rd td { height: auto; border-bottom: 0; }
+  .ledger.rd td[data-th] { grid-column: 2; padding-top: 0; }
+  .ledger.rd td[data-th]::before { content: attr(data-th) ": "; color: var(--color-muted); }
+  .ledger.rd td[colspan] { grid-column: 1 / -1; }
+}

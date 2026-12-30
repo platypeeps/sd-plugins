@@ -1,0 +1,212 @@
+"""Mezmo's Readiness view (sd:16524): which registered team repositories require an approval, checks and a ticket.
+
+The design is `docs/work/2026-12-30-repo-readiness/design.md`. `run`, which `bin/sd-mezmo readiness` calls once a day, reads
+GitHub with one query for `BATCH` repositories at a time and writes one database row; `document` reads that row alone, and
+joins it to what this database knows: which repositories are registered, exempt, managed, and merged by the lane.
+
+GitHub holds branch rules in two places, and a reader without admin rights gets both: `refUpdateRule` for classic protection
+and `rules` for rulesets. A branch only a ruleset protects answers null for the first, so neither is enough alone.
+
+| What fails | What the row then says | What puts it right |
+| --- | --- | --- |
+| `mezmo.owners` is unset | nothing is called or written; the run exits 1 and the view names the key | the setting |
+| a whole batch: no answer, a timeout, an error that names no repository | each keeps its last facts and their time, with the reason; exit 1 | the next run |
+| GitHub has no answer for one repository: renamed, no access | not known, with the reason, and never a gap | the registry or the access |
+| an error beside the data, or more rules than one page | the columns that rest on it are not known | the next run |
+| the run is stopped, or its write fails | as it was: one transaction | the next run |
+| no run for `OLD` | a ready repository no longer reads as ready, and the page says how old the read is | the job |
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from contextlib import closing
+from datetime import datetime, timedelta
+
+from sd_dashboard.active_sessions import elapsed
+from sd_db import repos, writes
+from sd_db.database import transaction
+from sd_db.plugin_state import plugin_rows
+
+ROW = "readiness"
+BATCH, CALL_SECONDS, CHARS = 25, 60, 300
+OLD = timedelta(days=2)
+NO_OWNERS = "mezmo.owners is not set, so no repository is read"
+#: `followRenames: false`: a registered name GitHub no longer has is not known, and not another repository's facts.
+ASK = "r{n}: repository(owner: {owner}, name: {name}, followRenames: false) {{ ...facts }}"
+FACTS = """fragment facts on Repository { isArchived object(expression: "HEAD:Jenkinsfile") { ... on Blob { text isTruncated } }
+  defaultBranchRef { refUpdateRule { requiredApprovingReviewCount requiredStatusCheckContexts requiresCodeOwnerReviews }
+    rules(first: 100) { pageInfo { hasNextPage } nodes { type parameters {
+      ... on PullRequestParameters { requiredApprovingReviewCount requireCodeOwnerReview }
+      ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } } }"""
+#: Classic protection that asks for nothing, as `refUpdateRule` null means.
+NO_RULE = {"requiredApprovingReviewCount": 0, "requiredStatusCheckContexts": [], "requiresCodeOwnerReviews": False}
+UNKNOWN = {"tone": "unknown", "text": ""}
+BLANK = {"archived": False, "approval": UNKNOWN, "checks": UNKNOWN, "ticket": UNKNOWN, "read": "", "problem": ""}
+
+
+def _plural(count: int) -> str:
+    return f"{count} repositor{'y' if count == 1 else 'ies'}"
+
+
+def _rules(node: dict, kind: str) -> tuple[dict, list[dict]]:
+    """The default branch's classic rule, and the parameters of its rulesets' rules of that kind."""
+    branch = node["defaultBranchRef"]
+    if branch is None:
+        raise ValueError("no default branch")
+    if branch["rules"]["pageInfo"]["hasNextPage"]:
+        raise ValueError("more rules than one page holds")
+    return branch["refUpdateRule"] or NO_RULE, [rule["parameters"] for rule in branch["rules"]["nodes"] if rule["type"] == kind]
+
+
+def _approval(node: dict) -> tuple[str, str]:
+    classic, rules = _rules(node, "PULL_REQUEST")
+    count = max([classic["requiredApprovingReviewCount"] or 0, *(rule["requiredApprovingReviewCount"] for rule in rules)])
+    if count < 1:
+        return "warning", "None required"
+    owners = classic["requiresCodeOwnerReviews"] or any(rule["requireCodeOwnerReview"] for rule in rules)
+    return "ok", f"{count} approval{'' if count == 1 else 's'}{', code owners' if owners else ''}"
+
+
+def _checks(node: dict) -> tuple[str, str]:
+    classic, rules = _rules(node, "REQUIRED_STATUS_CHECKS")
+    names = {*(classic["requiredStatusCheckContexts"] or []), *(check["context"] for rule in rules for check in rule["requiredStatusChecks"])}
+    return ("ok", ", ".join(sorted(names))) if names else ("warning", "None required")
+
+
+def _ticket(node: dict) -> tuple[str, str]:
+    held = node["object"]
+    if held is None:
+        raise ValueError("no Jenkinsfile")
+    if held["isTruncated"] or held["text"] is None:
+        raise ValueError("the Jenkinsfile did not come back whole")
+    # shortcut: a lint named only in a /* */ block still counts; parse Groovy when a repository has one.
+    lint = any("commitlint" in line.casefold() for line in held["text"].splitlines() if not line.lstrip().startswith("//"))
+    return ("ok", "Commit lint runs") if lint else ("warning", "No commit lint in the Jenkinsfile")
+
+
+#: Each column, the field of the answer it rests on, and what reads it.
+COLUMNS = (("approval", "defaultBranchRef", _approval), ("checks", "defaultBranchRef", _checks), ("ticket", "object", _ticket))
+
+
+def _facts(node: dict | None, errors: dict[str, str]) -> dict:
+    """One repository's columns. `errors` holds GitHub's error by the field it names, `""` for the repository itself."""
+    if node is None:
+        return {**BLANK, "problem": next(iter(errors.values()), "GitHub gave no reason")}
+    found = {**BLANK, "archived": node.get("isArchived") is True}
+    for column, field, judge in COLUMNS:
+        reason = errors.get("") or errors.get(field)
+        if not reason:
+            try:
+                tone, text = judge(node)
+                found[column] = {"tone": tone, "text": text}
+                continue
+            except ValueError as error:
+                reason = str(error)
+            except (KeyError, TypeError, AttributeError):
+                reason = "GitHub's answer is not in the expected form"
+        found[column] = {"tone": "unknown", "text": reason}
+    return found
+
+
+def read(specs: list[str]) -> dict[str, dict] | str:
+    """GitHub's facts for each `owner/name`, or in a string why none of them was read."""
+    asks = (ASK.format(n=n, owner=json.dumps(owner), name=json.dumps(name)) for n, (owner, name) in enumerate(spec.split("/") for spec in specs))
+    try:
+        done = subprocess.run(["gh", "api", "graphql", "-f", f"query=query {{ {' '.join(asks)} }} {FACTS}"], stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=CALL_SECONDS, check=False)
+    except subprocess.TimeoutExpired:
+        return f"no answer in {CALL_SECONDS} s"
+    except OSError as error:
+        return f"gh did not start: {error.strerror}"
+    try:
+        answer = json.loads(done.stdout)
+        data, named = answer["data"], {f"r{n}": {} for n in range(len(specs))}
+        for error in answer.get("errors") or []:
+            alias, *path = error["path"]  # an error that names no repository spoils the batch
+            named[alias].setdefault(path[0] if path and path[0] in ("defaultBranchRef", "object") else "", str(error["message"])[:CHARS])
+        # gh exits 1 for an answer with errors, which the columns then carry; for any other reason it is no answer.
+        if done.returncode and not answer.get("errors"):
+            raise ValueError
+        return {spec: _facts(data[f"r{n}"], named[f"r{n}"]) for n, spec in enumerate(specs)}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        said = " ".join(done.stderr.split()).removeprefix("gh: ")[:CHARS]
+        return said or f"GitHub's answer is not in the expected form (gh exit {done.returncode})"
+
+
+def _repositories(connection) -> dict[str, dict] | None:
+    """Each registered repository of an owner in `mezmo.owners`, once per remote, by its lower-case `owner/name`; None while that is unset."""
+    settings = writes.read_settings(connection, ["mezmo.owners", "mezmo.exempt_repos"])
+    owners, exempt = ({name.strip().casefold() for name in (settings.get(key) or "").split(",")} - {""}
+                      for key in ("mezmo.owners", "mezmo.exempt_repos"))
+    if not owners:
+        return None
+    found: dict[str, dict] = {}
+    for row in repos.registered(connection):
+        remote = repos.parse_remote(row["remote"])
+        if remote.kind != "github" or remote.owner.casefold() not in owners:
+            continue
+        one = found.setdefault(f"{remote.owner}/{remote.name}".casefold(), {"repo": f"{remote.owner}/{remote.name}", "managed": False,
+                                                                           "lane": False, "exempt": remote.name.casefold() in exempt})
+        if row["managed"]:
+            one["managed"] = True
+            one["lane"] = one["lane"] or writes.policy_merge(row["declarations"]) == "auto"
+    return found
+
+
+def _held(connection) -> dict | None:
+    rows = plugin_rows(connection, "mezmo", ROW)
+    return json.loads(rows[-1]["body"]) if rows else None
+
+
+def run(opened, say) -> int:
+    """One pass over the registered repositories. `opened` opens a database session, and none is open while GitHub answers.
+    Exit 1: `mezmo.owners` is unset, or a batch was not read."""
+    with closing(opened()) as connection:
+        wanted = _repositories(connection)
+    if wanted is None:
+        say(NO_OWNERS)
+        return 1
+    specs, found, failed = sorted(wanted), {}, {}
+    for start in range(0, len(specs), BATCH):
+        batch = specs[start:start + BATCH]
+        at, got = writes.now(), read(batch)
+        if isinstance(got, str):
+            failed.update(dict.fromkeys(batch, got))
+        else:
+            found.update({spec: {**facts, "read": at} for spec, facts in got.items()})
+    reason = f"{len(failed)} of {_plural(len(specs))} not read: {next(iter(failed.values()))}" if failed else ""
+    with closing(opened()) as connection, transaction(connection):
+        kept = (_held(connection) or {"repos": {}})["repos"]
+        facts = {spec: found.get(spec) or {**kept.get(spec, BLANK), "problem": failed[spec]} for spec in specs}
+        writes.record_state(connection, "watermark", key=f"mezmo:{ROW}", body={"reason": reason, "repos": facts})
+    silent = sum(1 for got in found.values() if got["problem"])
+    say((reason or f"{_plural(len(specs))} read") + (f"; GitHub gave no answer for {silent}" if silent else ""))
+    return int(bool(failed))
+
+
+def _row(known: dict, facts: dict, now: datetime) -> dict:
+    ticket = {"tone": "na", "text": "Does not apply"} if known["exempt"] else facts["ticket"]
+    tones = {facts["approval"]["tone"], facts["checks"]["tone"], ticket["tone"]}
+    old = not facts["read"] or now - datetime.fromisoformat(facts["read"]) > OLD
+    return {"repo": known["repo"], "url": f"https://github.com/{known['repo']}", "managed": known["managed"],
+            "tone": "warning" if "warning" in tones else "unknown" if old or "unknown" in tones else "ok",
+            "approval": facts["approval"], "checks": facts["checks"], "ticket": ticket, "merges": "The lane" if known["lane"] else "A person",
+            "read": facts["read"], "problem": facts["problem"]}
+
+
+def document(connection, now: str) -> dict:
+    """The view's rows: those with a gap first, then those not known, then the ready ones."""
+    wanted, held = _repositories(connection), _held(connection)
+    if wanted is None or held is None:
+        return {"state": "unset", "rows": [], "reason": NO_OWNERS if wanted is None else
+                "The collector has not run yet. A daily job on the hub runs `sd-mezmo readiness`."}
+    at, new = datetime.fromisoformat(now), {**BLANK, "problem": "Registered since the last run"}
+    rows = [_row(known, facts, at) for spec, known in wanted.items() if not (facts := held["repos"].get(spec, new))["archived"]]
+    rows.sort(key=lambda row: ({"warning": 0, "unknown": 1}.get(row["tone"], 2), row["repo"].casefold()))
+    ages = [age for row in rows if row["read"] and (age := at - datetime.fromisoformat(row["read"])) > OLD]
+    aged = ages and (f"{_plural(len(ages))} {'was' if len(ages) == 1 else 'were'} last read more than 2 days ago, "
+                     f"the oldest {elapsed(int(max(ages).total_seconds()))} ago.")
+    reason = " ".join(filter(None, (aged, held["reason"])))
+    return {"state": "partial" if reason else "read", "reason": reason, "rows": rows}
