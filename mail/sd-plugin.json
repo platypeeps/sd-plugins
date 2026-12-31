@@ -1,5 +1,6 @@
 {
   "prefix": "mail",
+  "interface": 2,
   "name": "Mail",
   "description": "Adds the mail code behind the core's Tasks, Decide and Today pages: the Work and Personal sweeps, Gmail drafts and today's mail threads. For the operator; it sends no mail.",
   "config": {

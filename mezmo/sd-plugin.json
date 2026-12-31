@@ -1,5 +1,6 @@
 {
   "prefix": "mezmo",
+  "interface": 2,
   "description": "Adds the Mezmo area: the day job's overview, Jenkins builds, repository readiness, tasks, briefs and reports, and its experiments.",
   "bin": ["sd-mezmo"],
   "dashboard": {

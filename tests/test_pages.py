@@ -80,6 +80,8 @@ class ThePlugins(unittest.TestCase):
                 with self.subTest(prefix=root.name):
                     added = sd("add", str(root))
                     self.assertEqual(added.returncode, 0, added.stderr)
+                    named = json.loads((root / "sd-plugin.json").read_text(encoding="utf-8")).get("interface", 1)
+                    self.assertGreaterEqual(named, 2, "the pack warns on interface 1 (sd:16632)")
             listed = {row["prefix"]: row["description"] for row in json.loads(sd("list", "--json").stdout)}
         for root in roots:
             with self.subTest(prefix=root.name):

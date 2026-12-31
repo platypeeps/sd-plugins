@@ -1,5 +1,6 @@
 {
   "prefix": "ld",
+  "interface": 2,
   "name": "Flags",
   "description": "Adds the Flags page: LaunchDarkly's feature flags per environment, who changed one and when, and flags to clean up. It reads. Turning a flag on or off is your own press, one at a time, and off until you allow it.",
   "bin": ["sd-ld"],

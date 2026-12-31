@@ -1,5 +1,6 @@
 {
   "prefix": "lab",
+  "interface": 2,
   "name": "Gen-AI lab",
   "description": "Adds the Gen-AI lab page: each trace project of this machine's local Phoenix, with its newest span and a link into Phoenix. For the operator who sends Gen-AI experiment traces to a local collector.",
   "dashboard": {
