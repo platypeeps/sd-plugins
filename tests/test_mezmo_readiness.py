@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -20,7 +21,7 @@ from unittest import mock
 from tests.mezmo_support import PACK, PLUGIN, screens  # first: it puts the core on the path
 from tests.test_cutover import Plugged
 from sd_db import connect, initialise, writes
-from sd_db.database import local_path
+from sd_db.database import BUSY_TIMEOUT, local_path
 from support import NOW, ScreenCase  # type: ignore[import-not-found]
 from test_v2_read import READ_SHELL  # type: ignore[import-not-found]
 from test_v2_tasks import MARKUP_JS, SHELL, STAND_IN  # type: ignore[import-not-found]
@@ -410,31 +411,53 @@ class TheDocument(Case):
 class TheCommand(unittest.TestCase):
     """`bin/sd-mezmo readiness` in its own process, with a home of its own."""
 
-    def test_it_reads_one_repository_from_the_registry_to_the_row(self):
+    def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         home = Path(tmp.name).resolve()
         path = local_path(home)
         path.parent.mkdir(parents=True, exist_ok=True)
         initialise(path)
-        connection = connect(path)
+        self.connection = connection = connect(path)
         self.addCleanup(connection.close)
         writes.set_setting(connection, "mezmo.owners", "example-org")
         writes.upsert_repo(connection, "/srv/tool", remote="https://github.com/example-org/tool")
         (home / "gh").write_text(FAKE)
         (home / "gh").chmod(0o755)
         (home / "repos.json").write_text(json.dumps({"example-org/tool": node(classic())}))
+        self.home = home
 
-        def run(*args):
-            return subprocess.run([sys.executable, str(PLUGIN / "bin" / "sd-mezmo"), *args], capture_output=True, text=True, timeout=60, check=False,
-                                  env={"PATH": f"{home}:/usr/bin:/bin", "HOME": str(home), "SD_PACK": str(PACK)})
-        done = run("readiness")
-        self.assertEqual((done.returncode, done.stdout), (0, "sd-mezmo: 1 repository read\n"), done.stderr)
-        body = json.loads(connection.execute("SELECT body FROM state WHERE key = 'mezmo:readiness'").fetchone()[0])
+    def start(self, *args):
+        process = subprocess.Popen([sys.executable, str(PLUGIN / "bin" / "sd-mezmo"), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                   env={"PATH": f"{self.home}:/usr/bin:/bin", "HOME": str(self.home), "SD_PACK": str(PACK)})
+        self.addCleanup(process.communicate)
+        self.addCleanup(process.kill)
+        return process
+
+    def wrote(self, process):
+        out, err = process.communicate(timeout=60)
+        self.assertEqual((process.returncode, out), (0, "sd-mezmo: 1 repository read\n"), err)
+        body = json.loads(self.connection.execute("SELECT body FROM state WHERE key = 'mezmo:readiness'").fetchone()[0])
         self.assertEqual(body["repos"]["example-org/tool"]["checks"], {"tone": "ok", "text": "build"})
-        done = run("readiness", "x")
-        self.assertEqual(done.returncode, 2)
-        self.assertIn("sd-mezmo readiness", done.stderr)
+
+    def test_it_reads_one_repository_from_the_registry_to_the_row(self):
+        self.wrote(self.start("readiness"))
+        process = self.start("readiness", "x")
+        self.assertIn("sd-mezmo readiness", process.communicate(timeout=60)[1])
+        self.assertEqual(process.returncode, 2)
+
+    def test_it_waits_out_a_database_locked_past_the_busy_timeout(self):
+        """sd:16599: the daily run read GitHub, then failed at its write, as other jobs held the lock for more than 5 s."""
+        self.connection.execute("BEGIN IMMEDIATE")
+        process = self.start("readiness")
+        end = time.monotonic() + 30
+        while not (self.home / "calls").exists() and process.poll() is None and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertTrue((self.home / "calls").exists(), "the run never asked GitHub")
+        time.sleep(BUSY_TIMEOUT / 1000 + 2)
+        self.connection.execute("COMMIT")
+        self.wrote(process)
+        self.assertEqual(len((self.home / "calls").read_text().splitlines()), 1)
 
 
 class Served(Plugged):
