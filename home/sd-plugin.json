@@ -1,5 +1,6 @@
 {
   "prefix": "home",
+  "interface": 2,
   "description": "Adds the Home page: Home Assistant tiles and a map of the lot's lines, equipment and plants. For the operator at home.",
   "dashboard": {
     "pages": "pages"

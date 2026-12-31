@@ -1,5 +1,6 @@
 {
   "prefix": "mws",
+  "interface": 2,
   "name": "World Simulator",
   "description": "Adds the World Simulator page: the simulator studio's runs, jobs and experiments, and the buttons that start and stop the studio. For the operator who runs the Mezmo world simulator, on this machine or another of theirs.",
   "dashboard": {

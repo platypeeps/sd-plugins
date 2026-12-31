@@ -1,5 +1,6 @@
 {
   "prefix": "print",
+  "interface": 2,
   "name": "3D-Printing",
   "description": "Adds the 3D-Printing page: the printer's state and current job, read from its own PrusaLink interface, and the model library's catalogue. For whoever prints from this library.",
   "dashboard": {

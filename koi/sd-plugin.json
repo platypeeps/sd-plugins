@@ -1,5 +1,6 @@
 {
   "prefix": "koi",
+  "interface": 2,
   "name": "Koi",
   "description": "Adds the Koi page under Home: the pond's fish, its care tasks, water tests and the water changes Home Assistant ran. Needs the Home plugin, whose assets hold the pond and the fish. For the operator at home.",
   "dashboard": {
