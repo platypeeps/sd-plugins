@@ -38,10 +38,11 @@ def main(argv):
     import jenkins
     import readiness
     import sd_db
-    from sd_db.database import default_path
+    from sd_db.database import Patient, default_path
 
     def opened():
-        return sd_db.connect(default_path())
+        # Other jobs start in the same second: a write refused at its BEGIN is sent again for about a minute (sd:16599).
+        return Patient(sd_db.connect(default_path()))
 
     def say(text):
         print(f"sd-mezmo: {text}")
