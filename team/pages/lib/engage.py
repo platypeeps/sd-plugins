@@ -1,7 +1,7 @@
-"""Wins, badges and the quest (sd:15873): what landed, how well, and how far the shared goal is.
+"""Wins, badges and the quest (sd:15873): what landed, how well, and how far each shared goal is (sd:16525).
 
 No figure is about one person: a win is a pull request with a name on it, a badge is a kind and not a count, people
-stand in login order, and the quest's bar names nobody. A badge scores one person's pull request, so the gate decides
+stand in login order, and a goal's bar names nobody. A badge scores one person's pull request, so the gate decides
 whose are read at all: the operator's, and those of a joined person who does not hide theirs."""
 
 from __future__ import annotations
@@ -9,8 +9,13 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta
 
-from . import forge_read, optin
-from .messages import day, landed, line, scope, slug, week
+from . import forge_read, jira_read, optin
+from .messages import capped, day, landed, line, page_entry, scope, slug, week
+
+
+class GoalsUnread(forge_read.Unread):
+    """A goal with no figure, and why."""
+
 
 FIX = re.compile(r"fix(?:\([^)]*\))?!?:", re.I)
 PLAN = re.compile(r"^#+[ \t]*test plan\b(.*?)(?=^#|\Z)", re.I | re.M | re.S)
@@ -79,8 +84,8 @@ def badges(connection, now, people, slugs, alone) -> dict:
 
 
 def _part(connection, tracker: str, name: str, ours) -> dict | None:
-    """One part of the quest, `state` done, open or unknown; None for one that does not count."""
-    from sd_db import reads, tickets
+    """One part of a goal, `state` done, open, blocked or unknown; None for one that does not count."""
+    from sd_db import reads, tickets, workflow
 
     if tracker != "sd":
         held = tickets.issue_rows(connection, (tracker, name)).get((tracker, name))
@@ -94,20 +99,56 @@ def _part(connection, tracker: str, name: str, ours) -> dict | None:
         return {"what": f"sd:{name}", "url": "", "state": "unknown"}
     if not ours(item=item):
         return None
-    return {"what": line(item["title"]), "url": f"/items/{name}", "state": "done" if item["status"] == "done" else "open"}
+    state = item["status"] if item["status"] in ("done", "blocked") else "open"
+    if state == "open":
+        try:
+            named = workflow.item_blocked_by(item)
+            there = reads.items_by_ids(connection, named)
+            state = "blocked" if any(each not in there or there[each]["status"] != "done" for each in named) else "open"
+        except ValueError:
+            state = "unknown"
+    return {"what": line(item["title"]), "url": f"/items/{name}", "state": state}
+
+
+def _goal(connection, name: str, refs, epics: dict, alone: bool) -> dict:
+    """One goal: what it names as `parts`, and how many tickets have each state, one ticket once."""
+    owns, parts, states = (lambda item: True) if alone else optin.placed(connection), [], {}
+    for ref in refs:
+        if ref[1] in epics:
+            url, held = epics[ref[1]]
+            states.update({("jira", key): state for key, state in held.items()})
+            parts.append({"what": ref[1], "url": url, "state": next((state for state in ("open", "blocked") if state in held.values()), "done")})
+        elif part := _part(connection, *ref, owns):
+            states[ref] = part["state"]
+            parts.append(part)
+    totals = {state: list(states.values()).count(state) for state in ("done", "open", "blocked", "unknown")}
+    return {"name": line(name), "reason": "", "parts": parts, "totals": totals,
+            "bar": f"{totals['done']} of {len(states)} done, {totals['open']} open, {totals['blocked']} blocked" + (f", {totals['unknown']} not known" if totals["unknown"] else "")}
 
 
 def quest(connection, now, people, slugs, alone) -> dict:
-    parts = optin.quest(connection)
-    if not parts:
+    """Every goal of `team.quest`, and the one Notion page of them. A goal that was not read says why and has no figure, and
+    no page is built then. The tickets below an epic are the team's, so with no team area none is read."""
+    asked = optin.quest(connection)
+    if not asked:
         return {"state": "unset", "reason": "Set team.quest to the items and tickets of the goal, as sd:12, github:owner/name#3 or jira:KEY-4."}
-    found = [_part(connection, tracker, name, (lambda item: True) if alone else optin.placed(connection)) for tracker, name in parts]
-    return {"parts": [part for part in found if part]}
-
-
-def bar(parts: list[dict]) -> str:
-    said = [part["state"] for part in parts]
-    return f"{said.count('done')} of {len(said)} done" + (f", {said.count('unknown')} not known" if "unknown" in said else "")
+    epics, why = {}, ""
+    try:
+        epics = jira_read.tickets([] if alone else sorted({name for _, refs in asked for tracker, name in refs if tracker == "jira"}))
+    except forge_read.Unread as problem:
+        why = f"Jira was not read: {problem}."
+    goals = [{"name": line(name), "reason": why, "parts": [], "totals": {}, "bar": ""} if why and any(tracker == "jira" for tracker, _ in refs)
+             else _goal(connection, name, refs, epics, alone) for name, refs in asked]
+    if any(goal["reason"] for goal in goals):
+        return {"goals": goals, "state": "partial", "reason": "A goal was not read, so no page and no message is built."}
+    rows = []
+    for (_, refs), goal in zip(asked, goals):
+        if goal["parts"]:
+            # An item's title stays here, and so does a repository that is not the team's.
+            named = {name for tracker, name in refs if tracker == "jira" or tracker == "github" and name.split("#")[0] in slugs}
+            rows += [f"\n## {goal['name']}\n{goal['bar']}.", *(f"- {part['what']} {part['url']}".rstrip() for part in goal["parts"] if part["what"] in named and not part["url"].startswith("/"))]
+    text = capped("The team's goals. A ticket counts once in each goal, and one that is blocked is not also open.", rows, 30000)
+    return {"goals": goals, "entries": [page_entry(connection, "quest", "quest", text)] if rows and not alone else []}
 
 
 def recap(connection, now, people) -> list[str]:
@@ -118,5 +159,9 @@ def recap(connection, now, people) -> list[str]:
         if earned := [f"{named[login]}: {', '.join(each)}" for login, each in kinds(connection, now)[1].items() if login in named]:
             said.append(f"Badges: {'; '.join(earned)}.")
     if optin.on(connection, "quest") and optin.quest(connection):
-        said.append(f"Quest: {bar(quest(connection, now, people, (), False)['parts'])}.")
+        for goal in quest(connection, now, people, (), False)["goals"]:
+            if goal["reason"]:
+                raise GoalsUnread(f"{goal['name']}: {goal['reason'].rstrip('.')}")
+            if goal["parts"]:
+                said.append(f"{goal['name']}: {goal['bar']}.")
     return said

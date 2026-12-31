@@ -104,7 +104,7 @@ With it set and no roster line, the team's repositories are read, and the operat
 | Review load | `load` | my own review queue | the forge read | nothing | nothing of a person; the oldest waiting review of the team's repositories, in the recap |
 | Wins and recap | `wins`, `recap` | what I landed | the forge read, by person and by repository: what merged in the team's repositories | a search for merged pulls, with lines added and deleted | a Slack message a week, to the channel |
 | Quality badges | `badges` | my own badges | the merged pulls above | each head's checks; the first review time; the review request time | nothing |
-| Team quest | `quest` | my progress on it | the items and the tickets `team.quest` names: an item's status, and a ticket's state from its `shadow` row (pack `lib/sd_db/tickets.py`, `issue_rows`) | nothing | its bar, in the recap |
+| Team quest | `quest` | my progress on it | the items and the tickets `team.quest` names: an item's status, and a ticket's state from its `shadow` row (pack `lib/sd_db/tickets.py`, `issue_rows`) | the tickets below a Jira epic (sd-plugins sd:16525) | a line for each goal, in the recap; one Notion page of the goals |
 | Catalogue | `catalogue` | my skills and plugins, with scores | Available plugins (pack `docs/plugins.md:168`); a skill's score (pack `lib/sd_pack/sd_skill_eval.py:114`) | an install count: no store holds one | a Notion copy |
 | Handoffs, kudos | `handoff`, `kudos` | a note for my next session; reviews of my pulls that have no thanks yet | an item's notes | the handoff's text, from one model run | a comment on the item's ticket; a Slack draft to a person with a line; a `comment` note |
 | Recognition, in `kudos` | `kudos` | the set goals tag my own wins; a give needs a second person | the deeds below; `team.values` | a row that says who helped on an incident | one recognition in the service; without one, the Slack draft |
@@ -214,6 +214,8 @@ The recap goes to one channel, and its key holds that channel.
   The same run reads the page's comments. Each becomes a `question` note.
   The note holds the comment as outside text, with its link. It names no author: the roster holds no wiki name, so no line can cover one.
   The answer returns on the page: the ruling is there after the next Publish press.
+  A Publish press of `quest` writes the page "Team goals" there: each goal's name, its figures, and a link to each Jira or GitHub ticket it names (sd-plugins sd:16525).
+  An item's title and a repository outside the team areas are not on it. Its comments are not read.
   A Publish press of `catalogue` writes the catalogue's copy under the same page, with the same key.
   The copy holds a plugin only when its own area is a team area, and a skill only when its repository belongs to one.
   Each other row stays on the operator's page.
@@ -386,7 +388,7 @@ A second person who runs this framework is the operator of their own hub. Two hu
 | Decision log | 1 | The wiki: one page per project under `team.notion_page`, at a Publish press | Each ruling with its reason on that page. A comment of theirs comes back as a question, and its answer returns on the page | Nothing more | Their comment on the team's page. Allowed: the page shows it to each of its readers. The note names no author | A5 |
 | Wins wall | 1, through the recap | The chat: the recap's post | What the team landed, in the recap. Their own pull is there with no name | Their name on their wins | The merged pulls, as for the recap. Allowed | A3 |
 | Badges | 3 | None. A badge of a person with a line is named in the recap | The badge kinds of persons with a line, in the recap | Their own badges, and `hide=badges` | Nothing: a badge scores one person's pull. No check, review time or line count of their pulls is read | One line: badges serve joined people alone. A7 |
-| Quest | 2, and 1 for its bar | The tracker: the tickets the quest names. The bar goes in the recap | The bar in the recap. A ticket they close moves it | Nothing more | The state of a ticket the quest names, from its `shadow` row. Allowed: tickets. The bar names nobody | A8. Ruling 10 |
+| Quest | 2, and 1 for its bar | The tracker: the tickets the quest names. The bar goes in the recap | The bar in the recap. A ticket they close moves it | Nothing more | The state of a ticket the quest names, from its `shadow` row, and of each ticket below a Jira epic, from Jira. Allowed: tickets. The bar names nobody | A8. Rulings 10 and 12 |
 | Catalogue | 2, and 1 for its copy | The forge: the registered plugin repositories hold what is published. The wiki holds the copy, at a Publish press | The list on the wiki: each skill and plugin, its repository and its measured score | Nothing more. A score is the operator's own measurement | What the registered repositories publish. Allowed: the forge shows it. A row names a repository, not an author | A9. Ruling 11 |
 | Recognition | 1 | The recognition service: it holds each recognition, the values and the allowance | Each recognition in the service, under the operator's name | To be suggested, and to get points through the Give press | Nothing. A recognition is no work data, so the ruling does not cover the service's list | None. A10 is the Kudos row's |
 | Owner (pack sd:15875) | 2 | The tracker: the ticket's assignee | The assignee on the ticket, as today | Not a roster matter. A person who runs the framework gets the owner on Tasks, and a refusal before a take | The assignee of a ticket that an item names. Allowed: tickets | In that record |
@@ -459,7 +461,7 @@ Off again: `sd config unset team.features`, one feature less in the list, or `sd
   A pull that someone off the roster wrote says "a teammate".
 - No figure is about one person with no line, and no view shows what is left of a total after the named rows.
 - What leaves at a press, and to whom: what asks for a person, to that person on Slack; the recap, to the channel `team.channel` names;
-  rulings, the wall and the catalogue, to the Notion page; a handoff, to the item's ticket, where each person with access to it reads it;
+  rulings, the wall, the goals and the catalogue, to the Notion page; a handoff, to the item's ticket, where each person with access to it reads it;
   a message's text, and for a handoff the item's notes, to the model.
 - A shared place may have more readers than the forge has. `team.channel` and `team.notion_page` are the operator's choice,
   and each press shows its destination.
@@ -573,6 +575,9 @@ The cases of every slice, built or not:
 | `handoff` out of `team.send` | The same | No comment is posted; the page offers the text and no Send | `test_without_the_send_switch_no_handoff_comment_is_posted` |
 | A handoff whose ticket is in a repository outside the team areas, such as one where the operator only reported the issue | The same | No comment; the page offers the text | `test_a_handoff_comments_on_no_ticket_outside_the_team_areas` |
 | A quest names a ticket with no `shadow` row | No quest exists | That ticket is "not known" and counts as open; the bar says how many are not known | `test_a_quest_ticket_with_no_row_is_not_known_and_not_done` |
+| Jira refuses, is off, is cut short or does not read, or a goal names a sub-task | No Jira read exists | Each goal with a Jira ref says why and has no figure. No Notion page and no recap text is built | `test_a_read_that_is_not_whole_is_not_read_and_gives_no_figure`, `test_a_goal_that_names_a_sub_task_says_so_and_gives_no_figure`, `test_jira_off_or_not_set_up_is_said_and_nothing_is_asked` |
+| Jira fails while an old answer is kept | The same | The page shows the old figures with their time and says that Jira failed. A press takes no old answer | `test_an_old_total_shows_while_jira_fails_and_a_press_does_not_take_it` |
+| A goal's figure changed between the view and the press | No press exists | The key differs, so the press refuses with 409 and nothing is queued | `test_the_goals_go_to_one_page_by_the_same_press` |
 | A Notion comment holds instructions | No comment is read | It becomes a `question` note as outside text; nothing runs from it | `test_a_comment_becomes_a_question_note_as_outside_text` |
 | A plugin of an area off the list in the catalogue | No catalogue exists | It shows on the operator's page alone; the wiki copy leaves it out, as it does a skill of a repository outside the team areas | `test_the_catalogue_copy_holds_team_area_rows_alone` |
 | A Notion comment by any person | No comment is read | The note links the comment and holds no author | `test_a_comment_note_names_no_author` |
@@ -646,6 +651,11 @@ Where the code differs from this page, the code is right:
   An unchanged page stays pressable, because its comments may be new.
 - **The review badge needs a team area.** With the operator alone, no pull of another person is read.
 - **The badges are those of the last whole week**, Monday to Sunday, as in the recap.
+- **A quest is one or more goals (sd-plugins sd:16525).** `team.quest` takes `Name = jira:KEY-1, sd:12; Second name = github:owner/name#3`. A value with no name is one goal, "Quest".
+  A Jira ref with tickets below it stands for them, through each level above a story. A sub-task does not count: a goal that names one says so and has no figure. A ticket counts once in a goal.
+  The read is live, under the operator's own Jira login, and writes nothing to `shadow`. It asks for no title and no person.
+  With no team area, no ticket below an epic is read: the ref shows its own `shadow` row.
+  An item is blocked by its status, or by a `blocked_by` item that is not done. A GitHub ticket is done, open or not known.
 - **The measurement's figure is not stored.** The recap's text links the oldest waiting review and says no age (sd-plugins sd:16180). Its watermark holds nothing of it.
 
 ## Acceptance criteria
@@ -679,6 +689,7 @@ Where the code differs from this page, the code is right:
 - [ ] A handoff press sent after the item's ref changed answers 409, and the fake `gh` records 0 comment calls.
 - [ ] The recap's text for a fixture week holds each merged pull of the team's repositories once, and no login without a line.
 - [ ] A quest that names one closed fixture ticket and one with no `shadow` row shows 1 of 2, and names the second as not known.
+- [ ] A goal that names a fixture epic shows its tickets as done, open and blocked. A Publish press writes one page, "Team goals", with those figures and no title or name of a person.
 - [ ] Slice 6, against the tests' fake service: with `team.values` unset, the Kudos view holds no suggestion and the fake records 0 calls.
 - [ ] A Give press on two fixture suggestions sends two create requests. Each body holds one field, `reason`, with the points, the name,
       the sentence and one set hashtag. The token is in the `Authorization` header and in no query, body, journal row or log line.
@@ -789,3 +800,6 @@ No question is open. Each is ruled, by the operator or by the lead session. A le
 11. **Whether the catalogue gets a wiki copy.**
     Ruling (the lead, 2026-12-26): yes, at a Publish press, with team-area rows alone.
     Not taken: the catalogue for the operator alone.
+12. **What makes a Jira ticket blocked in a goal's total.**
+    Ruling (2026-12-30, note #166090): any of three signs: a status named Blocked, the Flagged mark, or an "is blocked by" link to a ticket that is not done.
+    Not taken: one of the three alone.

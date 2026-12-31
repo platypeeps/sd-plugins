@@ -22,7 +22,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   const COLS = { catalogue: ['Name', 'Score', 'Installs'] };
   const NONE = { decisions: 'No ruling yet.', recap: 'Nothing merged.', catalogue: 'No registered repository holds a plugin.' };
   const SAID = { drafted: 'Draft saved in Slack', sent: 'Sent', posted: 'Posted on the ticket', published: 'Published' };
-  const PAGES = ['decisions', 'wall'], VIEWS = ['week', 'word', 'cheers'];
+  const PAGES = ['decisions', 'wall', 'quest'], VIEWS = ['week', 'word', 'cheers'];
   // SHEET is one message a view opened: { feature, id, doc }. NTH is the thanks shown.
   let DOC = null, VIEW = 'week', SHEET = null, NTH = 0, TICKED = new Map(), TYPED = {}, busy = false, reader = null, SENTENCES = {}, STALE = false, FAILED = false;
   let PICKED = -1, PICTURE = -1, PLAYING = false, SHOWN = '', MEETS = null, LATER = new Set();
@@ -61,7 +61,7 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   // One that may have gone already is never chosen by itself, in a view that shows one alone too.
   const ticked = e => open(e) && (TICKED.has(tick(e)) ? TICKED.get(tick(e)) : e.state === 'open' && !one(e));
   const person = e => e.id.split(':')[0];
-  const who = e => (feature() === 'wall' ? 'The page Team wall' : VIEW === 'decisions' ? `The page Decisions: ${e.id}` : e.id === 'channel' ? 'The team\'s channel' : e.id === 'ticket' ? `The ticket ${e.to.replace('github:', '')}` : `${person(e)}${e.tag ? `: ${e.value} (#${e.tag})${e.give ? `, ${e.points} points` : ''}` : ''}`);
+  const who = e => (feature() === 'wall' ? 'The page Team wall' : feature() === 'quest' ? 'The page Team goals' : VIEW === 'decisions' ? `The page Decisions: ${e.id}` : e.id === 'channel' ? 'The team\'s channel' : e.id === 'ticket' ? `The ticket ${e.to.replace('github:', '')}` : `${person(e)}${e.tag ? `: ${e.value} (#${e.tag})${e.give ? `, ${e.points} points` : ''}` : ''}`);
   // The id a press goes to, as the settings hold it: a wrong one is seen before the press.
   const goes = e => (e.give ? `, to ${e.give.name} in ${e.give.service}` : e.id === 'ticket' || PAGES.includes(feature()) ? '' : `, to the Slack ${/^[CG]/.test(e.to) ? 'channel' : 'member'} ${e.to}`);
   const chosen = mode => entries().filter(e => ticked(e) && !(mode === 'draft' && e.id === 'ticket')).map(e => e.id);
@@ -111,19 +111,22 @@ window.PAGE_VIEWS = [{ id: 'week', label: 'This week', key: 't', first: true }, 
   const small = count => html`<svg viewBox="0 0 1200 600" aria-hidden="true">${grid((r, c) => (at(r, c) < count ? html`<g transform="translate(${String(c * 100)} ${String(r * 100)})">${cloth(cell(r, c))}</g>` : ''))}</svg>`;
   const link = (url, text) => (url.startsWith('https://') ? html`<a class="ext" href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>` : url ? html`<a href="${url}">${text}</a>` : html`${text}`);
 
-  function quest(q) {
-    if (!q) return '';
-    if (!q.parts || !q.parts.length) return { band: '', said: html`<p class="quiet-text">${q.parts ? 'No part of the quest is in a team area.' : q.reason}</p>` };
-    const of = state => q.parts.filter(p => p.state === state), done = of('done').length, unknown = of('unknown').length, next = of('open')[0];
-    return { band: html`<div class="binding" role="img" aria-label="Quest, ${String(done)} of ${String(q.parts.length)} parts done${unknown ? `, ${unknown} not known` : ''}">${['done', 'unknown', 'open'].map(state => of(state).map(() => html`<span class="${state}"></span>`))}</div>`,
-      said: html`<p>${done === q.parts.length ? 'Quest done: every part of the band is in.' : html`The band is our quest.${next ? html` Next: ${link(next.url, next.what)}.` : ''}${unknown ? ` Not known: ${of('unknown').map(p => p.what).join(', ')}.` : ''}`}</p>` };
+  // One goal: its band, one piece for each ticket, and its line. Past 40 tickets a piece stands for several, and no state goes missing.
+  function goal(g) {
+    const total = Object.values(g.totals).reduce((sum, n) => sum + n, 0), per = Math.max(1, Math.ceil(total / 40));
+    const next = g.parts.find(p => p.state === 'open'), unknown = g.parts.filter(p => p.state === 'unknown').map(p => p.what);
+    if (!total) return html`<p class="goal"><b>${g.name}</b>: ${g.reason || 'No part of it is in a team area.'}</p>`;
+    return html`<div class="binding" role="img" aria-label="${g.name}, ${g.bar}">${['done', 'blocked', 'unknown', 'open'].map(state => Array.from({ length: Math.ceil(g.totals[state] / per) }, () => html`<span class="${state}"></span>`))}</div>
+      <p class="goal"><b>${g.name}</b>: ${g.bar}.${next ? html` Next: ${link(next.url, next.what)}.` : ''}${unknown.length ? ` Not known: ${unknown.join(', ')}.` : ''}</p>`;
   }
+  const quest = q => (!q ? '' : q.goals ? { band: html`${q.goals.map(goal)}`, said: '' } : { band: '', said: html`<p class="quiet-text">${q.reason}</p>` });
 
-  const publish = () => (DOC.publish ? html`<button type="button" class="btn bare" data-sheet="wall" data-of="wall"${busy ? html` disabled` : ''}>Publish the team wall to Notion</button>` : '');
+  const page = (name, words) => html`<button type="button" class="btn bare" data-sheet="${name}" data-of="${name}"${busy ? html` disabled` : ''}>Publish the team ${words} to Notion</button>`;
+  const publish = () => html`${DOC.publish ? page('wall', 'wall') : ''}${DOC.quest && DOC.quest.publish ? page('quest', 'goals') : ''}`;
   function week() {
     if (!DOC) return html`<section aria-busy="true" aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">Reading the week…</h2></div><div class="quilt">${grid(() => GAP)}</div></section>`;
     const q = quest(DOC.quest) || { band: '', said: '' }, patches = DOC.patches, last = patches ? Math.max(0, Math.ceil(patches.length / ALL) - 1) : 0;
-    if (!patches) return html`<section aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">${DOC.quest ? 'Our quest' : 'No quilt here yet'}</h2></div>${q.band}<div class="under">${q.said ? html`${q.said}${DOC.quest.parts && unread() ? html`<p class="quiet-text">${unread()}</p>` : ''}` : html`<p class="quiet-text">To sew this week's changes into a quilt, add wins to team.features in the plugin's Settings.${DOC.state === 'unset' ? ` ${DOC.reason}` : ''}</p>`}${publish()}</div></section>`;
+    if (!patches) return html`<section aria-labelledby="page-h"><div class="view-head"><h2 id="page-h">${DOC.quest ? 'Our quest' : 'No quilt here yet'}</h2></div>${q.band}<div class="under">${DOC.quest ? html`${q.said}${DOC.quest.goals && unread() ? html`<p class="quiet-text">${unread()}</p>` : ''}` : html`<p class="quiet-text">To sew this week's changes into a quilt, add wins to team.features in the plugin's Settings.${DOC.state === 'unset' ? ` ${DOC.reason}` : ''}</p>`}${publish()}</div></section>`;
     const now = PICTURE < 0 || PICTURE > last ? last : PICTURE, from = now * ALL, here = patches.slice(from, from + ALL), full = here.length === ALL;
     const gone = aside(), x = here[PICKED], stop = x ? PICKED : here.length - 1;
     const patch = (r, c) => { const n = at(r, c), p = here[n]; if (!p) return GAP;

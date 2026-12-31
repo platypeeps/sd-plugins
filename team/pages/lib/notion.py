@@ -48,15 +48,17 @@ def checkout() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
-def _slot(ident: str, feature: str) -> str:
-    return "team-wall" if feature == "wall" else f"team-decisions-{ident}"
+def _page(ident: str, feature: str) -> tuple[str, str, str]:
+    """A page's queue slot, its title and its source."""
+    return {"wall": ("team-wall", "Team wall", "team:wall"), "quest": ("team-goals", "Team goals", "team:goals")}.get(
+        feature, (f"team-decisions-{ident}", f"Decisions: {ident}", f"team:decisions/{ident}"))
 
 
 def _known(ident: str, feature: str) -> str:
     """The page's address from the kit's receipt, "" before the first drain wrote one."""
     from sd_dashboard import publishing
 
-    path = publishing.kit().receipts() / f"{publishing.repo_key(checkout())}.{_slot(ident, feature)}.notion.json"
+    path = publishing.kit().receipts() / f"{publishing.repo_key(checkout())}.{_page(ident, feature)[0]}.notion.json"
     try:
         url = json.loads(path.read_text(encoding="utf-8")).get("url") or ""
     except FileNotFoundError:
@@ -123,11 +125,10 @@ def publish(connection, feature: str, ident: str, to: str, text: str) -> tuple[s
     """`(done, address)`, or `(not|unknown, why)`, of one page written under the page `to`."""
     from sd_dashboard import publish_drain, publishing
 
-    here, out = checkout(), _slot(ident, feature)
+    here, (out, title, source) = checkout(), _page(ident, feature)
     channels, unread = publishing.read_channels(connection, here)
     if unread:
         return "not", unread
-    title, source = ("Team wall", "team:wall") if feature == "wall" else (f"Decisions: {ident}", f"team:decisions/{ident}")
     try:
         said = publishing.kit().enqueue(here, [{"out": out, "title": title, "content": text, "source": source,
                                                 "notion": {"space": to, "team": True}}], channels)

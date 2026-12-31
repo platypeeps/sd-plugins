@@ -268,12 +268,22 @@ from `sd_dashboard`.
   own work. No view shows an age, a count or a rank of a person.
   - This week (`wins`, `quest`): a quilt with one patch for each change
     that landed since Monday, 72 to a picture. Pick a patch to see the
-    change. A star stays in your browser. The band is the quest, one
-    goal: `team.quest` names its items and tickets, as `sd:12`,
-    `github:owner/name#3` or `jira:KEY-4`. A ticket this machine has no
-    row for shows as not known. `wall` adds the button that publishes
-    the team wall to Notion, with no age and no name of who a change
-    waits on.
+    change. A star stays in your browser. Each band is one goal
+    of `team.quest`, with its done, open and blocked tickets
+    (sd:16525). A goal names its items and tickets, as `sd:12`,
+    `github:owner/name#3` or `jira:KEY-4`; several goals each take a
+    name: `Checkout = jira:KEY-4, sd:12; Search = jira:KEY-9`. A
+    GitHub ticket this machine has no row for shows as not known.
+    `wall` adds the button that publishes the team wall to Notion, with
+    no age and no name of who a change waits on.
+    - With `team.areas` set, a Jira epic stands for its tickets, read
+      under your own Jira login: `JIRA_BASE_URL`, `JIRA_EMAIL` and
+      `JIRA_API_TOKEN`. Sub-tasks do not count, and a goal that names
+      one says so, with no figure.
+    - A ticket is blocked with the status Blocked, the Flagged mark, or
+      an "is blocked by" link to a ticket that is not done. It is not
+      also open. A closed ticket is done, a cancelled one too.
+    - A goal Jira gave no whole answer for says so, with no figure.
   - Worth a word (`digest`, `load`, `wall`): three cards at most, only
     where your open work meets another person's: a review or an answer
     waits, or two open changes name one ticket or change one repository.
@@ -329,8 +339,8 @@ from `sd_dashboard`.
     `tests/fixtures/skill_evals/`. It asks no model, so a skill with no
     recorded answers is "not measured" or "not scored". No store holds
     an install count, so that column says "not known".
-  - Publish writes the log as one Notion page per project, and the wall
-    as one more, under `team.notion_page`: a page's id or address. Each
+  - Publish writes the log as one Notion page per project, the wall as
+    one more, and the goals as one more, under `team.notion_page`: a page's id or address. Each
     person who can open that page reads them. It needs the `research/`
     plugin, whose queue and drain write the page. A publish of a project
     first reads the comments on its page. Each becomes one question on
@@ -342,7 +352,7 @@ from `sd_dashboard`.
     Decide, a thanks on Cheers. No command and no job drafts or sends.
   - For one contributor, `sd config set team.features
     wins,recap,badges,quest` is the whole setup. The recap also holds
-    the badges and the quest's bar when those two are on.
+    the badges and one line for each goal when those two are on.
 
 - `demo/`: the Demo page, `/demo` (sd:15419): one page and one config
   key, to try Settings > Plugins' Install, Update and Remove on

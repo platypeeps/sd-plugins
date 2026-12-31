@@ -19,7 +19,7 @@ from sd_db import upsert_repo
 from sd_db.testing import patience
 
 #: The features with a document of their own: the others feed a view (tests/test_team_views.py).
-VIEWS = ("digest", "recap", "handoff", "kudos", "decisions", "wall", "catalogue")
+VIEWS = ("digest", "recap", "handoff", "kudos", "decisions", "wall", "quest", "catalogue")
 
 
 class TheGate(TeamCase):

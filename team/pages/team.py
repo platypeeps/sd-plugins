@@ -27,8 +27,8 @@ def _document(read):
         found = views.VIEWS[name](read.connection) if name in views.VIEWS else messages.build(read.connection, name, int(given) if given else None)
     said = forge_read.said(answers if found["state"] != "down" else [])
     if said["unread"]:
-        at = datetime.fromisoformat(said["read"]).astimezone().strftime("%Y-%m-%d %H:%M %Z")
-        found.update(state="partial", reason=f"{found['reason']} The forge was not read again: {said['unread']}. This is its answer of {at}.".strip())
+        at = datetime.fromisoformat(said["at"]).astimezone().strftime("%Y-%m-%d %H:%M %Z")
+        found.update(state="partial", reason=f"{found['reason']} {said['who']} was not read again: {said['unread']}. This is its answer of {at}.".strip())
     return {**found, "running": press.status()["state"] == "running", "read": said["read"] or read.now, "refreshing": said["refreshing"]}
 
 
@@ -64,7 +64,7 @@ def _what(match, payload) -> str:
 RUN = Settle(lambda answer, record: {"run": answer["run"]} if isinstance(answer.get("run"), str) else None, _look)
 
 PAGE = Page(section="Team", routes=("/team",), html="team.html", item="sd:15871",
-            api=(Api(pattern=r"/api/team/(?:week|word|cheers|digest|recap|kudos|handoff|decisions|wall|catalogue)", example="/api/team/week", read=_document, query=True),
+            api=(Api(pattern=r"/api/team/(?:week|word|cheers|digest|recap|kudos|handoff|decisions|wall|quest|catalogue)", example="/api/team/week", read=_document, query=True),
                  Api("/api/team/run", _status), Api("/api/team/press", write=_press),
                  Api("/api/team/preview", write=_preview)),
             commands=(Command(r"/api/team/press", "Team messages", _what, run=RUN),),

@@ -202,8 +202,9 @@ def _recap(connection, now, people, slugs, alone) -> dict:
             try:
                 said = engage.recap(connection, now, people)
             except forge_read.Unread as problem:
-                # What merged stands without the badges. No text is built from a part.
-                unread = {"state": "partial", "reason": f"The badges were not read: {problem}. So the message is not built."}
+                # What merged stands without them. No text is built from a part.
+                missing = "goals" if isinstance(problem, engage.GoalsUnread) else "badges"
+                unread = {"state": "partial", "reason": f"The {missing} were not read: {problem}. So the message is not built."}
         pulls, by, found = reading.result()
     rows = [{"what": name(pull), "url": pull["url"], "since": day(pull["mergedAt"]), "why": f"by {by.get(pull['url'], 'a teammate')}"} for pull in pulls]
     waits = min((pull for key, each in found.items() if key.startswith("waits ") for pull in each),
@@ -217,7 +218,7 @@ def _recap(connection, now, people, slugs, alone) -> dict:
         head = "\n".join([head, *said])
         entries = [_entry(connection, "channel", f"team:recap:channel:{period}", to,
                           capped(head, [f"- {row['what']} {row['why']}\n  {row['url']}" for row in rows]) if (rows or waits) and not unread else "",
-                          "the badges were not read" if unread else "nothing merged and no review waits" if not (rows or waits) else "" if to else "team.channel is not set")]
+                          f"the {missing} were not read" if unread else "nothing merged and no review waits" if not (rows or waits) else "" if to else "team.channel is not set")]
     return {"period": period, "rows": rows, "entries": entries, **unread}
 
 
@@ -329,7 +330,7 @@ def destination(connection, feature: str, ident: str, item: int | None) -> str:
     if feature in optin.PUBLISHES:
         from . import rulings
 
-        ours = optin.on(connection, feature) and not _whose(connection, feature)[2] and (feature == "wall" or ident in rulings.log(connection, False))
+        ours = optin.on(connection, feature) and not _whose(connection, feature)[2] and (feature != "decisions" or ident in rulings.log(connection, False))
         return optin.page(connection) if ours else ""
     if ident == "channel":
         return optin.channel(connection) if feature == "recap" and optin.on(connection, feature) and not _whose(connection, feature)[2] else ""

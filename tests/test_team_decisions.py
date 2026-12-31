@@ -267,6 +267,40 @@ class ThePublish(DecisionCase):
         self.assertIn("not published", wall("Third", "left in the queue"))
         self.assertEqual(wall("First"), "wall: published")
 
+    def test_the_goals_go_to_one_page_by_the_same_press(self):
+        """sd:16525."""
+        self.set("team.notion_page", PAGE)
+        item, private, twin = (create_item(self.connection, kind="task", title=title, repo=repo) for title, repo in (("An own item", "/repos/team/app"), ("Private", "/repos/own/site"), ("APP-1", "/repos/team/app")))
+        self.jira.add("APP-1", level=1)
+        self.jira.add("APP-2", "Blocked", parent="APP-1")
+        self.jira.add("APP-3", "Shipped", "Done", parent="APP-1")
+        self.set("team.quest", f"Checkout = jira:APP-1, sd:{item}; Tools = github:example/app#4, github:example/site#5; Home = sd:{private}")
+        shown = self.view("quest")
+        [entry] = shown["entries"]
+        self.assertEqual((entry["id"], entry["to"], entry["state"]), ("quest", PAGE, "open"))
+        self.assertIn("## Checkout\n1 of 3 done, 1 open, 1 blocked.\n- APP-1 https://jira.example.test/browse/APP-1\n", entry["text"])
+        self.assertIn("## Tools\n0 of 2 done, 0 open, 0 blocked, 2 not known.\n- example/app#4", entry["text"])
+        for private in ("example/site", "An own item", "Home", "/items/", "Title of", "Eve"):
+            self.assertNotIn(private, entry["text"])
+        self.set("team.quest", f"Checkout = jira:APP-1, sd:{twin}, sd:{item}")
+        self.assertNotIn("/items/", self.view("quest")["entries"][0]["text"])  # an item with a ticket's key as its title
+        self.set("team.quest", "Checkout = jira:APP-1")
+        shown = self.view("quest")
+        # A total that changed since the page showed it is not published.
+        self.jira.add("APP-2", "Shipped", "Done", parent="APP-1")
+        forge_read._KEPT.clear()
+        self.assertEqual(self.push(shown, ["quest"], "publish")[0], 409)
+        self.assertEqual((self.drain.started, self.marks()), ([], {}))
+        self.assertEqual(self.push(self.view("quest"), ["quest"], "publish")[1]["lines"], ["quest: published"])
+        self.assertEqual((self.drain.started, self.claude.runs, self.marks()), (["team-goals"], [], {"team:quest:quest": "published"}))
+        self.assertEqual(self.view("quest")["entries"][0]["state"], "published")
+        # Jira that fails at the press leaves no part of a page.
+        forge_read._KEPT.clear()
+        self.jira.broken = lambda path, body: (None, "Jira returned 502 Bad Gateway")
+        found = self.view("quest")
+        self.assertEqual((found["state"], found["entries"]), ("partial", []))
+        self.assertIn("not read", found["reason"])
+
     def test_the_wall_of_the_operator_alone_has_no_copy(self):
         self.set("team.areas", None)
         self.assertEqual(self.view("wall")["entries"], [])

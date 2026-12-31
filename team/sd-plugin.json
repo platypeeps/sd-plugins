@@ -36,12 +36,12 @@
       "pattern": "[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
     },
     "notion_page": {
-      "description": "The Notion page, by id or address, that Publish writes the decision log and the wall's copy under. Everyone who can open it reads them. Unset, the page offers no Publish",
+      "description": "The Notion page, by id or address, that Publish writes the decision log, the wall's copy and the team goals under. Everyone who can open it reads them. Unset, the page offers no Publish",
       "pattern": "(?:https://\\S*[/-])?([0-9a-fA-F]{8}-?(?:[0-9a-fA-F]{4}-?){3}[0-9a-fA-F]{12})(?:[?#]\\S*)?"
     },
     "quest": {
-      "description": "The goal of the quest, comma-separated: work items and tickets, as sd:12, github:owner/name#3 or jira:KEY-4",
-      "pattern": "(?:(?:sd:)?[1-9][0-9]{0,11}|github:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]{0,9}|jira:[A-Z][A-Z0-9_]+-[1-9][0-9]{0,9})(?: *, *(?:(?:sd:)?[1-9][0-9]{0,11}|github:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]{0,9}|jira:[A-Z][A-Z0-9_]+-[1-9][0-9]{0,9}))*"
+      "description": "The goals of the quest: work items and tickets, comma-separated, as sd:12, github:owner/name#3 or jira:KEY-4. Several goals, each with a name: Name = jira:KEY-4, sd:12; Second name = sd:13. A Jira epic stands for its tickets, read under your own Jira login once team.areas is set",
+      "pattern": "(?:[^=;,\\s][^=;,\\r\\n]{0,59}= *)?(?:(?:sd:)?[1-9][0-9]{0,11}|github:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]{0,9}|jira:[A-Z][A-Z0-9_]+-[1-9][0-9]{0,9})(?: *, *(?:(?:sd:)?[1-9][0-9]{0,11}|github:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]{0,9}|jira:[A-Z][A-Z0-9_]+-[1-9][0-9]{0,9}))*(?: *; *(?:[^=;,\\s][^=;,\\r\\n]{0,59}= *)?(?:(?:sd:)?[1-9][0-9]{0,11}|github:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]{0,9}|jira:[A-Z][A-Z0-9_]+-[1-9][0-9]{0,9})(?: *, *(?:(?:sd:)?[1-9][0-9]{0,11}|github:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]{0,9}|jira:[A-Z][A-Z0-9_]+-[1-9][0-9]{0,9}))*)*"
     }
   }
 }
