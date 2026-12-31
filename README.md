@@ -278,7 +278,8 @@ from `sd_dashboard`.
     no age and no name of who a change waits on.
     - With `team.areas` set, a Jira epic stands for its tickets, read
       under your own Jira login: `JIRA_BASE_URL`, `JIRA_EMAIL` and
-      `JIRA_API_TOKEN`. Sub-tasks do not count.
+      `JIRA_API_TOKEN`. Sub-tasks do not count, and a goal that names
+      one says so, with no figure.
     - A ticket is blocked with the status Blocked, the Flagged mark, or
       an "is blocked by" link to a ticket that is not done. It is not
       also open. A closed ticket is done, a cancelled one too.

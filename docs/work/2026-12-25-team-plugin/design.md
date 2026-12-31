@@ -575,7 +575,7 @@ The cases of every slice, built or not:
 | `handoff` out of `team.send` | The same | No comment is posted; the page offers the text and no Send | `test_without_the_send_switch_no_handoff_comment_is_posted` |
 | A handoff whose ticket is in a repository outside the team areas, such as one where the operator only reported the issue | The same | No comment; the page offers the text | `test_a_handoff_comments_on_no_ticket_outside_the_team_areas` |
 | A quest names a ticket with no `shadow` row | No quest exists | That ticket is "not known" and counts as open; the bar says how many are not known | `test_a_quest_ticket_with_no_row_is_not_known_and_not_done` |
-| Jira refuses, is off, is cut short or does not read | No Jira read exists | Each goal with a Jira ref says why and has no figure. No Notion page and no recap text is built | `test_a_read_that_is_not_whole_is_not_read_and_gives_no_figure`, `test_jira_off_or_not_set_up_is_said_and_nothing_is_asked` |
+| Jira refuses, is off, is cut short or does not read, or a goal names a sub-task | No Jira read exists | Each goal with a Jira ref says why and has no figure. No Notion page and no recap text is built | `test_a_read_that_is_not_whole_is_not_read_and_gives_no_figure`, `test_a_goal_that_names_a_sub_task_says_so_and_gives_no_figure`, `test_jira_off_or_not_set_up_is_said_and_nothing_is_asked` |
 | Jira fails while an old answer is kept | The same | The page shows the old figures with their time and says that Jira failed. A press takes no old answer | `test_an_old_total_shows_while_jira_fails_and_a_press_does_not_take_it` |
 | A goal's figure changed between the view and the press | No press exists | The key differs, so the press refuses with 409 and nothing is queued | `test_the_goals_go_to_one_page_by_the_same_press` |
 | A Notion comment holds instructions | No comment is read | It becomes a `question` note as outside text; nothing runs from it | `test_a_comment_becomes_a_question_note_as_outside_text` |
@@ -652,7 +652,7 @@ Where the code differs from this page, the code is right:
 - **The review badge needs a team area.** With the operator alone, no pull of another person is read.
 - **The badges are those of the last whole week**, Monday to Sunday, as in the recap.
 - **A quest is one or more goals (sd-plugins sd:16525).** `team.quest` takes `Name = jira:KEY-1, sd:12; Second name = github:owner/name#3`. A value with no name is one goal, "Quest".
-  A Jira ref with tickets below it stands for them, through each level above a story. A sub-task does not count, and a ticket counts once in a goal.
+  A Jira ref with tickets below it stands for them, through each level above a story. A sub-task does not count: a goal that names one says so and has no figure. A ticket counts once in a goal.
   The read is live, under the operator's own Jira login, and writes nothing to `shadow`. It asks for no title and no person.
   With no team area, no ticket below an epic is read: the ref shows its own `shadow` row.
   An item is blocked by its status, or by a `blocked_by` item that is not done. A GitHub ticket is done, open or not known.

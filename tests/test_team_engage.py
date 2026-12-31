@@ -288,6 +288,16 @@ class TheGoals(EngageCase):
         self.assertEqual(self.goals(), {"One": "1 of 2 done, 1 open, 0 blocked", "Größe": "1 of 3 done, 2 open, 0 blocked", "Task": "0 of 1 done, 1 open, 0 blocked"})
         self.assertEqual(self.quest()["goals"][0]["parts"], [{"what": "APP-1", "url": "https://jira.example.test/browse/APP-1", "state": "open"}])
 
+    def test_a_goal_that_names_a_sub_task_says_so_and_gives_no_figure(self):
+        self.jira.add("APP-2", parent="APP-1")
+        self.jira.add("APP-3", "Shipped", "Done", level=-1, parent="APP-2")
+        for value in ("jira:APP-3", "jira:APP-1, jira:APP-3"):
+            with self.subTest(value=value):
+                self.set("team.quest", value)
+                found = self.quest()
+                self.assertEqual((found["goals"][0]["bar"], found["goals"][0]["totals"], self.view("quest")["entries"]), ("", {}, []))
+                self.assertIn("APP-3 is a sub-task", found["goals"][0]["reason"])
+
     def test_each_of_the_three_signs_blocks_a_ticket_that_is_not_done(self):
         """Ruling #166090."""
         link, flag = self.jira.link, [{"value": "Impediment"}]
@@ -327,8 +337,11 @@ class TheGoals(EngageCase):
         self.set("team.quest", "Epic = jira:APP-1; Mine = sd:99999")
         search, ticket = "/rest/api/3/search/jql", self.jira.held["APP-2"]
 
+        def below(issues):
+            return lambda path, body: ({"issues": issues, "isLast": True}, "") if body and body["jql"].startswith("parent") else None
+
         def with_(**over):
-            return lambda path, body: ({"issues": [{**ticket, "fields": {**ticket["fields"], **over}}], "isLast": True}, "") if body and body["jql"].startswith("parent") else None
+            return below([{**ticket, "fields": {**ticket["fields"], **over}}])
 
         def on(at, *answer):
             return lambda path, body: answer if path == at else None
@@ -340,7 +353,10 @@ class TheGoals(EngageCase):
                 ("a null", on(search, {"issues": [None], "isLast": True}, ""), "does not read"), ("no status", with_(status=None), "does not read"),
                 ("no category", with_(status={"name": "x", "statusCategory": {}}), "does not read"), ("no level", with_(issuetype={}), "does not read"),
                 ("another parent", with_(parent={"key": "APP-9"}), "does not read"), ("a level above", with_(issuetype={"hierarchyLevel": 1}), "does not read"),
-                ("links of a kind", with_(issuelinks=[{"type": None, "inwardIssue": {}}]), "does not read")):
+                ("links of a kind", with_(issuelinks=[{"type": None, "inwardIssue": {}}]), "does not read"),
+                ("tickets in no list", below({}), "does not read"), ("fields in no list", on("/rest/api/3/field", {}, ""), "does not read"),
+                ("links in no list", with_(issuelinks={}), "does not read"), ("a link to no ticket", with_(issuelinks=[{}]), "does not read"),
+                ("a flag in no list", with_(**{self.jira.FLAG: {}}), "does not read")):
             with self.subTest(name=name):
                 forge_read._KEPT.clear()
                 self.jira.broken = broken

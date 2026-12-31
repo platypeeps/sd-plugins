@@ -1,8 +1,9 @@
 """The tickets of a goal's Jira refs (sd:16525), read under the operator's own Jira login and kept in memory alone.
 
 A ref that stands above a story, as an epic does, stands for the tickets below it, level by level; one with nothing below
-counts as itself, and no sub-task is read. Of a ticket the read asks its state, its level, its parent and its links: no title
-and no person. An answer that failed, was cut short or does not read raises `Unread`: a goal has no figure then, never 0."""
+counts as itself. No sub-task counts, so a goal that names one has no figure. Of a ticket the read
+asks its state, its level, its parent and its links: no title and no person. An answer that failed, was cut short or does
+not read raises `Unread`: a goal has no figure then, never 0."""
 
 from __future__ import annotations
 
@@ -44,11 +45,18 @@ def _ask(config: dict, path: str, body: dict | None = None):
     return answer
 
 
+def _rows(value) -> list:
+    """An empty value of another type reads as no rows, so only a list is one."""
+    if not isinstance(value, list):
+        raise TypeError("no list")
+    return value
+
+
 def _flags(config: dict) -> list[str]:
     """The ids of the site's Flagged field: a custom field, so each site has its own."""
     # shortcut: found by its English name, ask for the field's type when a site has renamed it.
     try:
-        return [each["id"] for each in _ask(config, "/rest/api/3/field") if each["name"] == "Flagged"]
+        return [each["id"] for each in _rows(_ask(config, "/rest/api/3/field")) if each["name"] == "Flagged"]
     except SHAPE:
         raise Unread("Jira's list of fields does not read") from None
 
@@ -66,7 +74,14 @@ def _state(fields: dict, flags: list[str]) -> str:
     mark, or an "is blocked by" link to a ticket that is not done."""
     if _done(fields):
         return "done"
-    waits = [link for link in fields.get("issuelinks") or () for side in ("inward", "outward")
+    # Jira leaves out a field that is off on the site, and gives null for one with no value.
+    for name in ("issuelinks", *flags):
+        if fields.get(name) is not None:
+            _rows(fields[name])
+    links = fields.get("issuelinks") or ()
+    if any(link.get("inwardIssue") is None and link.get("outwardIssue") is None for link in links):
+        raise TypeError("a link to no ticket")
+    waits = [link for link in links for side in ("inward", "outward")
              if link.get(f"{side}Issue") is not None and link["type"][side].strip().lower() == "is blocked by" and not _done(link[f"{side}Issue"]["fields"])]
     return "blocked" if waits or fields["status"]["name"].strip().lower() == "blocked" or any(fields.get(flag) for flag in flags) else "open"
 
@@ -77,7 +92,7 @@ def _search(config: dict, field: str, keys, flags: list[str]) -> dict[str, dict]
     for _ in range(PAGES):
         answer = _ask(config, "/rest/api/3/search/jql", {"jql": f"{field} in ({quoted})", "maxResults": PAGE, "fields": [*FIELDS, *flags], **after})
         try:
-            for each in answer["issues"]:
+            for each in _rows(answer["issues"]):
                 fields = each["fields"]
                 level, parent = fields["issuetype"]["hierarchyLevel"], (fields.get("parent") or {}).get("key")
                 # A key goes into the next search, so it is one.
@@ -111,6 +126,8 @@ def tickets(keys: list[str]) -> dict[str, tuple[str, dict[str, str]]]:
         held = asked = _search(config, "key", keys, flags)
         if gone := [key for key in keys if key not in held]:
             raise Unread(f"Jira shows you no ticket {gone[0]}")
+        if small := [key for key in keys if held[key]["level"] < 0]:
+            raise Unread(f"{small[0]} is a sub-task, and none counts in a goal: name the ticket above it")
         below: dict[str, list[str]] = {}
         while above := [key for key, ticket in asked.items() if ticket["level"] > 0]:
             new = _search(config, "parent", above, flags)
