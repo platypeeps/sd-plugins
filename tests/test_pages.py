@@ -131,8 +131,10 @@ class ThePlugins(unittest.TestCase):
                 self.assertTrue(page.area is None or page.area.icon, "an area page shows an icon in the rail")
         keys = [page.area.key for page in pages if page.area and page.area.key]
         self.assertEqual(len(keys), len(set(keys)), "two pages share a `g` shortcut")
-        # A sub-entry's parent, or the entry a page sits after, is a section some page registers, the core's or a plugin's.
+        # A sub-entry's parent, or the entry a page sits after, is a section some page registers, the core's or a plugin's,
+        # the pack's built-in ones included (pack sd:16361).
         sections = {page.section for page in (*core_without_ours(), *pages)}
+        sections |= {json.loads(path.read_text(encoding="utf-8"))["name"] for path in (PACK / "plugins").glob("*/sd-plugin.json")}
         for route, page in ours.items():
             for name in filter(None, (page.area.under, page.area.after) if page.area else ()):
                 with self.subTest(route=route, parent=name):
