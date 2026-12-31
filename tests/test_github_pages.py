@@ -30,9 +30,11 @@ from test_workflow_actions import BrowserSession  # type: ignore[import-not-foun
 
 PAGES = ROOT / "github" / "pages"
 CORE = PACK / "dashboard" / "sd_dashboard" / "v2"
+#: Machines is the pack's built-in plugin (pack sd:16361).
+MACHINES = PACK / "plugins" / "machines" / "pages" / "machines.html"
 #: Each sub-page: its route, the plugin's document, the core document it came from, its one panel, the core script.
-SUBS = {"Checkouts": ("/github/checkouts", "checkouts.html", "machines.html", "view-checkouts", "health.js"),
-        "Repos": ("/github/repos", "repos.html", "machines.html", "view-repos", "management.js")}
+SUBS = {"Checkouts": ("/github/checkouts", "checkouts.html", MACHINES, "view-checkouts", "health.js"),
+        "Repos": ("/github/repos", "repos.html", MACHINES, "view-repos", "management.js")}
 #: The entry each is listed under in the rail: this machine's worktrees and branches are about the machine (operator
 #: 2026-12-26), whichever plugin feeds them.
 UNDER = {"Checkouts": "Machines", "Repos": "GitHub"}
@@ -118,14 +120,14 @@ class TheGitHubPages(unittest.TestCase):
         for section, (_, html, core, panel, _script) in SUBS.items():
             with self.subTest(page=section):
                 self.assertEqual(sorted(ids(PAGES / html).panels), [panel], "one view, so the rail lists no views")
-                self.assertNotIn(panel, ids(CORE / core).panels, f"{core} still draws {panel}: the view has two homes")
+                self.assertNotIn(panel, ids(core).panels, f"{core.name} still draws {panel}: the view has two homes")
 
     def test_each_sub_page_keeps_the_frame_the_core_script_draws_into(self):
         """The core script writes the subhead, the annunciator, the toolbar and the details pane by id. A frame id
         the core page has and the plugin's copy lacks is a script error on the plugin's page alone."""
         for section, (_, html, core, _panel, script) in SUBS.items():
             with self.subTest(page=section):
-                read = {name for name in ids(CORE / core).frame if f"'{name}'" in static(script)}
+                read = {name for name in ids(core).frame if f"'{name}'" in static(script)}
                 #: health.js takes #annunciator where a page has no second strip.
                 self.assertLessEqual(read - {"annunciator-health"}, ids(PAGES / html).frame)
                 self.assertIn("annunciator", read)
@@ -134,7 +136,7 @@ class TheGitHubPages(unittest.TestCase):
         """The page script sets `PAGE_VIEWS` before shell.js reads it, as on the core page."""
         for section, (_, html, core, _panel, script) in SUBS.items():
             with self.subTest(page=section):
-                mine, theirs = scripts(PAGES / html), scripts(CORE / core)
+                mine, theirs = scripts(PAGES / html), scripts(core)
                 self.assertIn(script, mine)
                 self.assertLess(mine.index(script), mine.index("shell.js"))
                 self.assertEqual(mine, [name for name in theirs if name not in OTHERS[section]], "the core page's scripts and order, less the other views'")
