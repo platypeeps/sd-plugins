@@ -119,6 +119,11 @@ from `sd_dashboard`.
   working hours (Monday to Friday, 09:00 to 17:00 in the machine's
   zone), so it opens no alert before then. The view says how long it
   has lasted.
+  A hub that runs another `sd_db` build, as after a pack merge, is a
+  note and exit 0: nothing was written, and the next run reads again.
+  A read that failed before it still decides the exit.
+  If it lasts, the view says after 30 minutes that the collector has
+  not run.
 
   Readiness lists what each registered repository under `mezmo.owners`
   requires before a merge to its default branch: an approval, checks and

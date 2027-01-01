@@ -15,6 +15,7 @@ A pull request is the operator's as the core's Pull requests page has it (`today
 | one answer is no build state, or takes too long | that row keeps its result and its time, with the reason | the next run |
 | the run is out of time | a row not reached keeps its result, with the reason | the next run, which reads it first |
 | the run is stopped, or its write fails | as they were: nothing is written in part | the next run |
+| the hub runs another `sd_db` build | as they were: a note, and exit 0 unless a read failed, which exits as it does without this | the next run, once this machine follows the hub |
 | no run at all for `OLD` | a passed build no longer reads as passed, and the page says why | the job |
 """
 
@@ -34,6 +35,7 @@ from sd_dashboard.active_sessions import elapsed
 from sd_db import writes
 from sd_db.database import transaction
 from sd_db.plugin_state import drop_plugin_rows, plugin_rows
+from sd_db.remote import BuildMismatch
 
 #: Each key ends in `:`, as `drop_plugin_rows` takes the start of a key: `…#1` alone would take `…#12` too.
 ROWS, RUN = "jenkins:", "jenkins-run"
@@ -106,6 +108,11 @@ def _held(connection) -> dict[str, dict]:
     return {row["key"][start:-1]: {**BLANK, **json.loads(row["body"])} for row in plugin_rows(connection, "mezmo", ROWS)}
 
 
+def _last(connection) -> dict:
+    ran = plugin_rows(connection, "mezmo", RUN)
+    return json.loads(ran[-1]["body"]) if ran else {"reason": ""}
+
+
 def _worked(since: datetime, until: datetime) -> timedelta:
     """The part of that time from Monday to Friday, 09:00 to 17:00 in this machine's zone."""
     first, last = since.astimezone().date(), until.astimezone().date()
@@ -117,9 +124,9 @@ def _worked(since: datetime, until: datetime) -> timedelta:
 
 def run(opened, command: str, say) -> int:
     """One pass over the open pull requests, the one tried longest ago first. `opened` opens a database session. Exit 1: one was not read,
-    and for more than a StrongDM logout shorter than `GRACE`."""
+    and for more than a StrongDM logout shorter than `GRACE`. A hub of another build raises `BuildMismatch`, unless a read failed first."""
     with closing(opened()) as connection:
-        pulls, held = _pulls(connection), _held(connection)
+        pulls, held, last = _pulls(connection), _held(connection), _last(connection)
     found, down, end = {}, NO_OWNERS if pulls is None else "", time.monotonic() + RUN_SECONDS
     for spec in sorted(held if pulls is None else pulls, key=lambda spec: (held.get(spec, BLANK)["tried"], spec)):
         left = end - time.monotonic()
@@ -135,24 +142,34 @@ def run(opened, command: str, say) -> int:
     problems = [got["problem"] for got in found.values() if got.get("problem")]
     count = f"{len(found)} pull request{'' if len(found) == 1 else 's'}"
     reason = NO_OWNERS if pulls is None else f"{len(problems)} of {count} not read: {problems[0]}" if problems else ""
-    with closing(opened()) as connection, transaction(connection):
-        # Read again: one that closed while Jenkins answered gets no row.
-        pulls, held = _pulls(connection), _held(connection)
-        listed = held if pulls is None else pulls
-        for spec in held:
-            if spec not in listed:
-                drop_plugin_rows(connection, "mezmo", f"{ROWS}{spec}:")
-        for spec, got in found.items():
-            if spec in listed:
-                writes.record_state(connection, "watermark", key=f"mezmo:{ROWS}{spec}:", body={**BLANK, **listed[spec], **held.get(spec, {}), **got})
-        ran, at = plugin_rows(connection, "mezmo", RUN), writes.now()
-        last = json.loads(ran[-1]["body"]) if ran else {"reason": ""}
+    logout, unwritten = set(problems) == {down} and DOWN.fullmatch(down), ""
+
+    def began(last, at):
         # From the first run of an unbroken row of logouts. After any other failure it stays unset: exit 0 would close that one's alert.
-        logout = set(problems) == {down} and DOWN.fullmatch(down)
-        since = (last.get("down", "") if last["reason"] else at) if logout else ""
-        writes.record_state(connection, "watermark", key=f"mezmo:{RUN}", body={"at": at, "reason": reason, "down": since})
+        return (last.get("down", "") if last["reason"] else at) if logout else ""
+
+    try:
+        with closing(opened()) as connection, transaction(connection):
+            # Read again: one that closed while Jenkins answered gets no row.
+            pulls, held = _pulls(connection), _held(connection)
+            listed = held if pulls is None else pulls
+            for spec in held:
+                if spec not in listed:
+                    drop_plugin_rows(connection, "mezmo", f"{ROWS}{spec}:")
+            for spec, got in found.items():
+                if spec in listed:
+                    writes.record_state(connection, "watermark", key=f"mezmo:{ROWS}{spec}:", body={**BLANK, **listed[spec], **held.get(spec, {}), **got})
+            at = writes.now()
+            since = began(_last(connection), at)
+            writes.record_state(connection, "watermark", key=f"mezmo:{RUN}", body={"at": at, "reason": reason, "down": since})
+    except BuildMismatch as error:
+        if not reason:
+            raise
+        # The hub took its new build while Jenkins answered: what the reads say still decides the exit.
+        at, unwritten = writes.now(), f" Nothing was written: {error}."
+        since = began(last, at)
     waits = since and _worked(datetime.fromisoformat(since), datetime.fromisoformat(at)) < GRACE
-    say(f"{reason or f'{count} read'}{' No alert before 4 working hours of this.' if waits else ''}")
+    say(f"{reason or f'{count} read'}{' No alert before 4 working hours of this.' if waits else ''}{unwritten}")
     return int(bool(reason) and not waits)
 
 

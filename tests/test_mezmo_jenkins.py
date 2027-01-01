@@ -25,6 +25,7 @@ from tests.mezmo_support import PACK, PLUGIN, screens  # first: it puts the core
 from tests.test_cutover import Plugged
 from sd_db import connect, initialise, writes
 from sd_db.database import local_path
+from sd_db.remote import BuildMismatch
 from support import NOW, ScreenCase  # type: ignore[import-not-found]
 from test_v2_read import READ_SHELL  # type: ignore[import-not-found]
 from test_v2_tasks import MARKUP_JS, SHELL, STAND_IN  # type: ignore[import-not-found]
@@ -300,6 +301,26 @@ class TheAlert(Case):
         with mock.patch.object(screens.jenkins, "_held", return_value={"example-org/tool#2": {**screens.jenkins.BLANK, "tried": "9"}}):
             self.assertIn("2 of 2", self.run_it(1))
 
+    def test_a_hub_of_another_build_at_the_write_hides_no_failed_read(self):
+        """The hub may take a new build while Jenkins answers: the run exits as its reads alone say (sd:16656)."""
+        failed = "echo 'jenkins.sh: HTTP 500 from Jenkins' >&2\nexit 1"
+        logout = f"echo '{DOWN}' >&2\nexit 1"
+        self.down(1)
+        self.runs(("28T09:00", 0))
+        held = [tuple(row) for row in self.connection.execute("SELECT key, body FROM state ORDER BY key")]
+        for at, answer, code, reason in (("28T12:50", logout, 0, "does not answer"), ("28T13:10", logout, 1, "does not answer"),
+                                         ("28T09:10", failed, 1, "HTTP 500")):
+            with self.subTest(at=at, reason=reason):
+                self.at = f"2026-12-{at}:00+00:00"
+                self.answers(1, answer)
+                sessions = mock.Mock(side_effect=[connect(self.path), BuildMismatch("build", "a" * 16, "b" * 16)])
+                said = []
+                self.assertEqual(screens.jenkins.run(sessions, str(self.command), said.append), code, said)
+                self.assertIn("1 of 1 pull request not read: ", said[0])
+                self.assertIn(reason, said[0])
+                self.assertIn("Nothing was written: sd_db build mismatch", said[0])
+                self.assertEqual([tuple(row) for row in self.connection.execute("SELECT key, body FROM state ORDER BY key")], held)
+
     def test_the_view_says_how_long_strongdm_has_not_answered(self):
         self.down(1)
         self.runs(("28T09:00", 0), ("28T11:05", 0))
@@ -388,6 +409,40 @@ class TheCommand(unittest.TestCase):
         # The collector's machine need not register this plugin, and a fault of `sd` still shows.
         self.assertEqual(done.stderr, "a real fault\n")
         self.assertEqual((self.home / "sd-calls").read_text(), "config get sd.hub_name\n")
+
+    def test_a_hub_of_another_build_is_a_note_for_jenkins_and_a_failure_for_readiness(self):
+        """A pack merge reaches the hub first, and the next run follows it (sd:16656)."""
+        refuse = ("import runpy, sys\n"
+                  "sys.path.insert(0, sys.argv[2])\n"
+                  "import sd_db\n"
+                  "from sd_db import remote\n"
+                  "real, left = sd_db.connect, [None] * int(sys.argv[4])\n"
+                  "fault = remote.BuildMismatch('build', 'a' * 16, 'b' * 16) if sys.argv[3] == 'mismatch' else sd_db.SdDbError('another fault')\n"
+                  "def connect(*args, **named):\n"
+                  "    if not left:\n"
+                  "        raise fault\n"
+                  "    left.pop()\n"
+                  "    return real(*args, **named)\n"
+                  "sd_db.connect = connect\n"
+                  "sys.argv = [sys.argv[1], *sys.argv[5:]]\n"
+                  "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        jenkins = ("jenkins", "/nowhere/jenkins.sh")
+        # The number is how many sessions open first: a mismatch may also come after Jenkins answered, before the write.
+        for owners, fault, opened, args, code in (("", "mismatch", 1, jenkins, 1), ("example-org", "mismatch", 0, jenkins, 0),
+                                                  ("example-org", "mismatch", 1, jenkins, 0), ("example-org", "mismatch", 0, ("readiness",), 1),
+                                                  ("example-org", "other", 0, jenkins, 1)):
+            with self.subTest(owners=owners, fault=fault, opened=opened, args=args):
+                if owners:
+                    writes.set_setting(self.connection, "mezmo.owners", owners)
+                done = subprocess.run([sys.executable, "-c", refuse, str(PLUGIN / "bin" / "sd-mezmo"), str(PACK / "lib"), fault, str(opened), *args],
+                                      capture_output=True, text=True, timeout=60, check=False,
+                                      env={"PATH": "/usr/bin:/bin", "HOME": str(self.home), "SD_PACK": str(PACK)})
+                self.assertEqual(done.returncode, code, done.stderr)
+                said, silent = (done.stderr, done.stdout) if code and owners else (done.stdout, done.stderr)
+                self.assertIn("another fault" if fault == "other" else "sd_db build mismatch", said)
+                self.assertEqual(("Nothing was written" in said, silent), (not code or not owners, ""))
+                self.assertEqual("mezmo.owners is not set" in said, not owners)
+                self.assertEqual(self.connection.execute("SELECT COUNT(*) FROM state WHERE key LIKE 'mezmo:%'").fetchone()[0], 0)
 
     def test_a_wrong_line_says_the_usage(self):
         for args in ((), ("jenkins",), ("other", "x"), ("jenkins", "x", "y")):

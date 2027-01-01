@@ -11,11 +11,12 @@ USAGE = """usage: sd-mezmo jenkins <path to jenkins.sh>
 
 jenkins: read the newest build of each of your open pull requests into the workflow database, for a job every 10 minutes on the
 machine where Jenkins answers. The Mezmo page's Jenkins view reads those rows. Exit 1: a pull request was not read,
-and for more than a StrongDM logout of under 4 working hours.
+and for more than a StrongDM logout of under 4 working hours. A hub that runs another sd_db build is a note and exit 0,
+unless a read failed first: nothing was written, and the next run reads again.
 
 readiness: read what each registered repository under mezmo.owners requires before a merge, from GitHub through gh, for a
 daily job on the hub. The Mezmo page's Readiness view reads that row. Exit 1: mezmo.owners is unset, or a repository was
-not read in full."""
+not read in full, or the hub runs another sd_db build."""
 
 
 def main(argv):
@@ -39,6 +40,7 @@ def main(argv):
     import readiness
     import sd_db
     from sd_db.database import Patient, default_path
+    from sd_db.remote import BuildMismatch
 
     def opened():
         # Other jobs start in the same second: a write refused at its BEGIN is sent again for about a minute (sd:16599).
@@ -50,6 +52,10 @@ def main(argv):
     try:
         return readiness.run(opened, say) if argv == ["readiness"] else jenkins.run(opened, argv[1], say)
     except (sd_db.SdDbError, OSError) as error:
+        # A hub refuses a session before any statement. A lasting mismatch has its one alert from the job that follows the hub (sd:16656).
+        if isinstance(error, BuildMismatch) and argv[0] == "jenkins":
+            say(f"{error}. Nothing was written; the next run reads again.")
+            return 0
         print(f"sd-mezmo: {error}", file=sys.stderr)
         return 1
 
