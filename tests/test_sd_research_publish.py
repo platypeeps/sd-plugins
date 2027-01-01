@@ -1255,6 +1255,28 @@ class DeliveredItemFixture(ReceiptFixture):
     def key(self) -> str:
         return "%s::a" % self.repo
 
+    @contextlib.contextmanager
+    def disk_full(self, step: str, folder: Path | None = None):
+        """Each file write in `folder`, the receipts unless named, stops at `step`: part way, or at the rename."""
+        folder = folder or PUBLISH.receipts()
+        write, replace = Path.write_text, os.replace
+
+        def torn(path: Path, text: str, *args, **kwargs):
+            if path.parent != folder:
+                return write(path, text, *args, **kwargs)
+            write(path, text[:10], *args, **kwargs)
+            raise OSError(28, "No space left on device")
+
+        def refused(source, target, **kwargs):
+            if Path(target).parent != folder:
+                return replace(source, target, **kwargs)
+            raise OSError(28, "No space left on device")
+
+        with unittest.mock.patch.object(Path, "write_text", torn) if step == "write" \
+                else unittest.mock.patch.object(os, "replace", refused):
+            yield
+        self.assertEqual([path.name for path in folder.iterdir()], [self.NAME])
+
 
 class DeliveredItemTests(DeliveredItemFixture):
     """sd:3979: `delivered` records the URL on the item, for the drained generation only.
@@ -1334,6 +1356,37 @@ class DeliveredItemTests(DeliveredItemFixture):
         self.assertFalse((PUBLISH.QUEUE / self.NAME).exists())
         self.assertEqual(self.comments(self.item), ["Published notion a: %s" % self.URL])
 
+    def test_a_failed_receipt_write_keeps_the_last_receipt_and_the_request(self) -> None:
+        """sd:16695: the write truncated the receipt first, so a full disk lost the URL and the history in it."""
+        self.assertEqual(self.deliver("--url", self.URL)[0], 0)
+        moved = "https://example.test/moved"
+        for step in ("write", "replace"):
+            with self.subTest(step=step):
+                self.source("text for %s\n" % step)
+                PUBLISH.enqueue(self.repo, self.doc(self.item))
+                before, receipt = self.request(), self.receipt()
+                self.assertEqual(receipt["url"], self.URL)
+                with self.disk_full(step):
+                    status, said = self.deliver("--url", moved)
+                self.assertEqual((status, self.receipt(), self.request()), (1, receipt, before), said)
+                self.assertIn("cannot write receipt", said)
+                self.assertEqual(self.deliver("--url", self.URL)[0], 0)
+                self.assertEqual(self.receipt()["url"], self.URL)
+
+    def test_a_failed_note_of_what_was_queued_keeps_the_last_receipt(self) -> None:
+        """sd:16695: the render's own note on the receipt is the fourth such write."""
+        self.assertEqual(self.deliver("--url", self.URL)[0], 0)
+        receipt = self.receipt()
+        for step in ("write", "replace"):
+            with self.subTest(step=step):
+                self.source("text for %s\n" % step)
+                with self.disk_full(step):
+                    said = PUBLISH.enqueue(self.repo, self.doc(self.item))
+                self.assertIn("cannot write receipt", " ".join(said))
+                self.assertEqual(self.receipt(), receipt)
+        status, said = self.deliver("--url", self.URL)
+        self.assertEqual((status, self.receipt()["url"]), (0, self.URL), said)
+
     def test_an_unlink_error_exits_1(self) -> None:
         with unittest.mock.patch.object(PUBLISH.Path, "unlink", side_effect=OSError("denied")):
             status, said = self.deliver("--url", self.URL)
@@ -1385,6 +1438,34 @@ class TrashTests(DeliveredItemFixture):
         self.assertEqual(request["repo"], str(self.repo))
         self.assertNotIn("content", request)
         self.assertEqual(self.receipt()["trashing"]["fingerprint"], request["fingerprint"])
+
+    def test_a_failed_write_of_a_trash_keeps_the_receipt_and_its_url(self) -> None:
+        """sd:16695: neither queueing a trash nor acknowledging it may lose which copy to trash."""
+        self.delivered_copy()
+        receipt = self.receipt()
+        for step in ("write", "replace"):
+            with self.subTest(step=step, path="queue"):
+                with self.disk_full(step):
+                    state, said = self.trash(item=self.item)
+                self.assertEqual((state, self.receipt()), ("", receipt), said)
+                self.assertFalse((PUBLISH.QUEUE / self.NAME).exists())
+        self.assertEqual(self.trash(item=self.item)[0], "queued")
+        before, receipt = self.request(), self.receipt()
+        self.assertEqual(json.loads(before)["url"], self.URL)
+        for step in ("write", "replace"):
+            with self.subTest(step=step, path="request"):
+                with self.disk_full(step, PUBLISH.QUEUE):
+                    self.assertEqual(self.trash(designated="another")[0], "")
+                self.assertEqual(self.request(), before)
+            self.assertEqual(self.trash(item=self.item)[0], "queued")
+            with self.subTest(step=step, path="acknowledge"):
+                before, receipt = self.request(), self.receipt()
+                with self.disk_full(step):
+                    status, said = self.deliver()
+                self.assertEqual((status, self.receipt(), self.request()), (1, receipt, before), said)
+        status, said = self.deliver()
+        self.assertEqual(status, 0, said)
+        self.assertNotIn("url", self.receipt())
 
     def test_nothing_queued_or_delivered_writes_no_trash_request(self) -> None:
         (PUBLISH.QUEUE / self.NAME).unlink()

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -507,6 +508,24 @@ def load_record(path: Path) -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     return loaded if isinstance(loaded, dict) else {}
+
+
+def write_record(path: Path, record: dict[str, Any]) -> None:
+    """Write `record` beside `path` and rename it into place: a write that fails keeps the last one whole
+    (sd:8825, sd:16695). `OSError` is the caller's to report.
+
+    A short dot name: no `*.json` glob reads it as a request, and a request name near the 255-byte bound still fits.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=".", suffix=".part")
+    os.close(handle)
+    part = Path(name)
+    try:
+        part.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        os.replace(part, path)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
 
 
 #: A request's `action` when it asks the drain to move a copy to the trash,

@@ -231,6 +231,21 @@ class ProjectTests(Projection):
         self.assertEqual(status, 0, said)
         self.assertEqual(self.path(self.experiment).read_text(), whole)
 
+    def test_a_failed_write_keeps_the_last_request(self) -> None:
+        """sd:16695: a row request was truncated before its new text was written."""
+        self.designate(self.experiment, "yes")
+        self.project()
+        before, write = self.queue(), Path.write_text
+        self.status(self.experiment, "in_progress")
+
+        def torn(path: Path, text: str, *args: Any, **kwargs: Any) -> None:
+            write(path, text[:10], *args, **kwargs)
+            raise OSError(28, "No space left on device")
+
+        with unittest.mock.patch.object(Path, "write_text", torn):
+            status, said = self.project()
+        self.assertEqual((status, self.queue()), (1, before), said)
+
     def test_a_dropped_designations_request_is_reported_and_left(self) -> None:
         self.designate(self.experiment, "yes")
         self.project()
