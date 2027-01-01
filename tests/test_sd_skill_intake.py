@@ -1288,7 +1288,7 @@ class TheWatch(TrackedCase):
 
     def two_docs(self) -> None:
         """A pinned watch, then one commit with a small doc and one no compression brings under 24 KiB.
-        The caps leave git 16 KiB: one built with gettext writes that much as it starts."""
+        The caps leave git over 16 KiB: under that, Homebrew's git died as it started."""
         self.git("config", "uploadpack.allowFilter", "true")  # as a hosted remote: the digest takes no blobs
         self.git("config", "uploadpack.allowAnySHA1InWant", "true")
         self.watch()
