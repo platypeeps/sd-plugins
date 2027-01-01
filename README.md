@@ -435,3 +435,10 @@ The core must hold sd-workflow sd:15783. The Home, HOA and Mezmo pages
 link its Decide and Briefs with an area picked, and an older core opens
 those links on every area, or on 7 days of briefs. `test_cutover` fails
 on such a core.
+
+## License
+
+MIT. See [LICENSE](LICENSE). The IBM Plex fonts are not under it: the
+files in `research/fonts/`, and their copies in
+`research/lib/sd_research_fonts.py`, keep the SIL Open Font License in
+[`OFL.txt`](research/fonts/OFL.txt).
