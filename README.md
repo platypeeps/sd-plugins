@@ -121,6 +121,7 @@ from `sd_dashboard`.
   has lasted.
   A hub that runs another `sd_db` build, as after a pack merge, is a
   note and exit 0: nothing was written, and the next run reads again.
+  A read that failed before it still decides the exit.
   If it lasts, the view says after 30 minutes that the collector has
   not run.
 
