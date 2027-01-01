@@ -2244,6 +2244,26 @@ class SourceUrlTests(Fixture):
                 self.assertEqual(self.said(self.TEAM), [self.REFUSED % (3, what)])
                 self.assertFalse((PUBLISH.QUEUE / self.NAME).exists(), "nothing is queued for the team page")
 
+    def test_a_team_page_keeps_a_label_that_ends_in_file(self) -> None:
+        """sd:16809: `**Template file:** x` was held, as the check read the closing `**` as the address. A `file:` that
+        only closing markup follows is a label; an address after the markup, or after the label, is still refused."""
+        for text in ("**Template file:** `templates/a.md`", "- **File:**", "__Template file:__ a.md", "***file:*** a.md",
+                     "|**Template file:**|a.md|", "<b>Template file:</b> a.md"):
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(f"# A\n\n{text}\n", encoding="utf-8")
+                self.assertEqual([line.split(" -> ")[0] for line in self.said(self.TEAM)], ["mirror: queued a"])
+                (PUBLISH.QUEUE / self.NAME).unlink()
+        for text, what in (("**Template file:** file:/srv/example/a.md", "a `file:` address"),
+                           ("**Template file:** /home/example/a.md", "a home-folder path"),
+                           ("|**file:**|/home/example/a.md|", "a home-folder path"),
+                           ("**file:**/srv/example/a.md", "a `file:` address"), ("file:**/a.md", "a `file:` address"),
+                           ("file:_notes.md", "a `file:` address"), ("**file:a.md**", "a `file:` address"),
+                           ("**file://** a.md", "a `file://` link")):
+            with self.subTest(text=text):
+                (self.repo / "10-x" / "a.md").write_text(f"# A\n\n{text}\n", encoding="utf-8")
+                self.assertEqual(self.said(self.TEAM), [self.REFUSED % (3, what)])
+                self.assertFalse((PUBLISH.QUEUE / self.NAME).exists(), "nothing is queued for the team page")
+
     def test_a_web_address_hides_no_local_path_that_follows_it_with_no_space(self) -> None:
         """Second pass over the fixes: a web address was matched to the next space, so a table cell, a link or a
         diagram label right after one was part of it, and its `file:` address or home-folder path passed."""
