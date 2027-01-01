@@ -22,6 +22,9 @@ from support import ScreenCase
 CLAUDE = re.compile(r"CLAUDE_BIN|command -v claude|bin/claude|^claude$")
 #: The one script that names it; `ask` starts it, for `shared/claude_text.py`.
 STDIN = "shared/claude_stdin.sh"
+#: The `sd skill eval` and `sd skill intake` verbs' own runs, copied from the core as they were (sd:16811). No page starts
+#: one: `--max-runs` bounds the first, and the weekly intake job starts the second once.
+VERBS = {f"skills/lib/{name}.py": ["names the claude command"] for name in ("sd_skill_eval", "sd_skill_intake")}
 
 
 def sources():
@@ -62,7 +65,7 @@ def bare(name: str, text: str) -> list[str]:
 class TheSource(unittest.TestCase):
     def test_no_plugin_starts_claude_outside_ask_and_each_names_its_own_prefix(self):
         found = {name: said for name, text in sources() if (said := bare(name, text))}
-        self.assertEqual(found, {})
+        self.assertEqual(found, VERBS)
 
     def test_the_check_sees_each_way_around(self):
         for text in ("from sd_dashboard import claude_env", "from sd_dashboard.claude_env import SHELL_ENV",

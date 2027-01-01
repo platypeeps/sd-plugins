@@ -1,7 +1,7 @@
 """The team plugin's catalogue (sd:15874): each plugin and skill the registered plugin repositories hold, with its score.
 
 It reads the checkouts on this machine alone: no forge, no model, no person. A row names a repository, never an author.
-A skill's score is what the pack's own evaluation gives from the answers recorded beside it, so an answer that is not
+A skill's score is what the evaluation of `sd skill eval` gives from the answers recorded beside it, so an answer that is not
 there is "not scored", and nothing asks for it. No store holds an install count: that is "not known", never a zero."""
 
 from __future__ import annotations
@@ -17,12 +17,14 @@ from . import messages
 
 EVALS = Path("tests/fixtures/skill_evals")
 SECONDS = 10
+#: The skills plugin's commands, in this clone: `sd_skill_eval` scores. That plugin need not be registered.
+SKILLS = Path(__file__).resolve().parents[3] / "skills" / "lib"
 #: Scores in a process of its own: another repository's pattern may never end, and only a process can be stopped.
 SCORE = """import json, pathlib, sys
-sys.path.insert(0, sys.argv[1])
+sys.path[:0] = sys.argv[1:3]
 import sd_skill_eval
 try:
-    found = sd_skill_eval.eval_skill(pathlib.Path(sys.argv[2]), sys.argv[3], pathlib.Path(sys.argv[4]))
+    found = sd_skill_eval.eval_skill(pathlib.Path(sys.argv[3]), sys.argv[4], pathlib.Path(sys.argv[5]))
     print(json.dumps({"wins": found["wins"], "of": len(found["rows"]), "model": found["model"], "beats": found["beats_bare"]}))
 except (sd_skill_eval.EvalError, OSError, UnicodeError) as error:
     print(json.dumps({"why": str(error)}))
@@ -39,7 +41,7 @@ def _score(top: Path, skill: Path) -> str:
     if not all(each.resolve().is_relative_to(top) for each in (path, path.with_suffix(".answers.json"))):
         return "not scored: its eval is a link out of the repository"
     try:
-        done = subprocess.run([sys.executable, "-I", "-c", SCORE, str(pack_folders()[1]), str(path), skill.name, str(skill.parent.parent)],  # noqa: S603
+        done = subprocess.run([sys.executable, "-I", "-c", SCORE, str(SKILLS), str(pack_folders()[1]), str(path), skill.name, str(skill.parent.parent)],  # noqa: S603
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=SECONDS, check=False)
         found = json.loads(done.stdout) if done.returncode == 0 else {"why": "the scorer failed"}
         if "why" in found:
