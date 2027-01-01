@@ -8,6 +8,7 @@ core's own parser on the plugins' modules, as sd:16812 wires it, with the core's
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import subprocess
 import sys
@@ -43,11 +44,17 @@ GIT_ISOLATION, clean_environment = clean_env.GIT_ISOLATION, clean_env.clean_envi
 
 def setUpModule() -> None:
     """Imported by each ported module: a scratch home and no git config, as the core's `tests/__init__.py` gives them, so a
-    default path reads no live database."""
+    default path reads no live database. Both config folders a test runs on, this process's and `clean_environment`'s, name
+    the two plugins: the core looks up their modules there (sd:16848)."""
     home = unittest.enterModuleContext(tempfile.TemporaryDirectory())
     unittest.enterModuleContext(mock.patch.dict(os.environ, {
         **GIT_ISOLATION, "HOME": home, "XDG_CONFIG_HOME": f"{home}/.config", "XDG_DATA_HOME": f"{home}/.local/share",
         "XDG_STATE_HOME": f"{home}/.local/state"}))
+    for folder in (f"{home}/.config", clean_env.home()):
+        config = Path(folder, "sd-ai-command-pack", "config.json")
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({"plugins": [str(PLUGIN), str(HOA_LIB.parent)]}))
+        unittest.addModuleCleanup(config.unlink, missing_ok=True)
 
 
 #: `bin/sd` once sd:16812 lands: the plugins' modules answer, and the core's `skills_catalog` and `votes` are gone.

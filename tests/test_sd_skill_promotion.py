@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import importlib
+import inspect
 import io
 import json
 import re
@@ -430,7 +431,9 @@ class SkillHelpText(SkillFixture):
     def skill_verbs(self) -> dict[str, str]:
         """The one-line help argparse prints for each `sd skill` verb."""
         module = importlib.import_module("sd_main")  # the core's parser
-        for action in module.build_parser()._subparsers._group_actions:
+        # From pack sd:16812 on, the parser takes the command line and loads a plugin's verbs for their group alone.
+        line = [["skill"]] if inspect.signature(module.build_parser).parameters else []
+        for action in module.build_parser(*line)._subparsers._group_actions:
             for name, parser in action.choices.items():
                 if name != "skill":
                     continue
