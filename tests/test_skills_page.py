@@ -319,6 +319,7 @@ ROLLBACK = {"skill": "sd-example", "scope": "pack", "destination": "/pack/contri
 STUB_SD = """#!/bin/sh
 for arg in "$@"; do printf '%s\\n' "$arg"; done > "$INTAKE_ARGS"
 [ -z "$INTAKE_SLEEP" ] || exec sleep "$INTAKE_SLEEP"
+[ -z "$INTAKE_REPORT" ] || printf '%s' "$INTAKE_REPORT"
 if [ "${INTAKE_EXIT:-0}" = 0 ]; then printf '%s' "$INTAKE_OUT"; else printf '%s\\n' "$INTAKE_OUT" >&2; fi
 exit "${INTAKE_EXIT:-0}"
 """
@@ -589,6 +590,19 @@ class TheTrackingRoute(StubSd):
             status, body, _ = self.track({"action": "refresh", "url": REPO, "apply": True})
         self.assertEqual((status, body.get("outcome")), (502, "unknown"))
         self.assertNotIn("Nothing was installed", body["error"])
+
+    def test_a_refresh_that_could_not_save_its_record_still_answers_its_report(self):
+        """The verb prints the whole report, then exits 1 for the failed write; the page says "not saved to the list"."""
+        for report, apply in ((REFRESHED, False), (APPLIED, True)):
+            lost = dict(report, recorded=False, unrecorded="OperationalError: database is locked")
+            with self.subTest(apply=apply), mock.patch.dict(os.environ, {"INTAKE_REPORT": json.dumps(lost)}):
+                status, body, _ = self.track({"action": "refresh", "url": REPO, "apply": apply}, out="", code=1)
+                self.assertEqual((status, body), (200, lost))
+        # Any other failed run is still no answer, whatever it printed.
+        with mock.patch.dict(os.environ, {"INTAKE_REPORT": json.dumps(REFRESHED)}):
+            status, body, _ = self.track({"action": "refresh", "url": REPO}, out="sd: stopped", code=1)
+        self.assertEqual(status, 400)
+        self.assertIn("stopped", body["error"])
 
     def test_anything_but_a_repository_url_is_refused_and_runs_nothing(self):
         for url in (URL, REPO + "/", "https://github.com/example", "http://github.com/example/skills", "https://github.com/-x/y",

@@ -47,10 +47,13 @@ def _said(done) -> str:
 
 
 def _json(done):
+    """The run's JSON answer. A refresh that could not save its time and result prints its whole report, `recorded`
+    false, then exits nonzero: that report is still the answer, as the skills it updated are updated."""
     try:
-        return json.loads(done.stdout) if done.returncode == 0 else None
+        answer = json.loads(done.stdout)
     except ValueError:
         return None
+    return answer if done.returncode == 0 or (isinstance(answer, dict) and answer.get("recorded") is False) else None
 
 
 def repos():
