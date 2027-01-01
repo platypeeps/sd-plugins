@@ -209,6 +209,14 @@ class TheApproval(IntakeCase):
         script = self.home / ".claude" / "skills" / "tabulate" / "scripts" / "table.py"
         self.assertEqual(script.stat().st_mode & 0o777, 0o644)
 
+    def test_a_first_user_scope_install_makes_the_skills_folder(self) -> None:
+        (self.home / ".claude" / "skills").rmdir()
+        report = self.intake(URL.format("ledger"), scope="user")
+        self.intake(URL.format("ledger"), scope="user", approve=report["revision"])
+        installed = self.home / ".claude" / "skills" / "ledger"
+        self.assertEqual(intake.source_of(installed)[0], URL.format("ledger"))
+        self.assertFalse(intake.staging(installed).exists())
+
     def test_an_approval_of_another_report_installs_nothing(self) -> None:
         other = self.intake(URL.format("ledger"))["revision"]
         before = self.tree()

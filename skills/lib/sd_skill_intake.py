@@ -475,6 +475,7 @@ def _swap_out(destination: pathlib.Path, stage: pathlib.Path) -> None:
 
 
 def _swap_in(destination: pathlib.Path, stage: pathlib.Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)  # a home's first skill has no skills folder yet
     os.replace(stage / "new", destination)
 
 
