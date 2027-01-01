@@ -172,7 +172,7 @@ class TheRules(Case):
 
 class TheTicket(Case):
     def test_a_commit_lint_in_any_form_is_met_and_one_in_a_comment_line_is_a_gap(self):
-        for text, tone in ((LINT, "ok"), ("sh 'npx commitlint --format=x'", "ok"), ("sh 'npm run COMMITLINT' // lint", "ok"),
+        for text, tone in ((LINT, "ok"), ("sh 'npx commitlint --format=x'", "ok"), ("sh 'npm run commitlint' // lint", "ok"),
                            ("node {\n   // commitlint()\n}", "warning"), ("//commitlint", "warning"), ("", "warning")):
             with self.subTest(text=text):
                 self.repo("tool", node(classic(), jenkinsfile=text))
@@ -204,7 +204,14 @@ class TheTicket(Case):
                            # Fourth review: `--help` and its like check no message, so only the one argument in use is read.
                            *((f"sh '{lint} {argument}'", "unknown") for lint in ("npx commitlint", "npm run commitlint", "npm run commitlint --")
                              for argument in ("--help", "--version", "--print-config", "--from main", "--format=x --help", "--format=", "--format x")),
-                           ("sh 'npx commitlint -- --format=x'", "unknown"), ("sh 'npm run commitlint --'", "unknown")):
+                           ("sh 'npx commitlint -- --format=x'", "unknown"), ("sh 'npm run commitlint --'", "unknown"),
+                           # sd:16722: a definition over two lines, a typed or generic one, and a command in a case no shell runs.
+                           ("def\ncommitlint() { }", "unknown"), ("def\n\n  commitlint()\n{\n}", "unknown"), ("def // the lint\ncommitlint(x = foo()) { }", "unknown"),
+                           ("def\ncommitlint()", "unknown"), ("private\r\nstatic\r\nvoid\r\ncommitlint()", "unknown"),
+                           ("boolean\ncommitlint() throws Exception { false }", "unknown"), ("List<String> commitlint() { [] }", "unknown"),
+                           ("String[]\ncommitlint(a) { }", "unknown"), ("commitlint(", "unknown"),
+                           ("sh 'NPM RUN COMMITLINT'", "unknown"), ("sh 'NPX commitlint'", "unknown"), ("sh 'npm run COMMITLINT'", "unknown"),
+                           ("sh 'npx commitlint --FORMAT=x'", "unknown")):
             with self.subTest(text=text):
                 self.repo("tool", node(classic(), jenkinsfile=text))
                 self.run_it()
@@ -216,7 +223,8 @@ class TheTicket(Case):
                      "sh 'npx @example-org/commitlint-config-example'", "sh 'npx @example-org/commitlint --format=x'",
                      "sh(returnStatus: true, script: \"npx commitlint\")", "sh(label: 'lint', script: 'npm run commitlint')",
                      "sh(script: 'npx commitlint', returnStatus: true)", "sh '''\n  npx commitlint-config-example\n'''", "sh 'npx commitlint'\nsh 'npm test'",
-                     "steps {\n  checkout scm\n  commitlint()\n}", "if (ok) return commitlint()"):
+                     "steps {\n  checkout scm\n  commitlint()\n}", "if (ok) return commitlint()",
+                     "def commitlint() { }\ncommitlint()", "def ok = commitlint(from: base())", "commitlint(\n  from: 'main'\n)\nnode { }"):
             with self.subTest(text=text):
                 self.repo("tool", node(classic(), jenkinsfile=text))
                 self.run_it()

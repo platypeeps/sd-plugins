@@ -45,7 +45,7 @@ REVIEWERS = """query($q: String!, $n: Int!, $after: String) { search(query: $q, 
 #: What a badge reads of a person's own pull request, and of one they reviewed (sd:15873). The second one names whom each
 #: request asked: a login that is not the person's own ends in `_reviewed`, and no caller sees it.
 _DEED = """query($q: String!, $n: Int!, $after: String%s) { search(query: $q, type: ISSUE, first: $n, after: $after) {
-  issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { repository { nameWithOwner } %s } } } }"""
+  issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { url repository { nameWithOwner } %s } } } }"""
 OWN = _DEED % ("", "title body additions deletions commits(last: 100) { totalCount nodes { commit { statusCheckRollup { state } } } }")
 REVIEWED = _DEED % (", $who: String!", """reviews(first: 100, author: $who) { nodes { submittedAt } }
     timelineItems(last: 100, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent {
@@ -124,19 +124,24 @@ def _pull(node, more: tuple) -> dict:
 
 
 def search(query: str, shape: str, make, size: int = PAGE, who: str = "") -> list[dict]:
-    """Every pull request `query` finds, each as `make` reads its node."""
-    rows, after = [], None
+    """Every pull request `query` finds, each as `make` reads its node, and once: one that moved may be on two pages."""
+    rows, count, after = {}, 0, None
     while True:
         found = _page(query, after, shape, size, who)
-        rows += [make(node) for node in found["nodes"]]
-        if max(found["issueCount"], len(rows)) > MOST:
+        for node in found["nodes"]:
+            row = make(node)
+            if not isinstance(node.get("url"), str):
+                raise Unread("the forge's answer lacks a field")
+            rows[node["url"]] = row
+        count += len(found["nodes"])  # with the repeats, so pages that repeat without end stop here
+        if max(found["issueCount"], count) > MOST:
             raise Unread(f"the forge cut the answer short: {found['issueCount']} pull requests")
         after = found["pageInfo"].get("endCursor")
         if not found["pageInfo"]["hasNextPage"]:
             # Fewer rows than the count is a page that was lost, or a pull request that moved while the pages were read.
             if len(rows) < found["issueCount"]:
                 raise Unread(f"the forge gave {len(rows)} of {found['issueCount']} pull requests")
-            return rows
+            return list(rows.values())
         if not found["nodes"] or not isinstance(after, str):
             raise Unread("the forge's answer has no next page where it names one")
 

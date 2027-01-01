@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -26,6 +25,7 @@ from sd_research_publish_targets import (
     queue_lock_path,
     queue_locked,
     receipts,
+    write_record,
 )
 
 
@@ -234,8 +234,7 @@ def acknowledge_request(name: str, fingerprint: str, url: str = "") -> tuple[int
     else:
         record.pop("item", None)
     try:
-        receipts().mkdir(parents=True, exist_ok=True)
-        receipt.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        write_record(receipt, record)
     except OSError as problem:
         return 1, "delivered: cannot write receipt for %s (%s); request left in place" % (
             name, problem)
@@ -364,13 +363,8 @@ def write_trash(name: str, request: dict[str, Any]) -> None:
     receipt.update(trashing={"fingerprint": request["fingerprint"], "item": request.get("item")})
     # An earlier trash of the same copy left its mark: this one is not done until its own drain says so.
     receipt.pop("trashed", None)
-    receipts().mkdir(parents=True, exist_ok=True)
-    (receipts() / name).write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-    QUEUE.mkdir(parents=True, exist_ok=True)
-    path = QUEUE / name
-    partial = path.with_name(path.name + ".partial")
-    partial.write_text(json.dumps(request, indent=2) + "\n", encoding="utf-8")
-    os.replace(partial, path)
+    write_record(receipts() / name, receipt)
+    write_record(QUEUE / name, request)
 
 
 def drop_item_url(item: Any, repo: str, document: str, channel: str) -> tuple[str, str]:
@@ -433,8 +427,7 @@ def acknowledge_trash(name: str, pending: dict[str, Any], fingerprint: str) -> t
         receipt.pop(field, None)
     receipt.update(trashed=fingerprint)
     try:
-        receipts().mkdir(parents=True, exist_ok=True)
-        (receipts() / name).write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+        write_record(receipts() / name, receipt)
     except OSError as problem:
         return 1, "delivered: cannot write receipt for %s (%s); request left in place" % (name, problem)
     if not drained:

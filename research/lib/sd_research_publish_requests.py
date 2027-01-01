@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 import uuid
 from pathlib import Path
 from typing import Any
@@ -44,6 +43,7 @@ from sd_research_publish_targets import (
     recorded,
     repo_links,
     source_url,
+    write_record,
 )
 from sd_research_publish_text import local_path, soft_wraps_joined, source_text
 
@@ -142,7 +142,7 @@ def write_row_requests(requests: list[tuple[dict[str, Any], dict[str, Any]]]) ->
             reports.append("project: %s: unchanged since it was last projected; not queued again"
                            % item_named(request["item"], request["repo"]))
             continue
-        path.write_text(json.dumps(request, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        write_record(path, request)
         reports += record_queued(name, dict(queued=request["fingerprint"], repo=request["repo"],
                                             document=request["document"], destination=ROW_DESTINATION))
         held_back = " (sd holds no claim on %s until handed back)" % ", ".join(held["yielded"]) \
@@ -469,17 +469,7 @@ def write_request(path: Path, request: dict[str, Any], digest: str) -> None:
     request["fingerprint"] = digest
     if isinstance(request.get("image"), dict):
         request = {**request, "image": {k: v for k, v in request["image"].items() if k != "svg"}}
-    # Beside it and renamed into place (sd:8825): a failed write keeps the last
-    # request whole. A short dot name: no `*.json` glob reads it as a request,
-    # and a request name near the 255-byte bound still fits.
-    handle, name = tempfile.mkstemp(dir=path.parent, prefix=".", suffix=".part")
-    os.close(handle)
-    part = Path(name)
-    try:
-        part.write_text(json.dumps(request, indent=2) + "\n", encoding="utf-8")
-        os.replace(part, path)
-    finally:
-        part.unlink(missing_ok=True)
+    write_record(path, request)
 
 
 def foreign_owner(name: str, home: Path) -> str:
@@ -630,7 +620,6 @@ def record_queued(name: str, fields: dict[str, Any]) -> list[str]:
     of that is one more queue of this document next time.
     """
     try:
-        receipts().mkdir(parents=True, exist_ok=True)
         record = load_record(receipts() / name)
         record.update(fields)
         record.pop("fingerprint", None)
@@ -638,8 +627,7 @@ def record_queued(name: str, fields: dict[str, Any]) -> list[str]:
         # a document's receipt keeps the shape it had.
         if record.get("identity") is None:
             record.pop("identity", None)
-        (receipts() / name).write_text(
-            json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        write_record(receipts() / name, record)
     except OSError as problem:
         return ["mirror: cannot write receipt for %s (%s)" % (fields["document"], problem)]
     return []

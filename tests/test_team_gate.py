@@ -158,6 +158,41 @@ class TheForgeRead(TeamCase):
         self.assertEqual([("after=next" in argv) for argv in self.gh.argvs], [False, True])
         self.assertEqual([("n=100" in argv) for argv in self.gh.argvs], [True, True])
 
+    def test_a_pull_request_on_two_pages_never_hides_one_that_is_missing(self):
+        """sd:16711: A then A counted as the two the forge named. Each query asks the address that tells them apart."""
+        who = "ana-example"
+        reads = {"list": lambda: forge_read.read("digest", {"x": "is:pr"})["x"], "reviewers": lambda: forge_read.reviewed({"x": "is:pr"})["x"],
+                 "own": lambda: forge_read.deeds({who: "is:pr"}, {})[0][who], "reviews": lambda: forge_read.deeds({}, {who: "is:pr"})[1][who]}
+        for name, read in reads.items():
+            for numbers, said in (((1, 1), "the forge gave 1 of 2 pull requests"), ((1, 2), 2), ((1, 2, 1), 2)):
+                with self.subTest(name=name, numbers=numbers):
+                    forge_read._KEPT.clear()
+                    left = list(numbers)
+
+                    def run(argv, **_):
+                        if not any(each.startswith("q=") for each in argv):
+                            return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"data": {"viewer": {"login": who}}}))
+                        self.assertRegex(next(each for each in argv if each.startswith("query=")), r"\burl\b")
+                        node = pull(left.pop(0), mergedAt="2026-09-02T12:00:00Z", body="", additions=1, deletions=1, timelineItems={"nodes": []},
+                                    commits={"totalCount": 1, "nodes": [{"commit": {"statusCheckRollup": None}}]})
+                        found = {"issueCount": 2, "pageInfo": {"hasNextPage": bool(left), "endCursor": "next"}, "nodes": [node]}
+                        return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"data": {"search": found}}))
+
+                    self.gh.run = run
+                    if isinstance(said, int):
+                        self.assertEqual(len(read()), said)
+                    else:
+                        with self.assertRaisesRegex(forge_read.Unread, said):
+                            read()
+
+    def test_a_search_that_repeats_one_page_without_end_stops_at_the_bound(self):
+        page = {"issueCount": 2, "pageInfo": {"hasNextPage": True, "endCursor": "next"}, "nodes": [pull(1)] * 100}
+        self.gh.run = lambda argv, **_: self.gh.argvs.append(argv) or SimpleNamespace(
+            returncode=0, stderr="", stdout=json.dumps({"data": {"search": page}}))
+        with self.assertRaisesRegex(forge_read.Unread, "cut the answer short"):
+            forge_read.read("digest", {"x": "is:pr"})
+        self.assertEqual(len(self.gh.argvs), 11)
+
     def test_a_list_asks_only_the_fields_its_feature_reads(self):
         self.team()
         slow = {"mergeable", "mergeStateStatus", "commits", "reviews", "reviewDecision", "isDraft"}
