@@ -22,8 +22,8 @@ from support import ScreenCase
 CLAUDE = re.compile(r"CLAUDE_BIN|command -v claude|bin/claude|^claude$")
 #: The one script that names it; `ask` starts it, for `shared/claude_text.py`.
 STDIN = "shared/claude_stdin.sh"
-#: The `sd skill eval` and `sd skill intake` verbs' own runs, copied from the core as they were (sd:16811). No page starts
-#: one: `--max-runs` bounds the first, and the weekly intake job starts the second once.
+#: The runs of `sd skill review --eval` and `sd skill intake --review-watched`, copied from the core as they were (sd:16811).
+#: No page starts one: `--max-runs` bounds the first, and the second is one run for each watched repository that changed.
 VERBS = {f"skills/lib/{name}.py": ["names the claude command"] for name in ("sd_skill_eval", "sd_skill_intake")}
 
 

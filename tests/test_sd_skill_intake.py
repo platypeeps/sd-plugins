@@ -21,7 +21,6 @@ import os
 import re
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path

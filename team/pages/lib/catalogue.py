@@ -1,8 +1,8 @@
 """The team plugin's catalogue (sd:15874): each plugin and skill the registered plugin repositories hold, with its score.
 
 It reads the checkouts on this machine alone: no forge, no model, no person. A row names a repository, never an author.
-A skill's score is what the evaluation of `sd skill eval` gives from the answers recorded beside it, so an answer that is not
-there is "not scored", and nothing asks for it. No store holds an install count: that is "not known", never a zero."""
+A skill's score is what `sd skill review --eval` gives from the answers recorded beside it, so an answer that is not there
+is "not scored", and nothing asks for it. No store holds an install count: that is "not known", never a zero."""
 
 from __future__ import annotations
 

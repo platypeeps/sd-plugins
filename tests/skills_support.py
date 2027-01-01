@@ -70,15 +70,15 @@ def sd(*args: str, core: bool = False, **options) -> subprocess.CompletedProcess
                           capture_output=True, text=True, check=False, timeout=120, **options)
 
 
-def skills_off() -> None:
-    """The dashboard with the pack's other built-in plugins, and no Skills page."""
-    plugins.install([HOST.describe(root) for prefix, root in HOST.shipped().items() if prefix != "skills"])
+def skills_off(*more: Path) -> None:
+    """The dashboard with the pack's other built-in plugins and no Skills page, and the plugins of the folders `more`."""
+    plugins.install([HOST.describe(root) for root in (*(root for prefix, root in HOST.shipped().items() if prefix != "skills"), *more)])
 
 
 def with_skills(case: unittest.TestCase) -> None:
     """The same with this plugin registered, its entry as `sd plugin list` gives it."""
     case.addCleanup(plugins.install, [])
-    plugins.install([HOST.describe(root) for root in (*(root for prefix, root in HOST.shipped().items() if prefix != "skills"), PLUGIN)])
+    skills_off(PLUGIN)
     case.assertEqual(plugins.SKIPPED, [])
 
 
