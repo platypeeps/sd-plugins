@@ -49,13 +49,17 @@ TOKEN = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|'''(?:\\.|[^\\])*?'''|\"\"\"(?:
 #: The code up to the string an `sh` step runs, with each earlier string cut to `""`: a named argument but `script` is no command.
 SHELL = re.compile(r"(?<!\w)sh\s*\(?\s*(?:(?!script\b)\w+\s*:[^,()]*,\s*)*(?:script\s*:\s*)?\Z")
 #: The Groovy string that holds one plain command, the lint, and no more. All other shell text proves nothing, and none is parsed.
-#: `--format` is the one argument in use; with another, such as `--help`, the lint may check no message.
-COMMAND = re.compile(r"""('''|\"\"\"|'|")\s*(?:npm run commitlint(?: --(?= --))?|npx (?:@[\w.-]+/)?commitlint(?:-config-[\w.-]+)?)(?: --format=\w+)?\s*\1""", re.I | re.A)
+#: `--format` is the one argument in use; with another, such as `--help`, the lint may check no message. A shell and npm tell
+#: `NPM` from `npm`, so the case counts.
+COMMAND = re.compile(r"""('''|\"\"\"|'|")\s*(?:npm run commitlint(?: --(?= --))?|npx (?:@[\w.-]+/)?commitlint(?:-config-[\w.-]+)?)(?: --format=\w+)?\s*\1""", re.A)
 #: `COMMAND` as all that an `sh` step runs: what follows the string must not add to it, as `+` does.
 RUNS = re.compile(r'"lint"\s*(?:[\w;,)}]|\Z)')
-#: The shared step, and the word before it on its line: any but these makes it a definition (`def`, a type, a modifier).
-STEP = re.compile(r"(?<!\w)(?:(\w+)[ \t]+)?commitlint\s*\(", re.I)
-CALLS = ("", "return", "else", "do")
+#: The shared step, and the word before it: on its line, any but `CALLS` makes it a definition; on a line above, one of `DEFINES`.
+STEP = re.compile(r"(?<!\w)(?:(\w+)(\s+))?commitlint\s*\(", re.I)
+CALLS = (None, "return", "else", "do")
+DEFINES = ("def", "void", "boolean", "private", "protected", "public", "static", "final", "abstract", "synchronized")
+#: What follows the arguments of a definition, whatever its type is.
+BODY = re.compile(r"\s*(?:\{|throws\b)")
 UNKNOWN = {"tone": "unknown", "text": ""}
 BLANK = {"archived": False, "approval": UNKNOWN, "checks": UNKNOWN, "ticket": UNKNOWN, "read": "", "problem": "", "silent": False}
 
@@ -89,6 +93,20 @@ def _checks(node: dict) -> tuple[str, str]:
     return ("ok", ", ".join(sorted(names))) if names else ("warning", "None required")
 
 
+def _calls(code: str, step: re.Match) -> bool:
+    """Whether the shared step is called at `step`, and not defined there. Arguments that do not end prove nothing."""
+    word, gap = step.groups()
+    if word in DEFINES or word not in CALLS and "\n" not in gap:
+        return False
+    depth = 0
+    # shortcut: arguments of over 2000 characters are not known, so a broken file costs no long scan; raise it when one is real.
+    for at, sign in enumerate(code[step.end() - 1:step.end() + 2000], step.end()):
+        depth += {"(": 1, ")": -1}.get(sign, 0)
+        if not depth:
+            return not BODY.match(code, at)
+    return False
+
+
 def _lint(text: str) -> bool | None:
     """Whether a Jenkinsfile starts a commit lint; None when its code only names one, as a stage's name or a report's path does."""
     code, last, named = "", 0, False
@@ -102,7 +120,7 @@ def _lint(text: str) -> bool | None:
     code += text[last:]
     # shortcut: a call under a condition that never holds still counts, and a slashy string is read as code; run the
     # pipeline's own check when one is found.
-    if RUNS.search(code) or any((step[1] or "") in CALLS for step in STEP.finditer(code)):
+    if RUNS.search(code) or any(_calls(code, step) for step in STEP.finditer(code)):
         return True
     return None if named or "commitlint" in code.casefold() else False
 
