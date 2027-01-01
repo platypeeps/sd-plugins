@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import select
 import shlex
 import stat
 import subprocess
@@ -214,19 +215,19 @@ class TheCollector(Case):
         self.assertEqual(self.connection.execute("SELECT count(*) FROM state WHERE key LIKE 'mezmo:jenkins%'").fetchone()[0], 2)
 
     def test_a_call_that_hangs_is_ended_with_its_children(self):
-        self.pull(1, f"echo 'job: {JOB}'\nsleep 60 & echo $! > \"$HERE/child\"\nwait")
+        # The child alone holds the pipe's write end, so its end of file proves the exit where a sandbox refuses `ps`.
+        os.mkfifo(self.bin / "held")
+        held = os.open(self.bin / "held", os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, held)
+        self.pull(1, f"echo 'job: {JOB}'\n(echo up >&3; exec sleep 60) 3> \"$HERE/held\" &\nwait")
         start = time.monotonic()
         with mock.patch.object(screens.jenkins, "CALL_SECONDS", 1):
             self.run_it(1)
         self.assertLess(time.monotonic() - start, 20)
         self.assertIn("no answer in 1 s", self.rows()[1]["problem"])
-        child = int((self.bin / "child").read_text())
-        for _ in range(100):
-            if subprocess.run(["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True, check=False).stdout.strip()[:1] in ("", "Z"):
-                break
-            time.sleep(0.05)
-        else:
-            self.fail("the command's child still runs")
+        self.assertEqual(os.read(held, 3), b"up\n", "the child never started")
+        self.assertTrue(select.select([held], [], [], 5)[0], "the command's child still runs")
+        self.assertEqual(os.read(held, 1), b"")
 
     def test_a_run_past_its_time_stops_and_the_next_starts_with_what_it_left(self):
         for number in (1, 2, 3):

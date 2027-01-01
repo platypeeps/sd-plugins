@@ -5,23 +5,20 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from tests.plugin_live import live
+from tests.skills_support import ours
 from tests.team_support import PACK, TeamCase, optin
 
+import sd_dashboard  # noqa: E402
 from sd_dashboard import settings_screen  # noqa: E402
 from sd_db import paths, upsert_repo  # noqa: E402
 
-if str(PACK / "lib" / "sd_pack") not in sys.path:
-    sys.path.append(str(PACK / "lib" / "sd_pack"))
-
-import sd_skill_eval  # type: ignore[import-not-found]  # noqa: E402
-
+sd_skill_eval = ours("sd_skill_eval")
 catalogue = live("team", "catalogue")
 PROMPTS = [f"Say word {n}" for n in range(5)]
 
@@ -72,6 +69,17 @@ class TheCatalogue(TeamCase):
         plugin = rows["one (plugin, example/tools)"]
         self.assertEqual((plugin["url"], plugin["why"], plugin["since"]), ("https://github.com/example/tools/tree/HEAD/one", "only a skill has a score", "not known"))
         self.assertEqual((len(rows), self.gh.argvs, self.claude.runs), (2, [], []))
+
+    def test_the_score_is_the_skills_plugins_not_the_cores(self):
+        """Pack sd:16812 drops the core's `sd_skill_eval`: the score must not need it."""
+        self.evaluate(self.repository())
+        pack = self.top / "pack"
+        pack.mkdir()
+        for path in (PACK / "lib" / "sd_pack").resolve().glob("*.py"):
+            if not path.name.startswith("sd_skill"):
+                (pack / path.name).symlink_to(path)
+        with mock.patch.object(sd_dashboard, "pack_folders", lambda: (pack, pack)):
+            self.assertIn("better on 5 of 5 prompts", self.rows()[1]["say-good (skill, example/tools)"]["why"])
 
     def test_a_score_that_beats_nothing_says_so(self):
         self.evaluate(self.repository(), good="bad")
