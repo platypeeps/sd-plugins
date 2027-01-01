@@ -37,7 +37,7 @@ class TheCatalogue(TeamCase):
         (top / "one" / "skills" / "say-good").mkdir(parents=True)
         (top / "one" / "skills" / "say-good" / "SKILL.md").write_text("Say good.", encoding="utf-8")
         if manifest:
-            (top / "one" / "sd-plugin.json").write_text(json.dumps({"prefix": "one", "name": "One", "description": "x"}), encoding="utf-8")
+            (top / "one" / "sd-plugin.json").write_text(json.dumps({"prefix": "one", "interface": 2, "name": "One", "description": "x"}), encoding="utf-8")
         upsert_repo(self.connection, str(top), remote=remote)
         return top
 
@@ -135,8 +135,15 @@ class TheCatalogue(TeamCase):
         (top / "one" / "sd-plugin.json").write_text("{", encoding="utf-8")
         row = self.rows()[1]["one (plugin, example/tools)"]
         self.assertTrue(row["why"].startswith("Not installable: its sd-plugin.json does not read"), row)
-        (top / "one" / "sd-plugin.json").write_text('{"prefix": "NOT ONE"}', encoding="utf-8")
+        (top / "one" / "sd-plugin.json").write_text('{"prefix": "NOT ONE", "interface": 2}', encoding="utf-8")
         self.assertIn("names no prefix", self.rows()[1]["NOT ONE (plugin, example/tools)"]["why"])
+
+    def test_a_manifest_that_names_no_interface_says_so(self):
+        """sd:16703: the pack serves interface 2, and a manifest with none reads as 1."""
+        top = self.repository()
+        (top / "one" / "sd-plugin.json").write_text('{"prefix": "one", "name": "One", "description": "x"}', encoding="utf-8")
+        why = self.rows()[1]["one (plugin, example/tools)"]["why"]
+        self.assertTrue(why.startswith("Not installable: ") and "names no `interface`" in why, why)
 
     def test_a_name_from_a_checkout_stays_text_and_its_link_stays_in_the_repository(self):
         top = self.repository()
