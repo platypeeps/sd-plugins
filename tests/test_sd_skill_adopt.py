@@ -29,6 +29,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.skills_support import PACK, ours, setUpModule  # noqa: F401
 
@@ -334,6 +335,21 @@ class AdoptRunTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("nothing written", err)
         self.assertFalse(self.adopted("candidate").exists(), "a refusal that wrote the file anyway")
+
+    def test_pack_scope_refuses_a_name_the_catalog_refuses(self) -> None:
+        """One such folder, or one name in both roots, fails the whole catalog, not only its own row."""
+
+        pack = self.root / "pack"
+        taken = skill(pack / "contrib", "sd-taken", CLEAN)
+        before = sorted(pack.rglob("*"))
+        for name, rule in (("My_Skill", "pack-name-shape"), ("sd-dotted.name", "pack-name-shape"),
+                           (taken.name, "collides-with-installed-surface")):
+            with self.subTest(name=name), mock.patch.object(adopt, "destination_root", lambda *_: pack / "skills"):
+                code, out, err = self.run_adopt(skill(self.root, name, CLEAN.replace("candidate", name)), scope="pack")
+                self.assertEqual(code, 1, out)
+                self.assertIn(rule, out)
+                self.assertIn("nothing written", err)
+                self.assertEqual(sorted(pack.rglob("*")), before)
 
     def test_a_malformed_candidate_writes_nothing(self) -> None:
         code, _, _ = self.run_adopt(skill(self.root, "candidate", "no frontmatter here\n"))

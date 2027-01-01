@@ -78,6 +78,8 @@ MARKER = "disable-model-invocation"
 # already inside this set, so the rule costs nothing real and closes a traversal
 # in the one tool whose whole job is handling files nobody has vetted.
 SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+#: A pack skill's name, as the catalog reads it: one folder of another shape fails the whole catalog.
+PACK_NAME_RE = re.compile(r"sd-[a-z0-9-]+")
 
 REFUSE = "refuse"
 WARN = "warn"
@@ -285,6 +287,8 @@ def canonical_name(name: str, scope: str, existing: set[str]) -> tuple[str, list
         findings.append(Finding(REFUSE, "collides-with-command", 0, target))
     elif target in existing:
         findings.append(Finding(REFUSE, "collides-with-installed-surface", 0, target))
+    if scope == "pack" and not PACK_NAME_RE.fullmatch(target):
+        findings.append(Finding(REFUSE, "pack-name-shape", 1, target))
     return target, findings
 
 
@@ -432,9 +436,11 @@ def repo_skill_files(root: pathlib.Path) -> list[pathlib.Path]:
 
 
 def installed_surfaces(scope: str, home: pathlib.Path) -> set[str]:
-    """What is already claiming a name at the destination."""
+    """What is already claiming a name at the destination; a pack's two roots share one namespace."""
 
-    return {path.parent.name for path in skill_files(destination_root(scope, home))}
+    root = destination_root(scope, home)
+    roots = [root, root.parent / "contrib"] if scope == "pack" else [root]
+    return {path.parent.name for each in roots for path in skill_files(each)}
 
 
 def destination_root(scope: str, home: pathlib.Path) -> pathlib.Path:
@@ -569,7 +575,7 @@ def run_adopt(
     target, collisions = canonical_name(claimed, scope, installed_surfaces(scope, home))
     report(out, "transform", collisions)
     if collisions:
-        err.write(f"refused: {target} is taken; nothing written\n")
+        err.write(f"refused: {target}: {', '.join(f.rule for f in collisions)}; nothing written\n")
         return 1
 
     adopted = with_provenance(text, recorded_source(source, home), source_revision(source, raw), today)

@@ -42,7 +42,6 @@ import sd_skill_docs
 
 GITHUB = "https://github.com/"
 SKILL_FILE = "SKILL.md"
-PACK_NAME_RE = re.compile(r"sd-[a-z0-9-]+")
 TOOL = "sd skill intake"
 #: The one line `with_provenance` writes for this tool, matched whole. Nothing
 #: else in a skill names its source: the body is upstream's text.
@@ -803,8 +802,6 @@ def _target(claimed: str, scope: str, url: str, root: pathlib.Path, home: pathli
         # Whatever stands there, a folder with no SKILL.md, a file or another
         # tool's skill, an install would replace and then delete it.
         found.append(_finding(ADOPT.REFUSE, "destination-not-from-this-source", name))
-    if scope == "pack" and not PACK_NAME_RE.fullmatch(name):
-        found.append(_finding(ADOPT.REFUSE, "pack-name-shape", SKILL_FILE, 1))
     if destination.is_symlink():
         # Something else manages a linked skill folder; an install would cut the link.
         found.append(_finding(ADOPT.REFUSE, "destination-is-a-link", name))
