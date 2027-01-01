@@ -55,7 +55,8 @@ accounts, house or job, so they are not in the kit.
   plugin folder alone does not load. `claude_text.py` and its command
   `claude_stdin.sh` are one `claude -p` run with its prompt on stdin,
   inside the plugin's budget: `mail` and `team` load it, so the same
-  holds for those two. `area_type.py` reads an area's type, `work` or
+  holds for those two. `team` also runs `skills/lib/sd_skill_eval.py`
+  by path. `area_type.py` reads an area's type, `work` or
   `personal`, from the loaded plugins and refuses one it does not know:
   `mail` and `research` pick a Google account by it.
 - `research/lib/sd_research_slides.py` makes one workspace-mcp tool call.
@@ -74,6 +75,8 @@ from `sd_dashboard`.
   comma-separated: their rows list under HOA, and its Tasks lamp counts
   them. The repo whose folder is named `hoa` is the area's without it,
   and the page's readings come from that one alone.
+  `hoa/lib/sd_votes.py` is the home of `sd votes`, the board votes
+  (sd:16811). Its store is the page's, `hoa/pages/lib/hoa_votes.py`.
 - `home/`: the Home page, `/home`, with its Map view. `home.repos`
   names the checkouts that are this area's, in the same form. The Map's
   services are three Settings rows, as a public repository names no
@@ -254,6 +257,13 @@ from `sd_dashboard`.
   List or Evidence map: the map draws a curve from each claim to each
   source it cites (`?show=map`).
 
+- `skills/`: the Skills page, `/skills`, and the home of the skills
+  commands (sd:16811). `skills/lib/` holds `sd skill intake`, `review`,
+  `promote`, `demote` and `apply` (`sd_skill*`), `sd skill-adopt`
+  (`sd_skill_adopt_cli`) and the catalog the page and the commands read
+  (`sd_skills_catalog`). The tables stay in the core. The core's sidebar
+  lists the page under Knowledge.
+
 - `mail/`: the mail code behind three core pages (sd:15142): the Work and
   Personal sweeps' runner (`sd_mail_realm_sweep`) and its start and
   status (`sd_mail_sweep`), Draft email (`sd_mail_email_draft`), and
@@ -339,8 +349,9 @@ from `sd_dashboard`.
       sent again: look in the service.
     - A review by a person with no roster line shows as a link and a
       day, with no name.
-  - The catalogue gives a skill the score of the pack's own evaluation,
-    from the answers recorded in its repository's
+  - The catalogue gives a skill the score of `sd skill review --eval`,
+    which it runs from this clone's `skills/lib/`, registered or not. It
+    reads the answers recorded in its repository's
     `tests/fixtures/skill_evals/`. It asks no model, so a skill with no
     recorded answers is "not measured" or "not scored". No store holds
     an install count, so that column says "not known".
@@ -373,6 +384,13 @@ Register `research` in the same step that drops the core's copies
 (sd-workflow sd:13594): while the core still ships `sd-research-kit`
 and the two skills, `sd_install.py --user` refuses the clash, and the
 core's own engine and page answer first.
+
+The pack's built-in Skills page holds the prefix `skills`, so turn it
+off before you register this one: `sd plugin remove skills`, then
+`sd plugin add <checkout>/skills`. Registering `skills` or `hoa` changes
+no `sd` verb yet: the core answers `sd skill`, `sd skill-adopt` and
+`sd votes` with its own copies until sd-workflow sd:16812 drops them and
+loads these. From then on each verb needs its plugin registered.
 
 Registering `mail` changes nothing until the core calls it: sd-workflow
 sd:13652 repoints the core's callers and drops its own copies. Both
@@ -416,10 +434,9 @@ A core change that drops one of these first fails
 `tests/test_cutover.py` here.
 
 The core also keeps the `vote` and `home_asset` tables for good: a
-plugin runs no schema migration, and `sd votes` writes the same
-table. The code that reads and writes them is the plugins' own
-(sd:13736): `hoa/pages/lib/hoa_votes.py` and
-`home/pages/lib/home_assets.py`.
+plugin runs no schema migration. The code that reads and writes them is
+the plugins' own (sd:13736): `hoa/pages/lib/hoa_votes.py`, which
+`sd votes` uses too, and `home/pages/lib/home_assets.py`.
 
 ## Checks
 

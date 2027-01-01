@@ -76,6 +76,7 @@ class ThePlugins(unittest.TestCase):
                 return subprocess.run([sys.executable, str(PACK / "bin" / "sd"), "plugin", *args],
                                       capture_output=True, text=True, env=environ, timeout=60)
 
+            sd("remove", "skills")  # the pack's built-in page holds the prefix until pack sd:16812
             for root in roots:
                 with self.subTest(prefix=root.name):
                     added = sd("add", str(root))
@@ -116,6 +117,7 @@ class ThePlugins(unittest.TestCase):
             "/hoa": ("", "", "", "hoa", "h"), "/home": ("", "", "", "home", "o"), "/koi": ("", "Home", "", "", ""),
             "/lab": ("", "", "", "", ""), "/ld": None, "/mezmo": ("", "", "", "mezmo", ""), "/mws": ("", "", "", "", ""),
             "/ponytail": ("", "Today", "", "", ""), "/print": ("", "", "", "", ""), "/research": None,
+            "/skills": None,  # the core's rail lists the section Skills under Knowledge itself
             "/team": ("Work", "", "", "", "")}
 
     def test_each_page_sits_where_the_operator_put_it_in_the_rail(self):
@@ -148,7 +150,7 @@ class ThePlugins(unittest.TestCase):
 
     #: What Settings calls each plugin that names itself (sd:15772), in place of its prefix.
     NAMES = {"calendar": "Calendar", "github": "GitHub", "koi": "Koi", "lab": "Gen-AI lab", "ld": "Flags", "mail": "Mail",
-             "mws": "World Simulator", "print": "3D-Printing", "team": "Team"}
+             "mws": "World Simulator", "print": "3D-Printing", "skills": "Skills", "team": "Team"}
 
     def test_a_start_view_that_sums_up_its_page_is_named_overview(self):
         """sd:16077: the sidebar lists Overview first; the ids stay, so a link and a kept view still open."""
@@ -198,6 +200,7 @@ class ThePlugins(unittest.TestCase):
                 return subprocess.run([sys.executable, str(PACK / "bin" / "sd"), "plugin", *args],
                                       capture_output=True, text=True, env=environ, timeout=60)
 
+            sd("remove", "skills")  # the pack's built-in page holds the prefix until pack sd:16812
             for root in roots:
                 self.assertEqual(sd("add", str(root)).returncode, 0, root.name)
             # The core lists its built-in plugins too (Messages, Designs, Notes); this checkout's are the ones named here.
