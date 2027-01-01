@@ -15,6 +15,7 @@ A pull request is the operator's as the core's Pull requests page has it (`today
 | one answer is no build state, or takes too long | that row keeps its result and its time, with the reason | the next run |
 | the run is out of time | a row not reached keeps its result, with the reason | the next run, which reads it first |
 | the run is stopped, or its write fails | as they were: nothing is written in part | the next run |
+| the hub runs another `sd_db` build | as they were: `bin/sd-mezmo` prints a note, exit 0 | the next run, once this machine follows the hub |
 | no run at all for `OLD` | a passed build no longer reads as passed, and the page says why | the job |
 """
 

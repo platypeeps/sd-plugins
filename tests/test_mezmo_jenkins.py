@@ -389,6 +389,36 @@ class TheCommand(unittest.TestCase):
         self.assertEqual(done.stderr, "a real fault\n")
         self.assertEqual((self.home / "sd-calls").read_text(), "config get sd.hub_name\n")
 
+    def test_a_hub_of_another_build_is_a_note_for_jenkins_and_a_failure_for_readiness(self):
+        """A pack merge reaches the hub first, and the next run follows it (sd:16656)."""
+        refuse = ("import runpy, sys\n"
+                  "sys.path.insert(0, sys.argv[2])\n"
+                  "import sd_db\n"
+                  "from sd_db import remote\n"
+                  "real, left = sd_db.connect, [None] * int(sys.argv[4])\n"
+                  "fault = remote.BuildMismatch('build', 'a' * 16, 'b' * 16) if sys.argv[3] == 'mismatch' else sd_db.SdDbError('another fault')\n"
+                  "def connect(*args, **named):\n"
+                  "    if not left:\n"
+                  "        raise fault\n"
+                  "    left.pop()\n"
+                  "    return real(*args, **named)\n"
+                  "sd_db.connect = connect\n"
+                  "sys.argv = [sys.argv[1], *sys.argv[5:]]\n"
+                  "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        jenkins = ("jenkins", "/nowhere/jenkins.sh")
+        # The number is how many sessions open first: a mismatch may also come after Jenkins answered, before the write.
+        for fault, opened, args, code in (("mismatch", 0, jenkins, 0), ("mismatch", 1, jenkins, 0),
+                                          ("mismatch", 0, ("readiness",), 1), ("other", 0, jenkins, 1)):
+            with self.subTest(fault=fault, opened=opened, args=args):
+                done = subprocess.run([sys.executable, "-c", refuse, str(PLUGIN / "bin" / "sd-mezmo"), str(PACK / "lib"), fault, str(opened), *args],
+                                      capture_output=True, text=True, timeout=60, check=False,
+                                      env={"PATH": "/usr/bin:/bin", "HOME": str(self.home), "SD_PACK": str(PACK)})
+                self.assertEqual(done.returncode, code, done.stderr)
+                said, silent = (done.stderr, done.stdout) if code else (done.stdout, done.stderr)
+                self.assertIn("another fault" if fault == "other" else "sd_db build mismatch", said)
+                self.assertEqual(("Nothing was written" in said, silent), (not code, ""))
+                self.assertEqual(self.connection.execute("SELECT COUNT(*) FROM state WHERE key LIKE 'mezmo:%'").fetchone()[0], 0)
+
     def test_a_wrong_line_says_the_usage(self):
         for args in ((), ("jenkins",), ("other", "x"), ("jenkins", "x", "y")):
             done = self.run_it(*args)
