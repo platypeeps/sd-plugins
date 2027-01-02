@@ -385,12 +385,11 @@ Register `research` in the same step that drops the core's copies
 and the two skills, `sd_install.py --user` refuses the clash, and the
 core's own engine and page answer first.
 
-The pack's built-in Skills page holds the prefix `skills`, so turn it
-off before you register this one: `sd plugin remove skills`, then
-`sd plugin add <checkout>/skills`. Registering `skills` or `hoa` changes
-no `sd` verb yet: the core answers `sd skill`, `sd skill-adopt` and
-`sd votes` with its own copies until sd-workflow sd:16812 drops them and
-loads these. From then on each verb needs its plugin registered.
+From sd-workflow sd:16812 on, the core loads `sd skill` (all but `scan`)
+and `sd skill-adopt` from `skills`, and `sd votes` from `hoa`, so each
+verb needs its plugin registered. An older core answers with its own
+copies, and its built-in Skills page holds the prefix `skills`: there,
+run `sd plugin remove skills` before `sd plugin add <checkout>/skills`.
 
 Registering `mail` changes nothing until the core calls it: sd-workflow
 sd:13652 repoints the core's callers and drops its own copies. Both
