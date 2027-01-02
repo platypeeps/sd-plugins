@@ -18,15 +18,13 @@ import argparse
 import hashlib
 import json
 import math
-import os
 import pathlib
 import re
-import tempfile
 from collections.abc import Callable
 from typing import Any
 
 import sd_fleet
-import sd_lib
+import sd_skill_model
 
 MIN_PROMPTS = 5
 #: One-sided sign test over the prompts; five wins of five is the least that passes (1/32).
@@ -125,28 +123,20 @@ def score_pairs(prompts: list[dict[str, Any]], pairs: list[tuple[str, str]]) -> 
 
 def ask_model(model: str, prompt: str, text: str) -> dict[str, Any]:
     """One `claude -p` with no tools, no settings and no memory files, in an empty folder: the answer and its use."""
-    argv = ["claude", "-p", prompt, "--model", model, "--tools", "", "--setting-sources", "", "--strict-mcp-config",
-            "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk",
-            "--output-format", "json"]
+    arguments = ["-p", "--model", model, "--tools", "", "--setting-sources", "", "--strict-mcp-config",
+                 "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk"]
     if text:
-        argv += ["--append-system-prompt", text]
-    with tempfile.TemporaryDirectory(prefix="sd-skill-eval-") as empty:
-        try:
-            done = sd_lib.run_group(argv, cwd=pathlib.Path(empty), env=dict(os.environ), timeout=RUN_SECONDS)
-        except (sd_lib.GroupTimeout, OSError) as error:
-            raise EvalError(f"the model run did not finish: {error}") from None
+        arguments += ["--append-system-prompt", text]
     try:
-        reply = json.loads(done.stdout)
-        answer, usage = reply["result"], reply["usage"]
-        tokens = {name: usage[name] for name in ("input_tokens", "cache_creation_input_tokens",
-                                                 "cache_read_input_tokens", "output_tokens")}
-        good = not reply.get("is_error") and done.returncode == 0 and isinstance(answer, str) and answer.strip() \
-            and all(type(count) is int for count in tokens.values())
-    except (ValueError, KeyError, TypeError):
-        good = False
-    if not good:
-        raise EvalError(f"the model run exited {done.returncode} with no answer: {(done.stderr or done.stdout)[-300:]!r}")
-    return {"answer": answer, "tokens": tokens}
+        reply = sd_skill_model.ask(prompt, arguments, RUN_SECONDS)
+    except (sd_skill_model.claude_text.Failed, OSError) as error:
+        raise EvalError(f"the model run gave no answer: {error}") from None
+    usage = reply.get("usage")
+    tokens = {name: usage.get(name) if isinstance(usage, dict) else None
+              for name in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")}
+    if not all(type(count) is int for count in tokens.values()):
+        raise EvalError(f"the model run gave no answer with its tokens: {str(usage)[:300]}")
+    return {"answer": reply["result"], "tokens": tokens}
 
 
 def eval_skill(path: pathlib.Path, skill: str, root: pathlib.Path, max_runs: int = 0, runner: Runner = ask_model) -> dict[str, Any]:

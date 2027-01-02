@@ -22,9 +22,6 @@ from support import ScreenCase
 CLAUDE = re.compile(r"CLAUDE_BIN|command -v claude|bin/claude|^claude$")
 #: The one script that names it; `ask` starts it, for `shared/claude_text.py`.
 STDIN = "shared/claude_stdin.sh"
-#: The runs of `sd skill review --eval` and `sd skill intake --review-watched`, copied from the core as they were (sd:16811).
-#: No page starts one: `--max-runs` bounds the first, and the second is one run for each watched repository that changed.
-VERBS = {f"skills/lib/{name}.py": ["names the claude command"] for name in ("sd_skill_eval", "sd_skill_intake")}
 
 
 def sources():
@@ -57,7 +54,7 @@ def bare(name: str, text: str) -> list[str]:
             given = next((ast.unparse(key.value) for key in node.keywords if key.arg == "plugin"), "nothing")
             if given != ("plugin" if prefix == "shared" else repr(prefix)):
                 said.append(f"asks with plugin={given}")
-        if called == "claude_text.run" and ast.unparse(node.args[0]) != repr(prefix):
+        if called in ("claude_text.run", "claude_text.reply") and ast.unparse(node.args[0]) != repr(prefix):
             said.append(f"runs claude_text for {ast.unparse(node.args[0])}")
     return said + (["builds a claude command and never asks"] if binary and not asks else [])
 
@@ -65,12 +62,13 @@ def bare(name: str, text: str) -> list[str]:
 class TheSource(unittest.TestCase):
     def test_no_plugin_starts_claude_outside_ask_and_each_names_its_own_prefix(self):
         found = {name: said for name, text in sources() if (said := bare(name, text))}
-        self.assertEqual(found, VERBS)
+        self.assertEqual(found, {})
 
     def test_the_check_sees_each_way_around(self):
         for text in ("from sd_dashboard import claude_env", "from sd_dashboard.claude_env import SHELL_ENV",
                      "run(['claude', '-p'])", "x = '${CLAUDE_BIN:-y}'", "Popen([claude_binary(), '-p'])",
-                     "realm_sweep.ask(a, b, 1, c)", "realm_sweep.ask(a, b, 1, c, plugin='hoa')", "claude_text.run('hoa', p, a)"):
+                     "realm_sweep.ask(a, b, 1, c)", "realm_sweep.ask(a, b, 1, c, plugin='hoa')", "claude_text.run('hoa', p, a)",
+                     "claude_text.reply('hoa', p, a)"):
             with self.subTest(text=text):
                 self.assertTrue(bare("mail/lib/x.py", text))
         self.assertTrue(bare("mail/lib/x.sh", "exec $CLAUDE_BIN"))

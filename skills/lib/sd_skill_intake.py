@@ -39,6 +39,7 @@ from typing import Any
 import sd_lib
 import sd_skill_adopt_cli as ADOPT
 import sd_skill_docs
+import sd_skill_model
 
 GITHUB = "https://github.com/"
 SKILL_FILE = "SKILL.md"
@@ -1560,16 +1561,11 @@ def review_prompt(report: dict[str, Any]) -> str:
 def default_reviewer(prompt: str) -> str:
     """One `claude -p` with no tools, in an empty folder: it reads the prompt and answers, and can write nothing."""
 
-    argv = ["claude", "-p", prompt, "--tools", "", "--permission-mode", "dontAsk", "--strict-mcp-config",
-            "--max-turns", "1", "--output-format", "text"]
-    with tempfile.TemporaryDirectory(prefix="sd-skill-review-") as empty:
-        try:
-            done = sd_lib.run_group(argv, cwd=pathlib.Path(empty), env=dict(os.environ), timeout=REVIEW_SECONDS)
-        except sd_lib.GroupTimeout:
-            raise IntakeError(f"the review run passed {REVIEW_SECONDS}s and was stopped") from None
-    if done.returncode != 0 or not done.stdout.strip():
-        raise IntakeError(f"the review run exited {done.returncode}: {_printable(done.stderr.strip()[-300:])}")
-    return done.stdout
+    arguments = ["-p", "--tools", "", "--permission-mode", "dontAsk", "--strict-mcp-config", "--max-turns", "1"]
+    try:
+        return sd_skill_model.ask(prompt, arguments, REVIEW_SECONDS)["result"]
+    except sd_skill_model.claude_text.Failed as error:
+        raise IntakeError(f"the review run gave no answer: {_printable(str(error))}") from None
 
 
 def review_head(url: str, head: str) -> str:
