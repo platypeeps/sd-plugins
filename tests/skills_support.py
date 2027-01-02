@@ -77,6 +77,23 @@ def sd(*args: str, core: bool = False, **options) -> subprocess.CompletedProcess
                           capture_output=True, text=True, check=False, timeout=120, **options)
 
 
+def stand_in(case: unittest.TestCase, database: Path, reply: str) -> Path:
+    """A folder with a `claude` that prints the file `reply` and exits with `code`, for the core's own `ask` on `database`;
+    it keeps each run's argv and stdin there."""
+    import sd_db
+
+    folder, real = Path(case.enterContext(tempfile.TemporaryDirectory())), sd_db.connect
+    (folder / "reply").write_text(reply, encoding="utf-8")
+    (folder / "code").write_text("0")
+    claude = folder / "claude"
+    claude.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{folder}/argv"\ncat > "{folder}/stdin"\ncat "{folder}/reply"\n'
+                      f'exit "$(cat "{folder}/code")"\n')
+    claude.chmod(0o755)
+    case.enterContext(mock.patch.dict(os.environ, {"CLAUDE_BIN": str(claude)}))
+    case.enterContext(mock.patch.object(sd_db, "connect", lambda path=None, **options: real(path or database, **options)))
+    return folder
+
+
 def skills_off(*more: Path) -> None:
     """The dashboard with the pack's other built-in plugins and no Skills page, and the plugins of the folders `more`."""
     plugins.install([HOST.describe(root) for root in (*(root for prefix, root in HOST.shipped().items() if prefix != "skills"), *more)])

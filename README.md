@@ -54,10 +54,11 @@ accounts, house or job, so they are not in the kit.
   register them from a clone of the whole repository: a copy of one
   plugin folder alone does not load. `claude_text.py` and its command
   `claude_stdin.sh` are one `claude -p` run with its prompt on stdin,
-  inside the plugin's budget: `mail` and `team` load it, so the same
-  holds for those two. `team` also runs `skills/lib/sd_skill_eval.py`
-  by path. `area_type.py` reads an area's type, `work` or
-  `personal`, from the loaded plugins and refuses one it does not know:
+  inside the plugin's budget: `mail`, `skills` and `team` load it, so
+  the same holds for those three. `team` also runs
+  `skills/lib/sd_skill_eval.py` by path. `area_type.py` reads an area's
+  type, `work` or `personal`, from the loaded plugins and refuses one it
+  does not know:
   `mail` and `research` pick a Google account by it.
 - `research/lib/sd_research_slides.py` makes one workspace-mcp tool call.
   `hoa` and `home` (through `drive_attach.py`) and `mezmo` load it by
@@ -394,7 +395,7 @@ run `sd plugin remove skills` before `sd plugin add <checkout>/skills`.
 Registering `mail` changes nothing until the core calls it: sd-workflow
 sd:13652 repoints the core's callers and drops its own copies. Both
 copies keep their record and locks in the same state folder, so no
-realm runs twice at once. The HOA, Mail, Mezmo and Team plugins
+realm runs twice at once. The HOA, Mail, Mezmo, Skills and Team plugins
 start each `claude` run through the core's `realm_sweep.ask` with
 their own prefix, so the plugin's budget covers it, and Research reads
 its accounts there. HOA, Mail and Research use the realm-free parts of

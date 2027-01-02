@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from tests.skills_support import GIT_ISOLATION, clean_environment, ours, sd, setUpModule  # noqa: F401
+from tests.skills_support import GIT_ISOLATION, clean_environment, ours, sd, setUpModule, stand_in  # noqa: F401
 
 sd_skill = ours("sd_skill")
 sd_skill_docs = ours("sd_skill_docs")
@@ -1391,6 +1391,29 @@ class TheWatch(TrackedCase):
         self.assertEqual(report["reviewed"][0]["outcome"], "failed")
         self.assertIn("no login", report["reviewed"][0]["why"])
         self.assertEqual((self.questions(), self.row()[0]["pin"]), ([], pin))
+
+    def test_a_review_runs_on_the_skills_budget(self) -> None:
+        """sd:16879: the run is charged to the skills plugin, and a spent budget fails the entry and keeps its pin."""
+        from sd_dashboard import plugin_budget
+        from sd_db import writes
+
+        head, pin = self.changed(), self.row()[0]["pin"]
+        claude = stand_in(self, self.database, json.dumps(
+            {"type": "result", "result": "An idea.\nRecommendation: adopt", "is_error": False, "total_cost_usd": 0.5}))
+        writes.set_setting(self.connection, plugin_budget.KEY, "skills 0")
+        code, output = self.tracking(review_watched=True)
+        self.assertEqual(code, 1, output)
+        self.assertIn("the skills plugin spent $0.00 of its $0.00 budget", output)
+        self.assertEqual((self.questions(), self.row()[0]["pin"], (claude / "argv").exists()), ([], pin, False))
+        writes.set_setting(self.connection, plugin_budget.KEY, "skills 1")
+        code, output = self.tracking(review_watched=True)
+        self.assertEqual(code, 0, output)
+        [note] = self.questions()
+        self.assertIn("An idea.\nRecommendation: adopt", note)
+        self.assertIn("Option: adopt (Recommended)", note)
+        self.assertEqual(self.row()[0]["pin"], head)
+        self.assertIn("untrusted upstream text", (claude / "stdin").read_text(encoding="utf-8"))
+        self.assertEqual([tuple(row) for row in self.connection.execute("SELECT plugin, usd FROM cost")], [("skills", 0.5)])
 
     def test_a_failed_review_exits_nonzero(self) -> None:
         """sd:13302: the weekly job reads the exit code; a failed review that exits 0 reads as done."""

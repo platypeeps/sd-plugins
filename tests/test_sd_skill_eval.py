@@ -6,12 +6,21 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import pathlib
+import signal
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
-from tests.skills_support import PACK, ours, setUpModule  # noqa: F401
+from tests.skills_support import PACK, SD, clean_environment, ours, sd, setUpModule, stand_in  # noqa: F401
+
+import sd_db
+from sd_dashboard import plugin_budget
+from sd_db import writes
 
 sd_skill = ours("sd_skill")
 sd_skill_eval = ours("sd_skill_eval")
@@ -173,25 +182,6 @@ class SkillEval(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(EvalError, "has no skill"):
                 sd_skill_eval.eval_skill(self.path, name, self.root)
 
-    def test_a_model_reply_is_checked_before_it_is_recorded(self) -> None:
-        def reply(stdout: str, code: int = 0):
-            return mock.patch.object(sd_skill_eval.sd_lib, "run_group",
-                                     return_value=mock.Mock(stdout=stdout, stderr="", returncode=code))
-        usage = dict.fromkeys(("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"), 1)
-        good = {"result": "text", "usage": usage, "is_error": False}
-        with reply(json.dumps(good)) as ran:
-            self.assertEqual(sd_skill_eval.ask_model("m", "p", "skill"), {"answer": "text", "tokens": usage})
-            self.assertEqual(ran.call_args.args[0][-2:], ["--append-system-prompt", "skill"])
-            sd_skill_eval.ask_model("m", "p", "")
-            self.assertNotIn("--append-system-prompt", ran.call_args.args[0])
-        for stdout, code in (("not json", 0), ("[]", 0), (json.dumps({**good, "is_error": True}), 0),
-                             (json.dumps({**good, "result": " "}), 0), (json.dumps({**good, "usage": {}}), 0),
-                             (json.dumps({**good, "usage": {**usage, "output_tokens": None}}), 0),
-                             (json.dumps(good), 1)):
-            with self.subTest(stdout=stdout, code=code), reply(stdout, code), \
-                    self.assertRaisesRegex(EvalError, "no answer"):
-                sd_skill_eval.ask_model("m", "p", "")
-
     def test_the_verb_scores_the_shipped_eval_from_its_record(self) -> None:
         """The committed answers score with no model run, so the printed result is one a reader can repeat."""
         parser = argparse.ArgumentParser()
@@ -206,6 +196,107 @@ class SkillEval(unittest.TestCase):
         with self.assertRaisesRegex(sd_skill.SkillRefusal, "goes with --eval"):
             lone = parser.parse_args(["review", "sd-humanizer", "--max-runs", "3"])
             lone.handler(lone)
+
+
+class TheModelRun(unittest.TestCase):
+    """`ask_model` and the verb through the core's own `ask`, with a stand-in for claude (sd:16879)."""
+
+    USAGE = dict.fromkeys(("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"), 1)
+    GOOD = {"type": "result", "result": "text", "usage": USAGE, "is_error": False, "total_cost_usd": 0.25}
+
+    def setUp(self) -> None:
+        self.home = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        sd_db.initialise(home=self.home)
+        database = sd_db.default_path(self.home)
+        self.connection = sd_db.connect(database)
+        self.addCleanup(self.connection.close)
+        self.claude = stand_in(self, database, json.dumps(self.GOOD))
+        self.eval = self.home / "example.json"
+        self.eval.write_text(json.dumps({"model": "m", "prompts": [
+            {"prompt": f"question {n}", "must": ["text"]} for n in range(5)]}))
+        self.argv = ["skill", "review", "sd-humanizer", "--eval", str(self.eval), "--max-runs", "10"]
+
+    def costs(self) -> list[tuple]:
+        return [tuple(row) for row in self.connection.execute("SELECT plugin, usd FROM cost")]
+
+    def environment(self) -> dict[str, str]:
+        return clean_environment(HOME=str(self.home), CLAUDE_BIN=str(self.claude / "claude"))
+
+    def test_a_model_reply_is_checked_before_it_is_recorded(self) -> None:
+        self.assertEqual(sd_skill_eval.ask_model("m", "héllo", "skill"), {"answer": "text", "tokens": self.USAGE})
+        argv = (self.claude / "argv").read_text()
+        self.assertTrue(argv.endswith("--append-system-prompt\nskill\n"), argv)
+        self.assertEqual((self.claude / "stdin").read_text(encoding="utf-8"), "héllo")
+        self.assertNotIn("héllo", argv)
+        sd_skill_eval.ask_model("m", "p", "")
+        self.assertNotIn("--append-system-prompt", (self.claude / "argv").read_text())
+        good = self.GOOD
+        (self.claude / "reply").write_text(json.dumps([{"type": "system"}, good]))  # as `verbose` in the settings prints it
+        self.assertEqual(sd_skill_eval.ask_model("m", "p", "")["answer"], "text")
+        for stdout, code in (("not json", 0), ("[]", 0), (json.dumps({**good, "is_error": True}), 0),
+                             (json.dumps({**good, "result": " "}), 0), (json.dumps({**good, "usage": {}}), 0),
+                             (json.dumps({**good, "usage": {**self.USAGE, "output_tokens": None}}), 0),
+                             (json.dumps(good), 1)):
+            (self.claude / "reply").write_text(stdout)
+            (self.claude / "code").write_text(str(code))
+            with self.subTest(stdout=stdout, code=code), self.assertRaisesRegex(EvalError, "no answer"):
+                sd_skill_eval.ask_model("m", "p", "")
+
+    def test_a_run_past_its_time_is_stopped_and_charged_as_unknown(self) -> None:
+        (self.claude / "claude").write_text("#!/bin/sh\nsleep 60\n")
+        with mock.patch.object(sd_skill_eval, "RUN_SECONDS", 1), self.assertRaisesRegex(EvalError, "passed 1s and was stopped"):
+            sd_skill_eval.ask_model("m", "p", "")
+        self.assertEqual(self.costs(), [("skills", None)])
+
+    def test_a_cost_that_was_not_recorded_is_said(self) -> None:
+        from sd_db import build_run
+
+        err = io.StringIO()
+        with mock.patch.object(build_run, "record_claude", side_effect=OSError("disk full")), contextlib.redirect_stderr(err):
+            self.assertEqual(sd_skill_eval.ask_model("m", "p", "")["answer"], "text")
+        self.assertIn("the skills run's cost, 0.25 dollars, was not recorded: OSError: disk full", err.getvalue())
+
+    def test_the_verb_charges_each_run_to_the_skills_plugin(self) -> None:
+        done = sd(*self.argv, env=self.environment())
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("model runs now: 10", done.stdout)
+        self.assertEqual(self.costs(), [("skills", 0.25)] * 10)
+
+    def test_a_spent_budget_asks_nothing_and_says_so(self) -> None:
+        writes.set_setting(self.connection, plugin_budget.KEY, "skills 0")
+        done = sd(*self.argv, env=self.environment())
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("the skills plugin spent $0.00 of its $0.00 budget", done.stderr)
+        self.assertFalse((self.claude / "argv").exists())
+        self.assertFalse(self.eval.with_suffix(".answers.json").exists())
+
+    def test_an_interrupted_verb_ends_its_model_run(self) -> None:
+        for number in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(number=number):
+                started = self.claude / "pid"
+                started.unlink(missing_ok=True)
+                (self.claude / "claude").write_text(f'#!/bin/sh\necho $$ > "{started}.new"; mv "{started}.new" "{started}"\nexec sleep 60\n')
+                verb = subprocess.Popen([sys.executable, "-c", SD, *self.argv], env=self.environment(),
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.addCleanup(verb.kill)
+                self.until(started.exists)
+                verb.send_signal(number)
+                self.assertNotEqual(verb.wait(timeout=30), 0)
+                self.until(lambda: self.gone(int(started.read_text())))
+
+    def until(self, done) -> None:
+        end = time.monotonic() + 30
+        while not done():
+            self.assertLess(time.monotonic(), end, "waited 30 s")
+            time.sleep(0.05)
+
+    @staticmethod
+    def gone(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        return False
 
 
 if __name__ == "__main__":
